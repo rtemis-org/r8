@@ -66,10 +66,8 @@
             "type": {
               "kind": "vec",
               "element": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               }
             },
             "description": ""
@@ -128,7 +126,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:19113dada4244953b6f3cfe51dfe04cccb7aecc046fde45b7a9ddff37e3d3ab4"
+        "hash": "sha256:7e3f43698804ada65e0b5c11c4b9052f42b44e3f23418131f55d5b8fc20bf086"
       }
     },
     {
@@ -146,7 +144,7 @@
         "s": []
       },
       "expect": {
-        "hash": "sha256:3e8e177a6cfd5eb5a166d600a15c592953e85d582c4da2df58be00bb83e85235"
+        "hash": "sha256:570ea9fc85ee851be5d7108a1ec257258f9868ac766786b7ef5afe08a61b81c7"
       }
     },
     {
@@ -188,7 +186,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:19113dada4244953b6f3cfe51dfe04cccb7aecc046fde45b7a9ddff37e3d3ab4"
+        "hash": "sha256:7e3f43698804ada65e0b5c11c4b9052f42b44e3f23418131f55d5b8fc20bf086"
       }
     },
     {

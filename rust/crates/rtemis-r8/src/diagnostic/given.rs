@@ -210,7 +210,7 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         )),
         // The host's missing values of no levels are no factor, whatever `allow_missing` of
         // `type_factor_open()` admits among the codes of one.
-        "na_value" if matches!(&e.problem, Some(Problem::Present(t)) if matches!(**t, crate::ir::FieldType::FactorOpen { .. })) => {
+        "na_value" if matches!(&e.problem, Some(Problem::Present(t)) if matches!(t.present(), crate::ir::FieldType::FactorOpen { .. })) => {
             None
         }
         // `optional()` of a type whose value is a whole object, whose
@@ -673,10 +673,7 @@ mod tests {
         // `NA` for `type_factor_open()`, which `allow_missing = TRUE` refuses as well.
         for (levels, suggested) in [(None, false), (Some("a"), true)] {
             let ty = match levels {
-                None => FieldType::FactorOpen {
-                    ordered: false,
-                    missing: false,
-                },
+                None => FieldType::FactorOpen { ordered: false },
                 Some(l) => {
                     crate::ir::build::factor(vec![l.to_string()], false, false).expect("a factor")
                 }

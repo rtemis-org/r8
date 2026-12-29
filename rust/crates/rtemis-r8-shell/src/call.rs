@@ -2231,7 +2231,7 @@ pub(crate) fn is_required(p: &ParamDef) -> bool {
 pub(crate) fn takes_doubles(ty: &FieldType) -> bool {
     match ty {
         FieldType::Double(_) => true,
-        FieldType::Option { inner } => takes_doubles(inner),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => takes_doubles(inner),
         FieldType::Vec { element, .. } => takes_doubles(element),
         _ => false,
     }

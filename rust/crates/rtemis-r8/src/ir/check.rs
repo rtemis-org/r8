@@ -975,7 +975,7 @@ impl Checker<'_> {
                             column: false,
                         },
                     );
-                } else if !matches!(f.ty, FieldType::Option { .. }) {
+                } else if f.ty.nullable().is_none() {
                     self.report(
                         &format!("{fpath}/resolve"),
                         K::ResolveOption {
@@ -1157,8 +1157,7 @@ impl Checker<'_> {
                 self.file_list(files::MUST_CONTAIN, must_contain, path);
             }
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
-                let ok = element.is_scalar()
-                    || matches!(element.as_ref(), FieldType::Option { inner, .. } if inner.is_scalar());
+                let ok = element.split_missing().0.is_scalar();
                 if is_position(element) || !ok {
                     let ty = element.clone();
                     self.report(&format!("{path}/element"), K::MatrixElement { ty });
@@ -1188,6 +1187,7 @@ impl Checker<'_> {
                 }
                 self.field_type(element, &format!("{path}/element"), false);
             }
+            FieldType::AllowMissing { inner } => self.field_type(inner, path, false),
             FieldType::Option { inner } => {
                 match inner.as_ref() {
                     FieldType::Option { .. } => self.report(path, K::OptionOption),
@@ -1202,10 +1202,7 @@ impl Checker<'_> {
             FieldType::SparseMatrix { element, .. } => {
                 // An option admits a missing stored value; an entry that is not
                 // stored is zero.
-                let item = match element.as_ref() {
-                    FieldType::Option { inner } => inner,
-                    item => item,
-                };
+                let item = element.as_ref().present();
                 if !matches!(item, FieldType::Double(_) | FieldType::Logical) {
                     let ty = element.clone();
                     self.report(&format!("{path}/element"), K::SparseElement { ty });
@@ -1291,8 +1288,7 @@ impl Checker<'_> {
                 _ => false,
             };
             let own = match &q.ty {
-                Some(FieldType::Option { inner }) => strings(inner),
-                Some(t) => strings(t),
+                Some(t) => strings(t.present()),
                 None => true,
             };
             if !own {
@@ -1679,11 +1675,11 @@ impl Checker<'_> {
                         param: q.name.to_string(),
                     },
                 ),
-                Some(FieldType::Option { inner }) => self.report(
+                Some(ty) if ty.nullable().is_some() => self.report(
                     &format!("{path}/decided_default"),
                     K::DecidedOption {
                         param: q.name.to_string(),
-                        scalar: inner.is_scalar(),
+                        scalar: ty.is_missing_whole(),
                     },
                 ),
                 Some(_) => {}
@@ -1702,10 +1698,9 @@ impl Checker<'_> {
         }
     }
 
-    /// An option of a type other than a scalar takes no default but `null`, at
-    /// a field and at a parameter alike: `null` is a value of the option, which
-    /// a document writes for the absent value, and one omitted takes the
-    /// default. Gives whether the default is refused.
+    /// An option takes no default but `null`, at a field and at a parameter alike: `null`
+    /// is a value of the option, which a document writes for the absent value, and one
+    /// omitted takes the default. Gives whether the default is refused.
     fn option_default(
         &mut self,
         name: &str,
@@ -1716,7 +1711,7 @@ impl Checker<'_> {
         let FieldType::Option { inner } = ty else {
             return false;
         };
-        let refused = !inner.is_scalar() && !matches!(default, crate::ir::Literal::Null);
+        let refused = !matches!(default, crate::ir::Literal::Null);
         if refused {
             self.report(
                 &format!("{path}/default"),
@@ -2212,27 +2207,21 @@ pub fn is_nominal(t: &FieldType) -> bool {
 pub(crate) const POSITION_COLUMN: &str =
     "`type_position()`; hold positions in a struct field of `type_vec(type_position())`";
 
-/// `true` for `type_position()` and `option()` of it.
+/// `true` for `type_position()`, which may admit a missing value.
 pub(super) fn is_position(ty: &FieldType) -> bool {
-    match ty {
-        FieldType::Option { inner } => matches!(**inner, FieldType::Position),
-        t => matches!(t, FieldType::Position),
-    }
+    matches!(ty.present(), FieldType::Position)
 }
 
 /// `true` for the types a table column holds: a scalar base type other than
-/// a position, an option of one, or a factor (`type_factor()` of stated levels
-/// or `type_factor_open()`), whose member `missing` admits a missing cell; a
+/// a position, or a factor (`type_factor()` of stated levels
+/// or `type_factor_open()`), each of which may admit a missing cell; a
 /// position names an element of another sequence, and a table column holds
 /// none. A column of `type_factor_open()` holds, in each value, the levels of
-/// that value's vector, and a bind combines them. An option of a factor type,
-/// `optional()`, is an absent factor, which no column holds.
+/// that value's vector, and a bind combines them. An option is an absent
+/// value, which no column holds.
 pub fn is_column_type(ty: &FieldType) -> bool {
-    let atomic = |t: &FieldType| t.is_scalar() && !matches!(t, FieldType::Position);
-    match ty {
-        FieldType::Option { inner } => atomic(inner),
-        t => atomic(t) || t.is_factor(),
-    }
+    let (ty, _) = ty.split_missing();
+    (ty.is_scalar() && !matches!(ty, FieldType::Position)) || ty.is_factor()
 }
 
 /// The problems of a column type that a table's metadata stores
@@ -2521,7 +2510,9 @@ pub(crate) fn type_fits(ft: &FieldType, levels: u32) -> bool {
         return false;
     };
     match ft {
-        FieldType::Option { inner: t } => type_fits(t, inner),
+        FieldType::Option { inner: t } | FieldType::AllowMissing { inner: t } => {
+            type_fits(t, inner)
+        }
         FieldType::Vec { element, .. }
         | FieldType::Matrix { element, .. }
         | FieldType::Array { element, .. }
@@ -2996,7 +2987,7 @@ mod tests {
     fn a_fill_policy_on_a_column_is_refused() {
         let text = r#"{"$ir": 1, "namespace": "ns", "types": [{"kind": "table",
             "name": "T", "version": 1, "columns": [{"name": "a",
-            "type": {"kind": "option", "inner": {"kind": "logical"}}}]}]}"#;
+            "type": {"kind": "logical", "allow_missing": true}}]}]}"#;
         let mut doc = IrDocument::from_json(text, &crate::rules::NoLookup).expect("a document");
         let TypeDef::Table(t) = &mut doc.types[0] else {
             panic!("a table");
@@ -3019,7 +3010,7 @@ mod tests {
         let text = r#"{"$ir": 1, "namespace": "ns", "types": [
             {"kind": "struct", "name": "S", "version": 1, "fields": [
                 {"name": "a", "type": {"kind": "double"}},
-                {"name": "b", "type": {"kind": "option", "inner": {"kind": "logical"}},
+                {"name": "b", "type": {"kind": "logical", "allow_missing": true},
                  "resolve": {"policy": "computed",
                    "expr": {"!": [{"<": [{"val": ["a"]}, 1, 2]}]}}}],
              "rules": [
@@ -3076,7 +3067,7 @@ mod tests {
             {"kind": "struct", "name": "S", "version": 1, "fields": [
                 {"name": "a", "type": {"kind": "character"}},
                 {"name": "c", "type": {"kind": "vec", "element": {"kind": "character"}}},
-                {"name": "b", "type": {"kind": "option", "inner": {"kind": "character"}},
+                {"name": "b", "type": {"kind": "character", "allow_missing": true},
                  "resolve": {"policy": "computed",
                    "expr": {"cat": [{"val": ["a"]}, "-", "x\u0000"]}}}],
              "rules": [

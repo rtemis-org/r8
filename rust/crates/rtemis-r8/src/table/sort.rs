@@ -1268,10 +1268,10 @@ mod tests {
         let columns: Vec<serde_json::Value> = columns
             .iter()
             .map(|(n, t)| {
-                let mut ty = serde_json::json!({"kind": "option", "inner": t});
+                let mut ty = crate::ir::json::test_support::nullable(t.clone());
                 if t["kind"] == "factor" {
                     ty = t.clone();
-                    ty["missing"] = true.into();
+                    ty["allow_missing"] = true.into();
                 }
                 serde_json::json!({"name": n, "type": ty})
             })

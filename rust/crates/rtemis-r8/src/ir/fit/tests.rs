@@ -21,7 +21,7 @@ fn implementor(s: &str) -> FieldType {
 }
 
 fn option(t: FieldType) -> FieldType {
-    FieldType::Option { inner: Box::new(t) }
+    FieldType::of_option(t)
 }
 
 fn vec(t: FieldType, min_length: Option<u32>, max_length: Option<u32>) -> FieldType {
@@ -58,11 +58,13 @@ fn text(values: &[&str]) -> FieldType {
 }
 
 fn factor(levels: &[&str], ordered: bool, missing: bool) -> FieldType {
-    FieldType::Factor {
-        levels: levels.iter().map(|l| Box::from(*l)).collect(),
-        ordered,
+    crate::ir::build::with_missing(
+        FieldType::Factor {
+            levels: levels.iter().map(|l| Box::from(*l)).collect(),
+            ordered,
+        },
         missing,
-    }
+    )
 }
 
 fn posixct(zone: Option<&str>, round_to_microsecond: bool) -> FieldType {
@@ -176,10 +178,7 @@ fn types() -> Vec<FieldType> {
         factor(&["a", "b"], false, true),
         factor(&["b", "a"], false, false),
         factor(&["c"], true, false),
-        FieldType::FactorOpen {
-            ordered: false,
-            missing: false,
-        },
+        FieldType::FactorOpen { ordered: false },
     ]);
     out
 }
@@ -255,7 +254,7 @@ fn values() -> Vec<Literal> {
 fn stored(x: &Literal, want: &FieldType) -> Literal {
     let all = |xs: &[Literal], t: &FieldType| xs.iter().map(|x| stored(x, t)).collect();
     match (x, want) {
-        (x, FieldType::Option { inner }) => stored(x, inner),
+        (x, FieldType::Option { inner } | FieldType::AllowMissing { inner }) => stored(x, inner),
         (Literal::Integer(i), FieldType::Double(_)) => Literal::double(f64::from(*i)),
         (Literal::Double(d), FieldType::Integer(_) | FieldType::Position)
             if d.get().fract() == 0.0 && d.get().abs() < 1e9 =>

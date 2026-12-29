@@ -759,7 +759,6 @@ fn a_column_reads_as_the_type_of_its_cells() {
         FieldType::Factor {
             levels: vec!["a".into(), "b".into()].into(),
             ordered: true,
-            missing: false,
         }
     );
     // An inferred column of doubles has no bounds, and holds infinite values.
@@ -767,12 +766,10 @@ fn a_column_reads_as_the_type_of_its_cells() {
     // A date-time column states its spec's zone, optional where a cell is missing.
     assert_eq!(
         r.column_type(2),
-        FieldType::Option {
-            inner: Box::new(FieldType::Posixct {
-                zone: Some("Europe/Paris".into()),
-                round_to_microsecond: false
-            })
-        }
+        FieldType::of_option(FieldType::Posixct {
+            zone: Some("Europe/Paris".into()),
+            round_to_microsecond: false
+        })
     );
     // An open factor whose cells are all missing has no level.
     assert_eq!(r.factor_without_levels(&specs), Some(3));
@@ -785,12 +782,8 @@ fn a_declared_column_reads_as_its_type() {
     let factor = FieldType::Factor {
         levels: ["lo", "hi"].map(Into::into).into(),
         ordered: true,
-        missing: false,
     };
-    let open = FieldType::FactorOpen {
-        ordered: true,
-        missing: false,
-    };
+    let open = FieldType::FactorOpen { ordered: true };
     let zoned = FieldType::Posixct {
         zone: Some("Europe/Athens".into()),
         round_to_microsecond: false,

@@ -111,10 +111,8 @@
           {
             "name": "q",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "position"
-              }
+              "kind": "position",
+              "allow_missing": true
             },
             "description": ""
           },

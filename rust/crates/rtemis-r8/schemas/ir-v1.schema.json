@@ -341,6 +341,10 @@
             "kind": {
               "type": "string",
               "const": "logical"
+            },
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -387,6 +391,10 @@
             "whole_doubles": {
               "type": "boolean",
               "description": "A double whose elements are finite, whole, and within -2147483647 to\n2147483647 is a form of the value, stored as integers."
+            },
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "description": "`type_integer()`.",
@@ -400,6 +408,10 @@
             "kind": {
               "type": "string",
               "const": "position"
+            },
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -514,6 +526,10 @@
             "integers": {
               "type": "boolean",
               "description": "Integers are a form of the value, stored as doubles."
+            },
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "description": "`type_double()`.",
@@ -545,6 +561,10 @@
                 "type": "string"
               },
               "description": "The admitted values."
+            },
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "description": "`type_character()`: a string without U+0000, not `NA`.",
@@ -572,6 +592,10 @@
             "kind": {
               "type": "string",
               "const": "date"
+            },
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -598,6 +622,10 @@
             "round_to_microsecond": {
               "type": "boolean",
               "description": "A date-time below the microsecond is a form of the value, read as\nits nearest whole count of microseconds without a change to\nreport: the declaration states the rounding, which is lossy."
+            },
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -616,6 +644,10 @@
             "round_to_microsecond": {
               "type": "boolean",
               "description": "A date-time below the microsecond is a form of the value, read as\nits nearest whole count of microseconds without a change to\nreport: the declaration states the rounding, which is lossy."
+            },
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -629,6 +661,10 @@
             "kind": {
               "type": "string",
               "const": "civil_datetime"
+            },
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -656,9 +692,9 @@
               "type": "boolean",
               "description": "An ordered factor."
             },
-            "missing": {
-              "type": "boolean",
-              "description": "The codes may be missing, R's `NA` in a factor, as\n`type_factor(levels, allow_missing = TRUE)` declares; a type of struct\nfields, typed arguments, and items of `type_vec()`. A factor\ncolumn with missing cells is `option()` of a factor type in the\nIR, whose column types refuse this member; a host declares it as\n`type_factor(levels, allow_missing = TRUE)` too."
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -679,9 +715,9 @@
               "type": "boolean",
               "description": "An ordered factor."
             },
-            "missing": {
-              "type": "boolean",
-              "description": "The codes may be missing, as for `type_factor()`:\n`type_factor_open(allow_missing = TRUE)`."
+            "allow_missing": {
+              "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+              "type": "boolean"
             }
           },
           "required": [

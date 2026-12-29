@@ -355,7 +355,7 @@ pub fn read(ty: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
 fn optional(inner: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
     let ty = read(inner, declared)?;
     if let Err(e) = build::check_option(&ty) {
-        let written = build::with_missing(ty.split_missing().0.into_owned(), true);
+        let written = build::with_missing(ty.split_missing().0.clone(), true);
         let mut fault = Fault::wrong(
             Shape::Form,
             code("optional()"),
@@ -717,7 +717,7 @@ fn unknown(name: &str, at: SourceSpan) -> TypeFault {
 pub fn print(ty: &FieldType) -> Option<String> {
     let (present, missing) = ty.split_missing();
     let mut limits = Printed::default();
-    let name = match &*present {
+    let name = match present {
         FieldType::Logical => "logical".to_string(),
         FieldType::Date => "date".to_string(),
         FieldType::Integer(t) => {
@@ -800,7 +800,9 @@ pub fn print(ty: &FieldType) -> Option<String> {
         }
         FieldType::BtreeMap { value, keys } => map("BTreeMap", value, keys)?,
         FieldType::IndexMap { value, keys } => map("IndexMap", value, keys)?,
-        FieldType::Option { inner } => return Some(format!("optional({})", print(inner)?)),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+            return Some(format!("optional({})", print(inner)?));
+        }
         FieldType::Named { name } => name.to_string(),
         FieldType::Raw
         | FieldType::Position

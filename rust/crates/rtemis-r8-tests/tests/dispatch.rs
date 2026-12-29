@@ -367,13 +367,7 @@ fn a_dispatched_position_on_an_r_object_is_written_as_type_vec_of_its_element() 
     };
     for (scalar, c) in [
         (FieldType::Date, "Date"),
-        (
-            FieldType::FactorOpen {
-                ordered: false,
-                missing: false,
-            },
-            "factor",
-        ),
+        (FieldType::FactorOpen { ordered: false }, "factor"),
         (
             FieldType::PosixctOpen {
                 round_to_microsecond: false,
@@ -403,7 +397,7 @@ fn a_dispatched_position_on_an_r_object_is_written_as_type_vec_of_its_element() 
     assert_eq!(base_position(&positive), Err(NoPosition::Other));
     assert_eq!(base_position(&vec_of(positive)), Err(NoPosition::Other));
     for (ordered, missing) in [(false, true), (true, false), (true, true)] {
-        let factor = FieldType::FactorOpen { ordered, missing };
+        let factor = rtemis_r8::ir::build::with_missing(FieldType::FactorOpen { ordered }, missing);
         assert_eq!(base_position(&factor), Err(NoPosition::Other));
         assert_eq!(base_position(&vec_of(factor)), Err(NoPosition::Other));
     }

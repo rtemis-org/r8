@@ -45,16 +45,13 @@ impl<'a> DeclaredColumn<'a> {
     /// for a type of no column ([`ColumnKind::of()`]).
     pub fn new(name: &'a str, ty: &'a FieldType) -> Option<DeclaredColumn<'a>> {
         let kind = ColumnKind::of(ty)?;
-        let (inner, option) = match ty {
-            FieldType::Option { inner } => (&**inner, true),
-            other => (other, false),
-        };
+        let (inner, optional) = ty.split_missing();
         let mut column = DeclaredColumn {
             name,
             ty,
             kind,
             open: false,
-            optional: option,
+            optional,
             required: true,
             levels: Vec::new(),
             zone: None,
@@ -64,16 +61,10 @@ impl<'a> DeclaredColumn<'a> {
             description: None,
         };
         match inner {
-            FieldType::Factor {
-                levels, missing, ..
-            } => {
+            FieldType::Factor { levels, .. } => {
                 column.levels = levels.iter().map(|l| &**l).collect();
-                column.optional |= missing;
             }
-            FieldType::FactorOpen { missing, .. } => {
-                column.open = true;
-                column.optional |= missing;
-            }
+            FieldType::FactorOpen { .. } => column.open = true,
             FieldType::Posixct { zone, .. } => column.zone = zone.as_deref(),
             FieldType::PosixctOpen { .. } => column.open = true,
             _ => {}
@@ -121,16 +112,13 @@ mod tests {
     use crate::name::Name;
 
     fn option(inner: FieldType) -> FieldType {
-        FieldType::Option {
-            inner: Box::new(inner),
-        }
+        FieldType::of_option(inner)
     }
 
     fn factor(ordered: bool) -> FieldType {
         FieldType::Factor {
             levels: ["lo", "hi"].map(Into::into).into(),
             ordered,
-            missing: false,
         }
     }
 
@@ -143,10 +131,7 @@ mod tests {
         let open_time = FieldType::PosixctOpen {
             round_to_microsecond: false,
         };
-        let open_factor = FieldType::FactorOpen {
-            ordered: true,
-            missing: false,
-        };
+        let open_factor = FieldType::FactorOpen { ordered: true };
         // The type, its kind's name, whether cells may be missing, its levels,
         // whether it is an ordered factor, and its zone.
         type Case<'a> = (

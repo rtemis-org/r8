@@ -34,7 +34,7 @@ use super::date_parts::{TimePart, TimeUnit, clock_of_date, years_in_zone};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
-    power_undefined, quantile7, sd, unwrap_option, variance,
+    power_undefined, quantile7, sd, variance,
 };
 use super::eval_error::Undefined;
 use super::exact::{ExactSum, PairSum};
@@ -2485,7 +2485,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         if a.is_absent() {
             return Column::Absent;
         }
-        match unwrap_option(&c.ty) {
+        match c.ty.present() {
             FieldType::Double(_) => Column::Double(a, a.f64_slice()),
             FieldType::Integer(_) => Column::Integer(a, a.i32_slice()),
             FieldType::Logical => Column::Logical(a),

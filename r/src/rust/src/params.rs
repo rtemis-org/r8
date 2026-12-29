@@ -1009,7 +1009,7 @@ pub(crate) fn own_params(
 /// one that the function decides, and none for a parameter without a default.
 fn own_formal(p: &Param, lookup: &dyn TypeLookup) -> extendr_api::Result<Robj> {
     Ok(match (&p.default, &p.ty) {
-        (Some(l), Some(FieldType::Option { inner }))
+        (Some(l), Some(FieldType::AllowMissing { inner }))
             if **l == Literal::Null && inner.is_scalar() =>
         {
             crate::construct::missing_formal(inner)

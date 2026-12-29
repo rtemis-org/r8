@@ -92,7 +92,7 @@ impl Types {
                 {"name": "rate", "type": {"kind": "double", "min": 0}, "default": 0.1},
                 {"name": "name", "type": {"kind": "character"}},
                 {"name": "weights", "type": vec(json!({"kind": "double"}))},
-                {"name": "note", "type": option(json!({"kind": "character"}))},
+                {"name": "note", "type": {"kind": "character", "allow_missing": true}},
                 {"name": "grid", "type": named("b::Grid")},
             ], "rules": [
                 {"id": "low", "invariant": {"<": [{"val": ["rate"]}, 1]},

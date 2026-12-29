@@ -1544,10 +1544,7 @@ fn takes_of(function: &str, name: &str, takes: &Takes, ty: Option<&FieldType>) -
 /// for a double, or a whole double for an integer: a number that is written has no such
 /// difference for its reader.
 fn type_of(ty: &FieldType) -> String {
-    let mut ty = match ty {
-        FieldType::Option { inner } => (**inner).clone(),
-        ty => ty.split_missing().0.into_owned(),
-    };
+    let mut ty = ty.present().clone();
     match &mut ty {
         FieldType::Integer(t) => t.whole_doubles = false,
         FieldType::Double(t) => t.integers = false,
@@ -2260,10 +2257,7 @@ mod tests {
                     .filter(|(is_code, _)| *is_code)
                     .filter_map(|(_, t)| type_text::parse(t, &|_| None).ok())
                     .collect();
-                let declared = p.ty().map(|ty| match ty {
-                    FieldType::Option { inner } => (**inner).clone(),
-                    ty => ty.split_missing().0.into_owned(),
-                });
+                let declared = p.ty().map(|ty| ty.present().clone());
                 let name = p.name();
                 match (Takes::of(p), declared) {
                     (Takes::Constant, Some(mut ty)) => {

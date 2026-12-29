@@ -736,10 +736,7 @@ fn stored_column(
                 .or_else(|| crate::rview::infer_column(col))
         }),
     };
-    let inner = match &ty {
-        Some(FieldType::Option { inner, .. }) => Some(inner.as_ref()),
-        other => other.as_ref(),
-    };
+    let inner = ty.as_ref().map(FieldType::present);
     // Each vector made here is unprotected until `made` holds it, with no
     // allocation between.
     let stored = match inner {
@@ -1361,7 +1358,6 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
         let Some(ty) = given.get(k).filter(|t| t.admits_missing()) else {
             continue;
         };
-        // The cells first: `split_missing()` copies a factor's levels.
         if !crate::rview::all_missing_logical(col) {
             continue;
         }
@@ -1371,7 +1367,7 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
         }
         let typed = match inner.factor_parts() {
             Some((levels, ordered)) => crate::construct::factor(col, levels, ordered, true),
-            None => crate::construct::atomic(col, &inner, true, false),
+            None => crate::construct::atomic(col, inner, true, false),
         };
         let Some(typed) = typed else {
             continue;
@@ -2677,10 +2673,7 @@ fn checked_part(
 
 /// Whether `ty` is `type_factor_open()`, with or without missing values.
 fn is_open_factor(ty: &FieldType) -> bool {
-    match ty {
-        FieldType::Option { inner } => is_open_factor(inner),
-        _ => matches!(ty.factor_parts(), Some((None, _))),
-    }
+    matches!(ty.present().factor_parts(), Some((None, _)))
 }
 
 /// Under `options(r8.show_values = FALSE)`, withholds in `errors` the levels

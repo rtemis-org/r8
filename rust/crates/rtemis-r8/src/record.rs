@@ -897,6 +897,11 @@ fn w_dims(w: &mut W, a: Option<u32>, b: Option<u32>) {
     }
 }
 
+/// What a type of the tag 30 admits beside its values: a missing value without a reason. The
+/// other values of the byte are free, and no reader takes one.
+const ADMITS_MISSING: u8 = 1;
+
+/// Writes the type `t`. The tag 17 is unused, and refused as unknown.
 pub(crate) fn w_type(w: &mut W, t: &FieldType) {
     match t {
         FieldType::Logical => w.u8(0),
@@ -958,18 +963,14 @@ pub(crate) fn w_type(w: &mut W, t: &FieldType) {
                 w.str(z);
             }
         }
-        FieldType::Factor {
-            levels,
-            ordered,
-            missing,
-        } => {
+        FieldType::Factor { levels, ordered } => {
             w.u8(7);
-            w.u8(u8::from(*ordered) | u8::from(*missing) << 1);
+            w.u8(u8::from(*ordered));
             w_strs(w, levels);
         }
-        FieldType::FactorOpen { ordered, missing } => {
+        FieldType::FactorOpen { ordered } => {
             w.u8(23);
-            w.u8(u8::from(*ordered) | u8::from(*missing) << 1);
+            w.u8(u8::from(*ordered));
         }
         FieldType::PosixctOpen {
             round_to_microsecond,
@@ -1071,7 +1072,12 @@ pub(crate) fn w_type(w: &mut W, t: &FieldType) {
             }
         }
         FieldType::Option { inner } => {
-            w.u8(17);
+            w.u8(29);
+            w_type(w, inner);
+        }
+        FieldType::AllowMissing { inner } => {
+            w.u8(30);
+            w.u8(ADMITS_MISSING);
             w_type(w, inner);
         }
         FieldType::BtreeMap { value, keys } => {
@@ -2079,20 +2085,15 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
                 }
             }
             7 => {
-                let f = r.flags(3, "factor type")?;
+                let ordered = r.flags(1, "factor type")? != 0;
                 FieldType::Factor {
-                    ordered: f & 1 != 0,
-                    missing: f & 2 != 0,
+                    ordered,
                     levels: r_boxed_strs(r)?,
                 }
             }
-            23 => {
-                let f = r.flags(3, "open factor type")?;
-                FieldType::FactorOpen {
-                    ordered: f & 1 != 0,
-                    missing: f & 2 != 0,
-                }
-            }
+            23 => FieldType::FactorOpen {
+                ordered: r.flags(1, "open factor type")? != 0,
+            },
             24 => FieldType::PosixctOpen {
                 round_to_microsecond: r.flags(1, "open date-time type")? != 0,
             },
@@ -2168,9 +2169,6 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
                     unique: f & 4 != 0,
                 }
             }
-            17 => FieldType::Option {
-                inner: Box::new(r_type(r)?),
-            },
             18 => FieldType::BtreeMap {
                 value: Box::new(r_type(r)?),
                 keys: r_character(r)?,
@@ -2182,9 +2180,27 @@ pub(crate) fn r_type(r: &mut R) -> Res<FieldType> {
             20 => FieldType::Named { name: r.qn()? },
             21 => FieldType::Dyn { r#trait: r.qn()? },
             22 => FieldType::Subtype { of: r.qn()? },
+            29 => FieldType::Option {
+                inner: Box::new(r_type(r)?),
+            },
+            30 => match r.u8()? {
+                ADMITS_MISSING => match r_type(r)? {
+                    ty @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => admitting(ty),
+                    ty if ty.is_scalar() => admitting(ty),
+                    _ => return Err(RecordError::Tag("type that admits a missing value", 30)),
+                },
+                b => return Err(RecordError::Tag("what a type admits", b)),
+            },
             t => return Err(RecordError::Tag("field type", t)),
         })
     })
+}
+
+/// The type `ty`, which admits a missing value.
+fn admitting(ty: FieldType) -> FieldType {
+    FieldType::AllowMissing {
+        inner: Box::new(ty),
+    }
 }
 
 fn r_field(r: &mut R) -> Res<FieldDef> {
@@ -2977,11 +2993,7 @@ mod tests {
     fn a_record_of_column_types_reads_back() {
         use super::{COLUMN_TYPES_MAGIC, RecordError, decode_column_types, encode_column_types};
         use crate::ir::{DoubleType, FieldType};
-        let x = FieldType::Option {
-            inner: Box::new(FieldType::Double(DoubleType {
-                ..Default::default()
-            })),
-        };
+        let x = FieldType::of_option(FieldType::Double(DoubleType::default()));
         let z = FieldType::Posixct {
             zone: Some("Europe/Paris".into()),
             round_to_microsecond: false,

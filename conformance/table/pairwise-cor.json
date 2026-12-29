@@ -15,30 +15,24 @@
             {
               "name": "age",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "crp",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "wbc",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "description": ""
             },
@@ -152,28 +146,20 @@
             ],
             "$columns": {
               "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               }
             },
             "$order": [
@@ -250,28 +236,20 @@
             ],
             "$columns": {
               "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               }
             },
             "$order": [
@@ -358,28 +336,20 @@
             ],
             "$columns": {
               "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               }
             },
             "$order": [
@@ -465,28 +435,20 @@
             ],
             "$columns": {
               "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               }
             },
             "$order": [
@@ -564,28 +526,20 @@
             ],
             "$columns": {
               "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               }
             },
             "$order": [
@@ -663,28 +617,20 @@
             ],
             "$columns": {
               "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               }
             },
             "$order": [
@@ -762,28 +708,20 @@
             ],
             "$columns": {
               "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               }
             },
             "$order": [
@@ -860,28 +798,20 @@
             ],
             "$columns": {
               "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               }
             },
             "$order": [
@@ -959,28 +889,20 @@
             ],
             "$columns": {
               "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               }
             },
             "$order": [
@@ -1059,28 +981,20 @@
             ],
             "$columns": {
               "column_x": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "column_y": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "correlation": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "n_used": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               }
             },
             "$order": [

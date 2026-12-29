@@ -11,8 +11,8 @@ def _field(name, kind, **more):
     return {"name": name, "type": kind, "description": ""} | more
 
 
-def _option(kind):
-    return {"kind": "option", "inner": kind}
+def _missing(kind):
+    return kind | {"allow_missing": True}
 
 
 _fraction = {"kind": "double", "exclusive_min": 0.0, "max": 1.0}
@@ -30,9 +30,9 @@ _gbm = {
         _field("n_trees", _from_1),
         _field("max_depth", {"kind": "integer", "min": 1, "max": 32}),
         _field("objective", {"kind": "character", "pattern": OBJECTIVE}),
-        _field("num_class", _option({"kind": "integer", "min": 2})),
-        _field("early_stopping_rounds", _option(_from_1)),
-        _field("seed", _option({"kind": "integer"})),
+        _field("num_class", _missing({"kind": "integer", "min": 2})),
+        _field("early_stopping_rounds", _missing(_from_1)),
+        _field("seed", _missing({"kind": "integer"})),
         _field("verbose", {"kind": "logical"}),
         _field("weights", {"kind": "vec", "element": {"kind": "double", "min": 0.0}}),
         _field("feature_idx", {"kind": "vec", "element": _from_1}),

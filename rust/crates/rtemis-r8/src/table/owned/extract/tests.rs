@@ -18,7 +18,7 @@ fn visits() -> Snapshot {
     let def = json!({
         "name": "Visits", "version": 1, "open": true,
         "columns": [
-            {"name": "id", "type": {"kind": "option", "inner": {"kind": "integer"}}, "unique": true},
+            {"name": "id", "type": {"kind": "integer", "allow_missing": true}, "unique": true},
             {"name": "w", "type": {"kind": "double"}},
             {"name": "note", "type": {"kind": "character"}, "required": false},
         ],

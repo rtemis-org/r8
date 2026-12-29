@@ -12,7 +12,7 @@
         "version": 1,
         "columns": [
           {"name": "g", "type": {"kind": "character"}, "description": ""},
-          {"name": "x", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": ""}
+          {"name": "x", "type": {"kind": "double", "allow_missing": true}, "description": ""}
         ]
       }
     ]

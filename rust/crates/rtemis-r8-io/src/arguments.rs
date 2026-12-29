@@ -252,10 +252,7 @@ pub fn recoded_type<'t>(
             _ => None,
         };
     };
-    let inner = match ty {
-        FieldType::Option { inner } => inner,
-        ty => ty,
-    };
+    let inner = ty.present();
     let is_factor = matches!(
         inner,
         FieldType::Factor { .. } | FieldType::FactorOpen { .. }
@@ -382,18 +379,11 @@ mod tests {
         let date = Scalar::Date(1);
         assert_eq!(recoded_type(None, &date).as_deref(), Some(&FieldType::Date));
         assert_eq!(recoded_type(None, &Scalar::Double(1.0)), None);
-        let open = FieldType::FactorOpen {
-            ordered: false,
-            missing: false,
-        };
-        let optional = FieldType::Option {
-            inner: Box::new(open.clone()),
-        };
+        let open = FieldType::FactorOpen { ordered: false };
+        let optional = FieldType::of_option(open.clone());
         assert_eq!(recoded_type(Some(&open), &date), None);
         assert_eq!(recoded_type(Some(&optional), &date), None);
-        let logical = FieldType::Option {
-            inner: Box::new(FieldType::Logical),
-        };
+        let logical = FieldType::of_option(FieldType::Logical);
         assert_eq!(
             recoded_type(Some(&logical), &date).as_deref(),
             Some(&logical)

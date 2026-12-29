@@ -81,10 +81,8 @@
       },
       "expect": {
         "type": {
-          "kind": "option",
-          "inner": {
-            "kind": "logical"
-          }
+          "kind": "logical",
+          "allow_missing": true
         },
         "text": "logical(allow_missing = true)"
       }
@@ -98,10 +96,8 @@
       },
       "expect": {
         "type": {
-          "kind": "option",
-          "inner": {
-            "kind": "date"
-          }
+          "kind": "date",
+          "allow_missing": true
         },
         "text": "date(allow_missing = true)"
       }
@@ -146,14 +142,12 @@
       },
       "expect": {
         "type": {
-          "kind": "option",
-          "inner": {
-            "kind": "integer",
-            "values": [
-              1,
-              -2
-            ]
-          }
+          "kind": "integer",
+          "values": [
+            1,
+            -2
+          ],
+          "allow_missing": true
         },
         "text": "integer(values = [1, -2], allow_missing = true)"
       }
@@ -234,14 +228,12 @@
       },
       "expect": {
         "type": {
-          "kind": "option",
-          "inner": {
-            "kind": "character",
-            "values": [
-              "a",
-              "b \"c\""
-            ]
-          }
+          "kind": "character",
+          "values": [
+            "a",
+            "b \"c\""
+          ],
+          "allow_missing": true
         },
         "text": "string(values = [\"a\", \"b \\\"c\\\"\"], allow_missing = true)"
       }
@@ -296,7 +288,7 @@
             "high"
           ],
           "ordered": true,
-          "missing": true
+          "allow_missing": true
         },
         "text": "ordinal(levels = [\"low\", \"high\"], allow_missing = true)"
       }
@@ -326,7 +318,7 @@
         "type": {
           "kind": "factor_open",
           "ordered": true,
-          "missing": true
+          "allow_missing": true
         },
         "text": "ordinal(allow_missing = true)"
       }
@@ -359,10 +351,8 @@
         "type": {
           "kind": "vec",
           "element": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "text": "Array<double(allow_missing = true)>"

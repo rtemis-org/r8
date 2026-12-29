@@ -296,10 +296,7 @@ fn a_bind_compares_the_labels_of_a_marked_factor() {
         let levels = [level].map(Box::from).into();
         let x = OwnedColumn::Factor(FactorColumn::new(vec![1].into(), levels, false).unwrap());
         let mut meta = TableMetadata::builder(1);
-        let open = FieldType::FactorOpen {
-            ordered: false,
-            missing: false,
-        };
+        let open = FieldType::FactorOpen { ordered: false };
         meta.push(Some(open), ColumnFacts::default());
         let meta = Arc::new(meta.finish().with_unique(|_| true));
         Table::new(1, Arc::new(ColumnNames::from_iter(["arm"])), vec![x], meta).unwrap()

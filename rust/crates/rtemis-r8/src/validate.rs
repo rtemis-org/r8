@@ -1017,13 +1017,6 @@ fn same_kind(a: crate::metadata::ColumnKind, b: crate::metadata::ColumnKind) -> 
     matches!((a, b), (Factor { .. }, Factor { .. })) || a == b
 }
 
-fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
-    match ft {
-        FieldType::Option { inner, .. } => (inner.as_ref(), true),
-        other => (other, false),
-    }
-}
-
 fn is_scalar(ft: &FieldType) -> bool {
     matches!(
         ft,
@@ -1975,10 +1968,10 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
-    /// `missing_value` of an absent value of `ft`, a type other than
-    /// an option, with `suggestion`. The problem names the type that
-    /// the value lacks; under `dyn(Trait)`, the words of `not_implementor`, so
-    /// that a host words an absent table as the value of another kind.
+    /// `missing_value` of an absent value of `ft`, a type that admits none, with
+    /// `suggestion`. The problem names the type that the value lacks; under `dyn(Trait)`,
+    /// the words of `not_implementor`, so that a host words an absent table as the value
+    /// of another kind.
     fn absent(
         &mut self,
         ft: &FieldType,
@@ -1994,27 +1987,40 @@ impl<'l> Validator<'l, '_> {
 
     /// [`Validator::value`] of a type whose nesting is counted.
     fn value_of<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) {
-        if let FieldType::Option { inner, .. } = ft {
-            // `NaN` is a missing value of a double.
-            let is_nan =
-                || matches!(**inner, FieldType::Double(_)) && v.double().is_ok_and(|x| x.is_nan());
-            if v.is_null_of(inner) {
-                self.nan_as_missing(inner, v, 1, path);
-            } else if !is_nan() {
-                self.value(inner, v, path);
+        match ft {
+            FieldType::Option { inner } => {
+                if !v.is_absent() {
+                    self.value(inner, v, path);
+                }
+                return;
             }
-            return;
+            FieldType::AllowMissing { inner } if inner.is_scalar() => {
+                // `NaN` is a missing value of a double.
+                let is_nan = || {
+                    matches!(**inner, FieldType::Double(_)) && v.double().is_ok_and(|x| x.is_nan())
+                };
+                if v.is_null_of(inner) {
+                    self.nan_as_missing(inner, v, 1, path);
+                } else if !is_nan() {
+                    self.value(inner, v, path);
+                }
+                return;
+            }
+            _ => {}
         }
         if v.is_absent() {
             self.absent(ft, path, None);
             return;
         }
+        // The codes of a factor may be missing; every other type that admits a missing value
+        // is read above.
+        let (ft, missing_codes) = ft.split_missing();
         if !self.bare(ft, v, path) {
             return;
         }
         match ft {
             // Read above.
-            FieldType::Option { .. } => {}
+            FieldType::Option { .. } | FieldType::AllowMissing { .. } => {}
             FieldType::Logical => {
                 if let Err(f) = v.logical() {
                     self.as_noun(crate::problem::LOGICAL_NOUN, |s| s.scalar_form(f, ft, path));
@@ -2084,7 +2090,7 @@ impl<'l> Validator<'l, '_> {
                 Err(f) => self.scalar_form(f, ft, path),
             },
             FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
-                if let Some(n) = self.factor(ft, ft.factor_missing(), false, v, path) {
+                if let Some(n) = self.factor(ft, missing_codes, false, v, path) {
                     self.storage(ft, v, n, path);
                 }
             }
@@ -2180,7 +2186,7 @@ impl<'l> Validator<'l, '_> {
         n: usize,
         path: &P,
     ) {
-        let (inner, _) = unwrap_option(element);
+        let inner = element.present();
         if !is_scalar(inner) {
             return;
         }
@@ -2210,7 +2216,7 @@ impl<'l> Validator<'l, '_> {
         cells_optional: bool,
         unique: bool,
     ) {
-        let (inner, optional) = unwrap_option(element);
+        let (inner, optional) = element.split_missing();
         let optional = optional || cells_optional;
         match inner {
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } if v.has_several_zones() => {
@@ -2445,7 +2451,7 @@ impl<'l> Validator<'l, '_> {
         // `type_btree_map()` is stored as a vector of its values, which a list
         // gives item by item, and a `type_index_map()` as a list. The change
         // of the map covers those of its items.
-        let (inner, _) = unwrap_option(value);
+        let inner = value.present();
         let held = v.storage();
         let covered = is_scalar(inner)
             && match (ordered, held) {
@@ -3645,7 +3651,7 @@ impl<'l> Validator<'l, '_> {
             self.form(f, path);
         }
         // The columns of the table, as the checks of facts read them.
-        let text = |ft: &FieldType| matches!(unwrap_option(ft).0, FieldType::Character(_));
+        let text = |ft: &FieldType| matches!(ft.present(), FieldType::Character(_));
         use crate::ir::Column as _;
         let declared = def.columns.len();
         let index = NameIndex::new(declared + read.extra.len());
@@ -3804,9 +3810,7 @@ impl<'l> Validator<'l, '_> {
                     let held = meta
                         .stored_type(i)
                         .and_then(crate::metadata::ColumnKind::of)
-                        .filter(|_| {
-                            !(unwrap_option(&ft).0.takes_untyped_missing() && x.all_missing())
-                        })
+                        .filter(|_| !(ft.present().takes_untyped_missing() && x.all_missing()))
                         .and_then(|a| Some((a, v.column_kind(k, *x).ok()?)))
                         .filter(|(a, b)| {
                             if given {
@@ -3850,7 +3854,7 @@ impl<'l> Validator<'l, '_> {
                         self.typed("column_type", &P::Col(path, k), what);
                         continue;
                     }
-                    let text = matches!(unwrap_option(&ft).0, FieldType::Character(_));
+                    let text = matches!(ft.present(), FieldType::Character(_));
                     extra.push((i, k.clone(), text));
                     let (unique, sensitive) = (meta.is_unique(i), meta.is_sensitive(i));
                     cells.push((k.as_ref(), ft, unique, sensitive, *x));
@@ -3866,10 +3870,7 @@ impl<'l> Validator<'l, '_> {
                     // levels from a type, such as none or one repeated.
                     Ok(crate::metadata::ColumnKind::Factor { ordered }) => {
                         let before = self.count;
-                        let open = FieldType::FactorOpen {
-                            ordered,
-                            missing: true,
-                        };
+                        let open = crate::ir::build::factor_open(ordered, true);
                         self.cells(&open, false, *x, n, &P::Col(path, k));
                         if self.count == before {
                             self.form(f, &P::Col(path, k));
@@ -4097,13 +4098,13 @@ impl<'l> Validator<'l, '_> {
         n: u64,
         p: &P,
     ) -> bool {
-        let (inner, optional) = unwrap_option(ty);
+        let (inner, optional) = ty.split_missing();
         // A column's attributes are those of a vector of its cells' type.
         if !self.bare(inner, cells, p) {
             return false;
         }
         let len = if inner.factor_parts().is_some() {
-            match self.factor(inner, inner.factor_missing(), true, cells, p) {
+            match self.factor(inner, optional, true, cells, p) {
                 Some(len) if len as u64 == n => {
                     if unique {
                         self.distinct_levels(inner, cells, p);
@@ -4283,7 +4284,7 @@ impl<'l> Validator<'l, '_> {
             if changed.is_some_and(|c| !is_changed(c, index)) {
                 continue;
             }
-            let option = matches!(f.ty, FieldType::Option { .. });
+            let option = f.ty.nullable().is_some();
             let may_default = !f.is_required();
             if may_default && given.is_some_and(|g| !g.get(index).copied().unwrap_or(true)) {
                 if let Some(o) = compiled {
@@ -4305,7 +4306,7 @@ impl<'l> Validator<'l, '_> {
                         "missing_field",
                         &P::Key(path, f.name.as_str()),
                         Problem::Required {
-                            na: option || f.ty.factor_missing(),
+                            na: option || f.ty.admits_missing(),
                         },
                         None,
                         None,
@@ -4712,9 +4713,9 @@ pub fn check_column<'a, A: Access<'a>>(
 /// `cells` states: a factor of the vector's levels and ordered flag, a
 /// date-time of the vector's zone, or an open factor or date-time.
 fn is_implied_by_vector<'a, A: Access<'a>>(st: &FieldType, cells: A) -> bool {
-    let (inner, missing) = unwrap_option(st);
+    let (inner, missing) = st.split_missing();
     // A column that admits no missing cell states a constraint.
-    if !missing && !st.factor_missing() {
+    if !missing {
         return false;
     }
     match inner {
@@ -5109,11 +5110,15 @@ pub fn constrains(ty: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
                 max_length,
                 unique,
             } => min_length.is_some() || max_length.is_some() || *unique || item(element, seen),
-            FieldType::Option { inner, .. } => match &**inner {
-                FieldType::Integer(c) => c.min.is_some() || c.max.is_some() || c.values.is_some(),
-                FieldType::Double(c) => bounded(c),
-                inner => field_type(inner, lookup, seen),
-            },
+            FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+                match &**inner {
+                    FieldType::Integer(c) => {
+                        c.min.is_some() || c.max.is_some() || c.values.is_some()
+                    }
+                    FieldType::Double(c) => bounded(c),
+                    inner => field_type(inner, lookup, seen),
+                }
+            }
             FieldType::BtreeMap { value, keys } | FieldType::IndexMap { value, keys } => {
                 keys.pattern.is_some() || keys.values.is_some() || field_type(value, lookup, seen)
             }
@@ -5215,7 +5220,6 @@ mod tests {
             let ty = crate::ir::FieldType::Factor {
                 levels: levels(declared).into(),
                 ordered: true,
-                missing: false,
             };
             let x = Literal::Factor {
                 levels: levels(given).into(),

@@ -821,13 +821,6 @@ fn items_of(x: SEXP) -> VectorItems {
     }
 }
 
-fn unwrap_option(ft: &FieldType) -> &FieldType {
-    match ft {
-        FieldType::Option { inner, .. } => inner,
-        other => other,
-    }
-}
-
 /// The attributes an atomic vector of `ft` may carry.
 fn allowed_attributes(ft: &FieldType) -> &'static [fn() -> SEXP] {
     match ft {
@@ -1809,7 +1802,7 @@ impl<'a> Access<'a> for RView<'a> {
         // as the other kind (`atomic_kind()`), whose suggestion converts it,
         // and not by the attributes of its class.
         let scalar = match ft {
-            FieldType::Vec { element, .. } => unwrap_option(element),
+            FieldType::Vec { element, .. } => element.present(),
             _ => ft,
         };
         if matches!(
@@ -1829,7 +1822,7 @@ impl<'a> Access<'a> for RView<'a> {
             FieldType::File { .. } if inherits(x, "r8_file") => allowed_attributes(ft),
             FieldType::Directory { .. } if inherits(x, "r8_directory") => allowed_attributes(ft),
             FieldType::Vec { element, .. } => {
-                let inner = unwrap_option(element);
+                let inner = element.present();
                 if inner.is_scalar() {
                     allowed_attributes(inner)
                 } else if t == SEXPTYPE::VECSXP {
@@ -2014,7 +2007,7 @@ impl<'a> Access<'a> for RView<'a> {
         let Some(x) = self.sexp() else {
             return Err(Form::mismatch(ValueKind::Vec, R, self.found_form()));
         };
-        let inner = unwrap_option(element);
+        let inner = element.present();
         if inner.is_scalar() {
             // A logical vector of `NA` alone is a vector of missing items of
             // any scalar type, which a type of no option refuses item by item.
@@ -2374,7 +2367,7 @@ impl<'a> Access<'a> for RView<'a> {
     }
 
     fn map(self, value: &FieldType, ordered: bool) -> Read<usize> {
-        let inner = unwrap_option(value);
+        let inner = value.present();
         let want = map_kind(inner, ordered);
         let Some(x) = self.sexp() else {
             return Err(Form::mismatch(want, R, self.found_form()));
@@ -2504,7 +2497,7 @@ impl<'a> Access<'a> for RView<'a> {
         // Cells of `NA` alone, as `matrix(NA, 2, 2)`, are missing cells of
         // any scalar type.
         if !logical_na_alone(x) {
-            atomic_kind(x, unwrap_option(element))?;
+            atomic_kind(x, element.present())?;
         }
         let shape: Vec<u64> = ints(dim).iter().map(|&d| d.max(0) as u64).collect();
         let mut problems = Vec::new();
@@ -3330,8 +3323,8 @@ pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
                 // A column of `NA` alone is of the kind of a type that admits
                 // missing cells of a scalar type or of a factor of declared
                 // levels.
-                let missing = unwrap_option(&t).takes_untyped_missing()
-                    && col.is_some_and(all_missing_logical);
+                let missing =
+                    t.present().takes_untyped_missing() && col.is_some_and(all_missing_logical);
                 let held = col.filter(|_| !missing).and_then(column_kind);
                 b.push_given(t, held, facts)
             }

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use super::write::{Plain, check_levels, try_seen};
 use super::{
     Buffer, Contents, Form, HEAD, MAGIC, R8dError, STAGE, Slot, Step, TRAILER, column_place,
-    decode_footer, footer_error, place_of, read_up_to, unwrap_option,
+    decode_footer, footer_error, place_of, read_up_to,
 };
 use crate::access::MISSING_CODE;
 use crate::ir::FieldType;
@@ -460,7 +460,7 @@ impl<'c> Cells<'c> {
     /// The type of the cells, without its option: a factor's levels and
     /// a date-time's zone are in it.
     pub fn ty(&self) -> &'c FieldType {
-        unwrap_option(self.ty)
+        self.ty.present()
     }
 
     /// How the file holds the cells, which decides the method that reads

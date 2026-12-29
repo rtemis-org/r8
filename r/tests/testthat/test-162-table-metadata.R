@@ -251,7 +251,7 @@ test_that("R's own column types are the types of a column given none", {
 test_that("a document that lists a column's default type stores none", {
   doc <- raven_json(
     c(
-      x = '{"kind":"option","inner":{"kind":"double"}}'
+      x = '{"kind":"double","allow_missing":true}'
     ),
     c(x = "[1.5]")
   )
@@ -261,14 +261,14 @@ test_that("a document that lists a column's default type stores none", {
   expect_identical(r8hash(read), r8hash(plain))
   # A listed type that says less is stored, and the document writes it.
   doc <- raven_json(
-    c(x = '{"kind":"option","inner":{"kind":"double","min":0}}'),
+    c(x = '{"kind":"double","min":0,"allow_missing":true}'),
     c(x = "[1.5]")
   )
   read <- r8from_json(R8::Raven, doc)
   expect_identical(r8columns(read)$type, "double [0, Inf] or NA")
   expect_match(
     r8to_json(read),
-    '"$columns":{"x":{"kind":"option","inner":{"kind":"double","min":0}}}',
+    '"$columns":{"x":{"kind":"double","min":0,"allow_missing":true}}',
     fixed = TRUE
   )
 })

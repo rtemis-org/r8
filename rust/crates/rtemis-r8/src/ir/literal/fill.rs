@@ -20,7 +20,9 @@ impl Literal {
             return;
         }
         match (ft, self) {
-            (FieldType::Option { inner, .. }, l) => l.fill_defaults(inner, lookup),
+            (FieldType::Option { inner } | FieldType::AllowMissing { inner }, l) => {
+                l.fill_defaults(inner, lookup)
+            }
             (FieldType::Vec { element, .. }, Literal::List(items)) => {
                 for x in items.iter_mut() {
                     x.fill_defaults(element, lookup);

@@ -14,21 +14,21 @@
           {"name": "g", "type": {"kind": "character"}, "description": ""},
           {
             "name": "start",
-            "type": {"kind": "option", "inner": {"kind": "posixct", "zone": "Europe/Oslo"}},
+            "type": {"kind": "posixct", "zone": "Europe/Oslo", "allow_missing": true},
             "description": ""
           },
           {
             "name": "end",
-            "type": {"kind": "option", "inner": {"kind": "posixct", "zone": "UTC"}},
+            "type": {"kind": "posixct", "zone": "UTC", "allow_missing": true},
             "description": ""
           },
           {
             "name": "civil",
-            "type": {"kind": "option", "inner": {"kind": "civil_datetime"}},
+            "type": {"kind": "civil_datetime", "allow_missing": true},
             "description": ""
           },
-          {"name": "from", "type": {"kind": "option", "inner": {"kind": "date"}}, "description": ""},
-          {"name": "to", "type": {"kind": "option", "inner": {"kind": "date"}}, "description": ""}
+          {"name": "from", "type": {"kind": "date", "allow_missing": true}, "description": ""},
+          {"name": "to", "type": {"kind": "date", "allow_missing": true}, "description": ""}
         ]
       }
     ]

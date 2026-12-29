@@ -23,10 +23,8 @@
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -78,7 +76,7 @@
                 "a",
                 "b"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           }
@@ -131,22 +129,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -162,7 +154,7 @@
         }
       },
       "expect": {
-        "json": "{\"$columns\":{\"Age (years)\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"Sepal.Length\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"if\":{\"inner\":{\"kind\":\"character\"},\"kind\":\"option\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age\",\"unit\":\"a\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
+        "json": "{\"$columns\":{\"Age (years)\":{\"allow_missing\":true,\"kind\":\"double\"},\"Sepal.Length\":{\"allow_missing\":true,\"kind\":\"double\"},\"if\":{\"allow_missing\":true,\"kind\":\"character\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age\",\"unit\":\"a\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
       }
     },
     {
@@ -185,22 +177,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -239,22 +225,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -270,7 +250,7 @@
         }
       },
       "expect": {
-        "json": "{\"$columns\":{\"Age (years)\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"Sepal.Length\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"if\":{\"inner\":{\"kind\":\"character\"},\"kind\":\"option\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age\",\"unit\":\"a\"}},\"$length\":2,\"$order\":[\"Sepal.Length\",\"if\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
+        "json": "{\"$columns\":{\"Age (years)\":{\"allow_missing\":true,\"kind\":\"double\"},\"Sepal.Length\":{\"allow_missing\":true,\"kind\":\"double\"},\"if\":{\"allow_missing\":true,\"kind\":\"character\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age\",\"unit\":\"a\"}},\"$length\":2,\"$order\":[\"Sepal.Length\",\"if\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
       }
     },
     {
@@ -293,22 +273,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -347,22 +321,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -377,7 +345,7 @@
         }
       },
       "expect": {
-        "json": "{\"$columns\":{\"Age (years)\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"Sepal.Length\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"if\":{\"inner\":{\"kind\":\"character\"},\"kind\":\"option\"}},\"$facts\":{\"Age (years)\":{\"unit\":\"mo\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
+        "json": "{\"$columns\":{\"Age (years)\":{\"allow_missing\":true,\"kind\":\"double\"},\"Sepal.Length\":{\"allow_missing\":true,\"kind\":\"double\"},\"if\":{\"allow_missing\":true,\"kind\":\"character\"}},\"$facts\":{\"Age (years)\":{\"unit\":\"mo\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
       }
     },
     {
@@ -400,22 +368,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -453,22 +415,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -484,7 +440,7 @@
         }
       },
       "expect": {
-        "json": "{\"$columns\":{\"Age (years)\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"Sepal.Length\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"if\":{\"inner\":{\"kind\":\"character\"},\"kind\":\"option\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age at admission\",\"unit\":\"a\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
+        "json": "{\"$columns\":{\"Age (years)\":{\"allow_missing\":true,\"kind\":\"double\"},\"Sepal.Length\":{\"allow_missing\":true,\"kind\":\"double\"},\"if\":{\"allow_missing\":true,\"kind\":\"character\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age at admission\",\"unit\":\"a\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
       }
     },
     {
@@ -507,22 +463,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -561,22 +511,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -595,7 +539,7 @@
         }
       },
       "expect": {
-        "json": "{\"$columns\":{\"Age (years)\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"Sepal.Length\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"if\":{\"inner\":{\"kind\":\"character\"},\"kind\":\"option\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age\",\"unit\":\"a\"},\"if\":{\"of\":\"Age (years)\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
+        "json": "{\"$columns\":{\"Age (years)\":{\"allow_missing\":true,\"kind\":\"double\"},\"Sepal.Length\":{\"allow_missing\":true,\"kind\":\"double\"},\"if\":{\"allow_missing\":true,\"kind\":\"character\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age\",\"unit\":\"a\"},\"if\":{\"of\":\"Age (years)\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}"
       },
       "description": "The canonical form writes `of` in `$facts`."
     },
@@ -619,22 +563,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -692,7 +630,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:494479ed0bfe3e04414e93a2f12e6eebc6d5c77c0746a6cf243dfcdfe4d4ed1d"
+        "hash": "sha256:f2b143701612bee0f8b8da2ed081a45162a5fd2c4074535ddbb847649b3e5221"
       }
     },
     {
@@ -715,15 +653,13 @@
         ],
         "$columns": {
           "z": {
-            "kind": "option",
-            "inner": {
-              "kind": "logical"
-            }
+            "kind": "logical",
+            "allow_missing": true
           }
         }
       },
       "expect": {
-        "json": "{\"$columns\":{\"z\":{\"inner\":{\"kind\":\"logical\"},\"kind\":\"option\"}},\"$length\":2,\"age\":[1,2],\"sbp\":[null,3],\"z\":[true,null]}"
+        "json": "{\"$columns\":{\"z\":{\"allow_missing\":true,\"kind\":\"logical\"}},\"$length\":2,\"age\":[1,2],\"sbp\":[null,3],\"z\":[true,null]}"
       }
     },
     {
@@ -746,15 +682,13 @@
         ],
         "$columns": {
           "z": {
-            "kind": "option",
-            "inner": {
-              "kind": "logical"
-            }
+            "kind": "logical",
+            "allow_missing": true
           }
         }
       },
       "expect": {
-        "hash": "sha256:a242d7c2261c015d65f880d822576690b7c0fb409b60e2ee37e6ee6d441938f9"
+        "hash": "sha256:80fc1a4c213bdb41b41fec0ce3f526e312d04e84785073f67734ec67d267e9a8"
       }
     },
     {
@@ -778,22 +712,16 @@
           ],
           "$columns": {
             "Sepal.Length": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "Age (years)": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "if": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             }
           },
           "$order": [
@@ -810,7 +738,7 @@
         }
       },
       "expect": {
-        "json": "{\"cases\":{\"$columns\":{\"Age (years)\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"Sepal.Length\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"if\":{\"inner\":{\"kind\":\"character\"},\"kind\":\"option\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age\",\"unit\":\"a\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}}"
+        "json": "{\"cases\":{\"$columns\":{\"Age (years)\":{\"allow_missing\":true,\"kind\":\"double\"},\"Sepal.Length\":{\"allow_missing\":true,\"kind\":\"double\"},\"if\":{\"allow_missing\":true,\"kind\":\"character\"}},\"$facts\":{\"Age (years)\":{\"description\":\"Age\",\"unit\":\"a\"}},\"$length\":2,\"$order\":[\"if\",\"Sepal.Length\",\"Age (years)\"],\"Age (years)\":[40,null],\"Sepal.Length\":[5.1,\"NaN\"],\"if\":[\"a\",null]}}"
       }
     },
     {
@@ -834,22 +762,16 @@
           ],
           "$columns": {
             "Sepal.Length": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "Age (years)": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "if": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             }
           },
           "$order": [
@@ -943,26 +865,20 @@
               "lo",
               "hi"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -973,7 +889,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"missing\":true},\"n\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"allow_missing\":true,\"kind\":\"double\"},\"f\":{\"allow_missing\":true,\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"n\":{\"allow_missing\":true,\"kind\":\"double\"},\"t\":{\"allow_missing\":true,\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1006,26 +922,20 @@
               "lo",
               "hi"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1036,7 +946,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:7e8521610438c2e5d50c9bf5aa854e86c7fb5521e32cbeef1ac432948441e288"
+        "hash": "sha256:147caf8201e91440c4effd8a716dd579487456a15b517844e194f9597d5d63e8"
       }
     },
     {
@@ -1069,26 +979,20 @@
               "hi",
               "lo"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1099,7 +1003,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"hi\",\"lo\"],\"missing\":true},\"n\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"allow_missing\":true,\"kind\":\"double\"},\"f\":{\"allow_missing\":true,\"kind\":\"factor\",\"levels\":[\"hi\",\"lo\"]},\"n\":{\"allow_missing\":true,\"kind\":\"double\"},\"t\":{\"allow_missing\":true,\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1132,26 +1036,20 @@
               "hi",
               "lo"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1162,7 +1060,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:8207a17152f036370fb1723fdd2573df72603c188da9d38b340a0ea36d9419e7"
+        "hash": "sha256:e2aa5c21182b028da511b4d9fa40f2a5378173d60ac494684138caa2d2deb33e"
       }
     },
     {
@@ -1196,26 +1094,20 @@
               "hi",
               "mid"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1226,7 +1118,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\",\"mid\"],\"missing\":true},\"n\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"allow_missing\":true,\"kind\":\"double\"},\"f\":{\"allow_missing\":true,\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\",\"mid\"]},\"n\":{\"allow_missing\":true,\"kind\":\"double\"},\"t\":{\"allow_missing\":true,\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1260,26 +1152,20 @@
               "hi",
               "mid"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1290,7 +1176,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:d8b9d6e4154304177582f1ef4527610b402756de2ea54fbd89ddd406ef06dceb"
+        "hash": "sha256:f8b6d00c5eb96bac0600293608201ba021b01f07b658b4731f43fe95da433ca7"
       }
     },
     {
@@ -1324,26 +1210,20 @@
               "hi"
             ],
             "ordered": true,
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1354,7 +1234,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"missing\":true,\"ordered\":true},\"n\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"allow_missing\":true,\"kind\":\"double\"},\"f\":{\"allow_missing\":true,\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"ordered\":true},\"n\":{\"allow_missing\":true,\"kind\":\"double\"},\"t\":{\"allow_missing\":true,\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1388,26 +1268,20 @@
               "hi"
             ],
             "ordered": true,
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1418,7 +1292,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:ea43a230b7836ce5ee525fa68a5a2133cd0399c5278dfe06a914b3ec8faacf72"
+        "hash": "sha256:acb1fe9e190e7695ca0472d6ad0231d2ee9e3d8a242f804afd34841bb56083c4"
       }
     },
     {
@@ -1451,26 +1325,20 @@
               "lo",
               "hi"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "UTC"
-            }
+            "kind": "posixct",
+            "zone": "UTC",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1481,7 +1349,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"missing\":true},\"n\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"UTC\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"allow_missing\":true,\"kind\":\"double\"},\"f\":{\"allow_missing\":true,\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"n\":{\"allow_missing\":true,\"kind\":\"double\"},\"t\":{\"allow_missing\":true,\"kind\":\"posixct\",\"zone\":\"UTC\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1514,26 +1382,20 @@
               "lo",
               "hi"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "UTC"
-            }
+            "kind": "posixct",
+            "zone": "UTC",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1544,7 +1406,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:5fd0cb2a3a074712b13af8462fca958741f9e0ecd8b0983f86527b56b7615df4"
+        "hash": "sha256:6dfc3fc18400f4803b116ce85f28c16e29e660ae2fef9393b5f1bf75ca8b3d5a"
       }
     },
     {
@@ -1577,25 +1439,19 @@
               "lo",
               "hi"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct"
-            }
+            "kind": "posixct",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1606,7 +1462,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"missing\":true},\"n\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"allow_missing\":true,\"kind\":\"double\"},\"f\":{\"allow_missing\":true,\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"n\":{\"allow_missing\":true,\"kind\":\"double\"},\"t\":{\"allow_missing\":true,\"kind\":\"posixct\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1639,25 +1495,19 @@
               "lo",
               "hi"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct"
-            }
+            "kind": "posixct",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1668,7 +1518,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:f7beca5e2ec8d10642bd7ad12056a351fcfe67d3d4586a13050ec831aeab5011"
+        "hash": "sha256:6a5774cd2c2845a0ae24664be96c1c5082b544e8f36d3112f8b3e72da81651e5"
       }
     },
     {
@@ -1701,26 +1551,20 @@
               "lo",
               "hi"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1731,7 +1575,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"d\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"f\":{\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"],\"missing\":true},\"n\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"},\"t\":{\"inner\":{\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"},\"kind\":\"option\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
+        "json": "{\"$columns\":{\"d\":{\"allow_missing\":true,\"kind\":\"double\"},\"f\":{\"allow_missing\":true,\"kind\":\"factor\",\"levels\":[\"lo\",\"hi\"]},\"n\":{\"allow_missing\":true,\"kind\":\"double\"},\"t\":{\"allow_missing\":true,\"kind\":\"posixct\",\"zone\":\"Asia/Tokyo\"}},\"$length\":2,\"$order\":[\"f\",\"t\",\"d\",\"n\"],\"d\":[0.5,null],\"f\":[\"lo\",null],\"n\":[1.5,\"NaN\"],\"t\":[\"2026-01-01T09:00:00.000000Z\",null]}"
       }
     },
     {
@@ -1764,26 +1608,20 @@
               "lo",
               "hi"
             ],
-            "missing": true
+            "allow_missing": true
           },
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           },
           "d": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1794,7 +1632,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:7e8521610438c2e5d50c9bf5aa854e86c7fb5521e32cbeef1ac432948441e288"
+        "hash": "sha256:147caf8201e91440c4effd8a716dd579487456a15b517844e194f9597d5d63e8"
       }
     },
     {
@@ -1810,16 +1648,14 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double",
-              "exclusive_min": "-Infinity"
-            }
+            "kind": "double",
+            "exclusive_min": "-Infinity",
+            "allow_missing": true
           }
         }
       },
       "expect": {
-        "json": "{\"$columns\":{\"x\":{\"inner\":{\"exclusive_min\":\"-Infinity\",\"kind\":\"double\"},\"kind\":\"option\"}},\"$length\":2,\"x\":[1,\"Infinity\"]}"
+        "json": "{\"$columns\":{\"x\":{\"allow_missing\":true,\"exclusive_min\":\"-Infinity\",\"kind\":\"double\"}},\"$length\":2,\"x\":[1,\"Infinity\"]}"
       }
     },
     {
@@ -1835,16 +1671,14 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double",
-              "exclusive_min": "-Infinity"
-            }
+            "kind": "double",
+            "exclusive_min": "-Infinity",
+            "allow_missing": true
           }
         }
       },
       "expect": {
-        "hash": "sha256:65d082eea8d438be5fdc6409e41c73895c92b5f6f6536c492e5fb6ac034820bb"
+        "hash": "sha256:5100ec56cfcaffc2ce76e1b6f9dee59a9e13e6cc7888528970f0ea27854d735b"
       }
     },
     {
@@ -1860,15 +1694,13 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         }
       },
       "expect": {
-        "json": "{\"$columns\":{\"x\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"}},\"$length\":2,\"x\":[1,\"Infinity\"]}"
+        "json": "{\"$columns\":{\"x\":{\"allow_missing\":true,\"kind\":\"double\"}},\"$length\":2,\"x\":[1,\"Infinity\"]}"
       }
     },
     {
@@ -1884,10 +1716,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         }
       },
@@ -1946,7 +1776,7 @@
         }
       },
       "expect": {
-        "hash": "sha256:da892217006e15cc6cc0fd42820d56922d8b2d0d20ae64f4bfda823ee7f6c446"
+        "hash": "sha256:3973c343bc1026b2d6960d6d6f32478e336982ede5e261ee7bc65655a199907c"
       }
     },
     {
@@ -1965,15 +1795,13 @@
         },
         "$columns": {
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct_open"
-            }
+            "kind": "posixct_open",
+            "allow_missing": true
           }
         }
       },
       "expect": {
-        "json": "{\"$columns\":{\"t\":{\"inner\":{\"kind\":\"posixct_open\"},\"kind\":\"option\"}},\"$length\":2,\"t\":{\"instants\":[\"2026-01-01T00:00:00.000000Z\",null],\"zone\":null}}"
+        "json": "{\"$columns\":{\"t\":{\"allow_missing\":true,\"kind\":\"posixct_open\"}},\"$length\":2,\"t\":{\"instants\":[\"2026-01-01T00:00:00.000000Z\",null],\"zone\":null}}"
       }
     },
     {
@@ -1992,15 +1820,13 @@
         },
         "$columns": {
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct_open"
-            }
+            "kind": "posixct_open",
+            "allow_missing": true
           }
         }
       },
       "expect": {
-        "hash": "sha256:a7f70a23e76e3a09ee80594dd5f9105a22d8885b2f383137bbde941b32a2c800"
+        "hash": "sha256:1f0ba966c9faf9ef2ac929412f3fc70a59d9533e9fae4df74e9d149a3de37468"
       }
     },
     {
@@ -2016,10 +1842,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         }
       },
@@ -2040,10 +1864,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2079,10 +1901,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2118,10 +1938,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2159,10 +1977,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2184,7 +2000,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"x\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"val\":[\"x\"]},{\"$integer\":10}]}}],\"x\":[1.5,\"NaN\"]}"
+        "json": "{\"$columns\":{\"x\":{\"allow_missing\":true,\"kind\":\"double\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"val\":[\"x\"]},{\"$integer\":10}]}}],\"x\":[1.5,\"NaN\"]}"
       }
     },
     {
@@ -2200,10 +2016,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2239,10 +2053,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2278,10 +2090,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2301,7 +2111,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"x\":{\"inner\":{\"kind\":\"double\"},\"kind\":\"option\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"val\":[\"x\"]},10]}}],\"x\":[1.5,\"NaN\"]}"
+        "json": "{\"$columns\":{\"x\":{\"allow_missing\":true,\"kind\":\"double\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"val\":[\"x\"]},10]}}],\"x\":[1.5,\"NaN\"]}"
       }
     }
   ]

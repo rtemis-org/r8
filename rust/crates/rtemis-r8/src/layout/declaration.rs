@@ -114,10 +114,7 @@ pub(crate) fn literal_text(
 
 /// `type -> type`: the type that an option holds, and any other type itself.
 fn under_option(ty: &FieldType) -> &FieldType {
-    match ty {
-        FieldType::Option { inner } => inner,
-        t => t,
-    }
+    ty.present()
 }
 
 /// `(literal, type) -> text`: a value of a named type as its type, its

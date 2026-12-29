@@ -474,7 +474,7 @@ impl<'a> Steps<'a> {
                 given: Box::new(given),
             };
             self.faults.push(&format!("{path}/return_type"), fault);
-        } else if self.facts.source(&own).absent && !matches!(want, FieldType::Option { .. }) {
+        } else if self.facts.source(&own).absent && want.nullable().is_none() {
             let step = last.name.to_string();
             let fault = Fault::ResultAbsent { step };
             self.faults.push(&format!("{path}/return_type"), fault);

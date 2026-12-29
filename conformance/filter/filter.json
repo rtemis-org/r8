@@ -14,10 +14,8 @@
           {
             "name": "x",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -32,30 +30,24 @@
           {
             "name": "day",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct"
-              }
+              "kind": "posixct",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "flag",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "logical"
-              }
+              "kind": "logical",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -68,7 +60,7 @@
                 "II",
                 "III"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
@@ -158,22 +150,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -277,28 +263,20 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           },
           ".x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -412,22 +390,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -535,22 +507,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -653,22 +619,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -770,22 +730,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -897,22 +851,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1023,22 +971,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1140,22 +1082,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1257,22 +1193,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1374,22 +1304,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1491,22 +1415,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1624,22 +1542,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1763,22 +1675,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1901,22 +1807,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -2034,22 +1934,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -2167,22 +2061,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -2286,22 +2174,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -2408,22 +2290,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -2527,22 +2403,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -2648,22 +2518,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -2771,22 +2635,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -2898,22 +2756,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -3023,22 +2875,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -3137,22 +2983,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -3256,22 +3096,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -3376,22 +3210,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -3606,22 +3434,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -3727,22 +3549,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -3846,22 +3662,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -3968,22 +3778,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -4092,22 +3896,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -4219,22 +4017,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -4350,22 +4142,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -4489,22 +4275,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -4613,22 +4393,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -4741,22 +4515,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -4871,22 +4639,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -4995,22 +4757,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -5138,22 +4894,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -5280,22 +5030,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -5408,22 +5152,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -5533,22 +5271,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -5657,22 +5389,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -5781,22 +5507,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -5918,22 +5638,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -6055,22 +5769,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -6178,22 +5886,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -6301,22 +6003,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -6440,22 +6136,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -6561,22 +6251,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -6682,22 +6366,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -6804,22 +6482,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -6925,22 +6597,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -7046,22 +6712,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -7166,22 +6826,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -7291,22 +6945,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -7418,22 +7066,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -7550,22 +7192,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -7701,22 +7337,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -7829,22 +7459,16 @@
         ],
         "$columns": {
           "Petal.Width": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [

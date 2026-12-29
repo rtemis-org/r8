@@ -56,7 +56,9 @@ fn rust_type(t: &FieldType, place: Place) -> Option<String> {
                 format!("&[{e}]")
             }
         }
-        FieldType::Option { inner } if !matches!(**inner, FieldType::Option { .. }) => {
+        FieldType::Option { inner } | FieldType::AllowMissing { inner }
+            if inner.nullable().is_none() =>
+        {
             format!("Option<{}>", rust_type(inner, place)?)
         }
         _ => return None,
@@ -320,9 +322,7 @@ mod tests {
                 ParamDef::Name("data".into()),
                 typed(
                     "s",
-                    FieldType::Option {
-                        inner: Box::new(FieldType::Character(Default::default())),
-                    },
+                    FieldType::of_option(FieldType::Character(Default::default())),
                 ),
                 ParamDef::Name("...".into()),
             ],

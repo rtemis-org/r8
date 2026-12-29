@@ -14,20 +14,16 @@
           {
             "name": "note",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           },
           {
             "name": "part",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -39,7 +35,7 @@
                 "alpha",
                 "beta"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },

@@ -21,10 +21,8 @@
           {
             "name": "note",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -2581,10 +2579,8 @@
               }
             ],
             "return_type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ]

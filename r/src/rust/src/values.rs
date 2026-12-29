@@ -73,13 +73,6 @@ fn dimnames<'a, N: Node<'a>>(v: N) -> Option<List> {
     })))
 }
 
-pub(crate) fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
-    match ft {
-        FieldType::Option { inner, .. } => (inner.as_ref(), true),
-        other => (other, false),
-    }
-}
-
 // ------------------------------------------------------------------ decode
 
 /// The decoder of a document's values into their stored R forms, by the
@@ -168,7 +161,7 @@ impl Decoder<'_> {
         element: &FieldType,
         zone: Option<&str>,
     ) -> Result<Robj> {
-        let (inner, _) = unwrap_option(element);
+        let inner = element.present();
         let other = std::cell::Cell::new(None);
         let items = items.inspect(|v| {
             let is_held = match inner {
@@ -266,7 +259,7 @@ impl Decoder<'_> {
             return Err(decode_fault(DecodeFault::Items { kind: seq.kind() }));
         }
         if let Some(run) = seq.f64_slice() {
-            match unwrap_option(element).0 {
+            match element.present() {
                 // R's `NA_real_` is the run's `NA_real_`.
                 FieldType::Double(_) => return Ok(Robj::from(run)),
                 FieldType::Integer(_) => {
@@ -301,7 +294,7 @@ impl Decoder<'_> {
     /// document.
     pub(crate) fn value<'a, N: Node<'a>>(&self, v: N, ft: &FieldType) -> Result<Robj> {
         match ft {
-            FieldType::Option { inner, .. } => {
+            FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
                 if v.is_null() {
                     Ok(crate::construct::null_of(ft))
                 } else {
@@ -330,7 +323,7 @@ impl Decoder<'_> {
                 self.factor(v, levels, ordered)
             }
             FieldType::Vec { element, .. } => {
-                let (inner, _) = unwrap_option(element);
+                let inner = element.present();
                 if inner.is_scalar() {
                     self.sequence(v, element)
                 } else {
@@ -354,7 +347,7 @@ impl Decoder<'_> {
                         })
                         .unzip(),
                 };
-                let (inner, _) = unwrap_option(value);
+                let inner = value.present();
                 let mut r = if inner.is_scalar() && matches!(ft, FieldType::BtreeMap { .. }) {
                     self.atomic(values.iter().copied(), value, zone)?
                 } else {
@@ -558,7 +551,7 @@ impl Decoder<'_> {
 
     /// The cells of a column of the type `ft`.
     fn column<'a, N: Node<'a>>(&self, cells: N, ft: &FieldType) -> Result<Robj> {
-        match unwrap_option(ft).0.factor_parts() {
+        match ft.present().factor_parts() {
             Some((levels, ordered)) => self.factor(cells, levels, ordered),
             None => self.sequence(cells, ft),
         }
@@ -624,7 +617,7 @@ impl Decoder<'_> {
     ) -> Result<Robj> {
         let def = (self.lookup.find(name)).ok_or_else(|| document_type_missing(name))?;
         let carry = |f: &FieldDef| -> Option<Robj> {
-            if !matches!(unwrap_option(&f.ty).0, FieldType::HostClass { .. }) {
+            if !matches!(f.ty.present(), FieldType::HostClass { .. }) {
                 return None;
             }
             original.and_then(|o| o.as_list()).and_then(|l| {

@@ -842,7 +842,7 @@ fn a_value_that_never_fits_its_parameter_is_refused() {
         "{}",
         only(&steps).2
     );
-    for ty in [NUMBER, r#"{"kind": "option", "inner": {"kind": "double"}}"#] {
+    for ty in [NUMBER, r#"{"kind": "double", "allow_missing": true}"#] {
         let steps = [step("a", &asks(ty)), step("b", &dose_of("a"))];
         assert_eq!(found(&format!("[{}]", steps.join(", "))), []);
     }
@@ -1087,7 +1087,7 @@ fn a_program_takes_values_of_these_types() {
     }
     let must = "each argument of a program in step `b` must be a string, a number, a file, a directory, or a list of files, not ";
     let texts = r#"{"kind": "vec", "element": {"kind": "character"}}"#;
-    let option = r#"{"kind": "option", "inner": {"kind": "double"}}"#;
+    let option = r#"{"kind": "double", "allow_missing": true}"#;
     let path = "/steps/1/value/commands/0/args/0/path";
     for (ty, end) in [
         (r#"{"kind": "logical"}"#, "add a step that converts it"),

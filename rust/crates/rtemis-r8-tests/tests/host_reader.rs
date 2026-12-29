@@ -100,10 +100,8 @@ fn a_column_takes_no_fill_policy_and_a_required_field_its_type_and_description()
     assert_eq!(e.path, "/required_fields/0");
 }
 
-/// A factor column with missing cells is the factor type with its member
-/// `missing`, as a field of the type is, and an atomic column with missing
-/// cells is `option()` of its type; `optional()` of a factor type is no column
-/// type.
+/// A column with missing cells is its type with `allow_missing`, as a field of the type is;
+/// `optional()` of a factor type is no column type.
 #[test]
 fn a_factor_column_with_missing_cells_is_the_factor_type() {
     use rtemis_r8::ir::build::{factor, factor_open, with_missing};
@@ -127,7 +125,7 @@ fn a_factor_column_with_missing_cells_is_the_factor_type() {
         assert_eq!(check_column_type(&absent)[0].code, "column_type");
     }
     let number = with_missing(FieldType::Logical, true);
-    assert!(matches!(&number, FieldType::Option { inner } if **inner == FieldType::Logical));
+    assert!(matches!(&number, FieldType::AllowMissing { inner } if **inner == FieldType::Logical));
     assert!(number.admits_missing() && is_column_type(&number));
     assert_eq!(with_missing(number.clone(), true), number);
 }
@@ -183,9 +181,7 @@ fn like_takes_a_table_type_and_extends_a_registered_struct() {
 
 #[test]
 fn the_host_s_null_is_the_default_of_an_option_that_its_null_spells() {
-    let scalar = FieldType::Option {
-        inner: Box::new(FieldType::Logical),
-    };
+    let scalar = FieldType::of_option(FieldType::Logical);
     let list = FieldType::Option {
         inner: Box::new(named("pkg::S")),
     };

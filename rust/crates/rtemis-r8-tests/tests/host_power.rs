@@ -41,8 +41,8 @@ fn one_to_a_missing_power_and_a_missing_cell_to_the_power_0_are_1() {
         "types": [{
             "kind": "table", "name": "T", "description": "", "version": 1,
             "columns": [
-                {"name": "x", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": ""},
-                {"name": "y", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": ""}
+                {"name": "x", "type": {"kind": "double", "allow_missing": true}, "description": ""},
+                {"name": "y", "type": {"kind": "double", "allow_missing": true}, "description": ""}
             ]
         }],
         "functions": []

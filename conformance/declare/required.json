@@ -57,10 +57,8 @@
               {
                 "name": "hi",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "description": ""
               }

@@ -225,28 +225,22 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "c",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -307,28 +301,22 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "c",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -390,20 +378,16 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "unit": "mg"
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "unit": "kg"
           }
@@ -469,10 +453,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "unit": "mg",
             "description": "Dose given"
@@ -480,10 +462,8 @@
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "of": "a"
           }
@@ -546,10 +526,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "unit": "mg",
             "description": "Dose given"
@@ -557,10 +535,8 @@
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "of": "a"
           }
@@ -632,19 +608,15 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -675,19 +647,15 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -718,19 +686,15 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -759,19 +723,15 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -807,19 +767,15 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -851,19 +807,15 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -891,10 +843,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -1249,10 +1199,8 @@
           {
             "name": "a",
             "computed_type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ]
@@ -1462,19 +1410,15 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -1533,20 +1477,16 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "unit": "mg"
           },
           {
             "name": "b",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -1687,10 +1627,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -2145,10 +2083,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -2184,10 +2120,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -2246,10 +2180,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -2295,10 +2227,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -2355,10 +2285,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -2397,10 +2325,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             }
           }
         ],
@@ -2456,10 +2382,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             }
           }
         ],
@@ -2495,10 +2419,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             }
           }
         ],
@@ -2543,10 +2465,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             }
           }
         ],
@@ -2617,10 +2537,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -2676,10 +2594,8 @@
           {
             "name": "a",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -2761,7 +2677,7 @@
                 "x",
                 "y"
               ],
-              "missing": true
+              "allow_missing": true
             }
           }
         ],

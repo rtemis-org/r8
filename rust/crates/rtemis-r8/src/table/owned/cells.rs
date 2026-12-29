@@ -228,15 +228,11 @@ mod tests {
         let fixed = FieldType::Factor {
             levels: ["a", "b"].map(Box::from).into(),
             ordered: false,
-            missing: false,
         };
         let made = write(&x, &[0], &characters(&[Some("b")]), &fixed);
         let want = || (factor(&[2, 2], ["a", "b"]), vec!["stored_as_factor"]);
         assert_eq!(made, Ok(want()));
-        let open = FieldType::FactorOpen {
-            ordered: false,
-            missing: false,
-        };
+        let open = FieldType::FactorOpen { ordered: false };
         let made = write(&x, &[0], &characters(&[Some("b")]), &open);
         assert_eq!(made, Ok(want()));
         // The cells of an open factor are those of the column's levels.

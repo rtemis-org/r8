@@ -16,7 +16,7 @@ fn docs() -> DocumentSet {
         "types": [
             {"kind": "struct", "name": "Visit", "description": "", "version": 1,
              "fields": [{"name": "x", "type": {"kind": "double"}, "description": ""},
-                        {"name": "site", "type": {"kind": "option", "inner": {"kind": "character"}},
+                        {"name": "site", "type": {"kind": "character", "allow_missing": true},
                          "default": null, "description": ""}]}
         ],
         "traits": [], "impls": []

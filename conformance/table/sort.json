@@ -22,20 +22,16 @@
             {
               "name": "n",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "sbp",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "description": "systolic pressure",
               "unit": "mmHg"
@@ -43,10 +39,8 @@
             {
               "name": "ward",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               },
               "description": ""
             },
@@ -59,38 +53,32 @@
                   "mid",
                   "high"
                 ],
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "seen",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "logical"
-                }
+                "kind": "logical",
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "day",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "date"
-                }
+                "kind": "date",
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "at",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "posixct",
-                  "zone": "UTC"
-                }
+                "kind": "posixct",
+                "zone": "UTC",
+                "allow_missing": true
               },
               "description": ""
             }
@@ -278,7 +266,7 @@
               "2026-01-02T00:00:00.000000Z"
             ]
           },
-          "hash": "sha256:ca8e491851785a934662dc7c6fea08e4284e63df872eba6423f161173a25aead"
+          "hash": "sha256:64e84e6d426be8e2be25980865225fce74f9452ca4cfa6c1bf87a0ac98ddeda7"
         }
       }
     },
@@ -448,7 +436,7 @@
               "2026-01-02T00:00:00.000000Z"
             ]
           },
-          "hash": "sha256:a7f7eb6bfd5478ecbb02de8edd30090ffe5e07a2ec06f8de4fa74b1107974481"
+          "hash": "sha256:5b33cbc389e7d1246cc43a1806105a939aba7bc2ed6fd429a92cc327e3691b7d"
         }
       }
     },
@@ -615,7 +603,7 @@
               "2026-01-01T12:00:00.000000Z"
             ]
           },
-          "hash": "sha256:a05ffdd95d905c023829b6ffde8ced8d159b8e96d04389a015d79d8f759dba73"
+          "hash": "sha256:2a64dfbabef201087f2c53e9b18561427b9326ad4718f7fe719002c80e025999"
         }
       }
     },
@@ -785,7 +773,7 @@
               "2026-01-01T12:00:00.000000Z"
             ]
           },
-          "hash": "sha256:3efec756af34f8ada1169652562390c40ab68e81a33dfca99dd4d9eb72462e4a"
+          "hash": "sha256:a6177fc11c9dae4ad2f9ee17e1b090968332e4743e4ba1ee4f25d1c7d795517b"
         }
       }
     },
@@ -952,7 +940,7 @@
               "2026-01-02T00:00:00.000000Z"
             ]
           },
-          "hash": "sha256:44019b72cdec11cb873b3aa6438e030d6ba565c2723ef36c539fe656a98e4b41"
+          "hash": "sha256:dd9f7eb30cb94de005936a730ef3fa8f35232c0f9cef04e01170003fca135566"
         }
       }
     },
@@ -1122,7 +1110,7 @@
               "2026-01-02T00:00:00.000000Z"
             ]
           },
-          "hash": "sha256:ec835bcdb7ea29d6f036c25c35396da6bf2640d3a9a8cfde10b42e1f436130fa"
+          "hash": "sha256:8ee2f002253552896275fcc04733afcae097e8baa17416279dcc0a45bf484200"
         }
       }
     },
@@ -1289,7 +1277,7 @@
               null
             ]
           },
-          "hash": "sha256:d8a4df1b9131ae123fb2aa2ebe2ff2a73c15338dbde094c79257aa2d20bcbbe0"
+          "hash": "sha256:075c7368cb4b4f510099264208a26e99b6cda4d74c968a59bfead85b10b433ec"
         }
       }
     },
@@ -1459,7 +1447,7 @@
               null
             ]
           },
-          "hash": "sha256:aa4c439996bbc4e72d6aea0e5853da49c2db7053b8b493183cad0ede1f034082"
+          "hash": "sha256:ec72b6c7ad8c25242c1662c248153b4bd634a7d076e56fec6c8de0351be26bdd"
         }
       }
     },
@@ -1626,7 +1614,7 @@
               null
             ]
           },
-          "hash": "sha256:e38ed7429926aeea478754f8099811cef3704e40657fb7b8d2f6e8ad19b561b7"
+          "hash": "sha256:028109cec8e18ed9165e27e0b7fb087389628c67ef82f3bf9bec2c94487c083b"
         }
       }
     },
@@ -1796,7 +1784,7 @@
               null
             ]
           },
-          "hash": "sha256:72ff65eaddbdddea7474e92b738888b576e456c0db3565019ec8de04870ef4e8"
+          "hash": "sha256:61fea73b4dc7ef8de795bfb77be6a590c136baa492a2c082638ecb295153b4ab"
         }
       }
     },
@@ -1963,7 +1951,7 @@
               null
             ]
           },
-          "hash": "sha256:0f9e5ef59dfd5c58d1be3a6f0b25cd752fb6bd74bdf09b760b5d1c80393a2698"
+          "hash": "sha256:5b8d78aa92290eb658ad9fe7f922ad941297da9f23c58d5972834ebfaf5e7eb8"
         }
       }
     },
@@ -2133,7 +2121,7 @@
               null
             ]
           },
-          "hash": "sha256:bf94978892ada7685ef1f90394cc5b9aac65291706ebdad32d062bd75e1063dd"
+          "hash": "sha256:bece70cb994857ebafcf401a8155961c267c37f8ef97d15eb95fa0cb5770b9e4"
         }
       }
     },
@@ -2304,7 +2292,7 @@
               null
             ]
           },
-          "hash": "sha256:06a6d2fcaaa46537728a2cadef378ddcb6328c028f401659572708fc50cb96da"
+          "hash": "sha256:bbcb38f6d7c7ab38368d6f1b4751bc7705bb6b567e3ff1e084522d3ea6ef790d"
         }
       }
     },
@@ -2469,7 +2457,7 @@
               "2026-01-01T12:00:00.000000Z"
             ]
           },
-          "hash": "sha256:80969d749a3d2aa4e1595d074912fa9357b794e56cfffa6ba68ddec430b26d09"
+          "hash": "sha256:6f616eecb383bcf2542ce83b21839ccaca295dcb615c90bfd5cbda7b44e787d0"
         }
       }
     },
@@ -2508,7 +2496,7 @@
             "day": [],
             "at": []
           },
-          "hash": "sha256:03b25297b365947847ccc22dd66df93946a4e0d97ff8be6d546eba7bd1135e6c"
+          "hash": "sha256:aa62feda7e1ed420cb97e23c408400ce1b411d7e2843cd4509c578b9a6414d21"
         }
       }
     },

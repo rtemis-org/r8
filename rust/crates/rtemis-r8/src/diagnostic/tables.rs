@@ -3323,10 +3323,7 @@ mod tests {
                 differs: Box::new(ColumnDiffers::Levels {
                     first: ["low", "high"].map(|l| Some(l.into())).into(),
                     found: ["high", "low"].map(|l| Some(l.into())).into(),
-                    ty: Some(FieldType::FactorOpen {
-                        ordered: true,
-                        missing: false,
-                    }),
+                    ty: Some(FieldType::FactorOpen { ordered: true }),
                     missing: false,
                 }),
                 sensitive: false,

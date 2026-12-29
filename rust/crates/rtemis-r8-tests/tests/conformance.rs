@@ -2553,10 +2553,7 @@ fn bind_values<'a, A: rtemis_r8::access::Access<'a>>(
         let ty = declared
             .map(|c| &c.ty)
             .or_else(|| read[k].1.stored_type(i))?;
-        Some(match ty {
-            FieldType::Option { inner } => inner.as_ref(),
-            ty => ty,
-        })
+        Some(ty.present())
     };
     // A factor's levels: the type's where it states them, as the labels of a
     // document do not, else those of the host's form.
@@ -2564,7 +2561,7 @@ fn bind_values<'a, A: rtemis_r8::access::Access<'a>>(
         let Some(ColumnKind::Factor { ordered }) = kind(k, i) else {
             return Vec::new();
         };
-        if let Some(FieldType::Factor { levels, .. }) = typed(k, i) {
+        if let Some(FieldType::Factor { levels, .. }) = typed(k, i).map(FieldType::present) {
             return levels.iter().map(|l| Some(l.to_string())).collect();
         }
         match cells(k, i).factor(None, ordered) {

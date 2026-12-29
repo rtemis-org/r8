@@ -1735,7 +1735,6 @@ mod tests {
                 x_type: Box::new(FieldType::Factor {
                     levels,
                     ordered: false,
-                    missing: false,
                 }),
                 sensitive: false,
             };
@@ -1749,7 +1748,6 @@ mod tests {
         let x_type = |n: usize| FieldType::Factor {
             levels: (1..=n).map(|i| format!("L{i:02}").into()).collect(),
             ordered: false,
-            missing: false,
         };
         let words: Vec<String> = past
             .suggestions

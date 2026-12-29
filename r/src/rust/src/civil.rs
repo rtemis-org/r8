@@ -97,9 +97,7 @@ fn check_values(
     zone_unread: bool,
 ) -> std::result::Result<Vec<rtemis_r8::validate::Change>, Robj> {
     let ty = FieldType::Vec {
-        element: Box::new(FieldType::Option {
-            inner: Box::new(element),
-        }),
+        element: Box::new(FieldType::of_option(element)),
         min_length: None,
         max_length: None,
         unique: false,

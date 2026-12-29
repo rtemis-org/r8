@@ -1544,14 +1544,8 @@ impl ColumnsRead {
                 ordered,
                 false,
             )
-            .unwrap_or(FieldType::FactorOpen {
-                ordered,
-                missing: false,
-            }),
-            Kind::FactorOpen { ordered } => FieldType::FactorOpen {
-                ordered,
-                missing: false,
-            },
+            .unwrap_or(FieldType::FactorOpen { ordered }),
+            Kind::FactorOpen { ordered } => FieldType::FactorOpen { ordered },
             Kind::Text | Kind::Infer | Kind::Smart => FieldType::Character(Default::default()),
         };
         rtemis_r8::ir::build::with_missing(base, any_missing(cells))

@@ -172,7 +172,7 @@ mod tests {
             json!({"kind": "double", "min": 0, "max": 1.5, "values": [0, 1.5]}),
             json!({"kind": "integer", "min": -3}),
             json!({"kind": "factor", "levels": ["a", "b"], "ordered": true}),
-            json!({"kind": "option", "inner": {"kind": "character"}}),
+            json!({"kind": "character", "allow_missing": true}),
             json!({"kind": "posixct", "zone": "UTC"}),
         ];
         for t in types {

@@ -340,10 +340,8 @@
               {
                 "name": "a",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "logical"
-                  }
+                  "kind": "logical",
+                  "allow_missing": true
                 },
                 "resolve": {
                   "policy": "later"
@@ -438,7 +436,10 @@
                   "inner": {
                     "kind": "option",
                     "inner": {
-                      "kind": "logical"
+                      "kind": "vec",
+                      "element": {
+                        "kind": "logical"
+                      }
                     }
                   }
                 }
@@ -851,10 +852,8 @@
                 "type": {
                   "kind": "matrix",
                   "element": {
-                    "kind": "option",
-                    "inner": {
-                      "kind": "double"
-                    }
+                    "kind": "double",
+                    "allow_missing": true
                   }
                 }
               }
@@ -1090,7 +1089,10 @@
                   "inner": {
                     "kind": "option",
                     "inner": {
-                      "kind": "logical"
+                      "kind": "vec",
+                      "element": {
+                        "kind": "logical"
+                      }
                     }
                   }
                 }
@@ -1293,10 +1295,8 @@
                     {
                       "name": "auc",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double"
-                        }
+                        "kind": "double",
+                        "allow_missing": true
                       },
                       "required": false
                     }
@@ -1802,8 +1802,8 @@
                 "type": {
                   "kind": "sparse_matrix",
                   "element": {
-                    "kind": "option",
-                    "inner": {"kind": "integer"}
+                    "kind": "integer",
+                    "allow_missing": true
                   }
                 }
               }
@@ -2543,7 +2543,7 @@
                       "type": {
                         "kind": "factor_open",
                         "ordered": true,
-                        "missing": true
+                        "allow_missing": true
                       }
                     }
                   ]
@@ -2574,7 +2574,7 @@
                 "name": "g",
                 "type": {
                   "kind": "factor_open",
-                  "missing": true
+                  "allow_missing": true
                 }
               },
               {
@@ -2587,7 +2587,7 @@
                       "a",
                       "b"
                     ],
-                    "missing": true
+                    "allow_missing": true
                   }
                 }
               },
@@ -2600,7 +2600,7 @@
                       "name": "seq",
                       "type": {
                         "kind": "factor_open",
-                        "missing": true
+                        "allow_missing": true
                       }
                     },
                     {
@@ -2613,7 +2613,7 @@
                             "a",
                             "b"
                           ],
-                          "missing": true
+                          "allow_missing": true
                         }
                       }
                     },
@@ -2625,7 +2625,7 @@
                           "a",
                           "b"
                         ],
-                        "missing": true
+                        "allow_missing": true
                       }
                     }
                   ]

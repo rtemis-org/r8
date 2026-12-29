@@ -162,9 +162,7 @@ fn a_withheld_factor_type_counts_its_levels() {
     let factor: FieldType =
         serde_json::from_str(r#"{"kind": "factor", "levels": ["AIDS", "none"]}"#).unwrap();
     assert_eq!(withheld_type(&factor, false, &Neutral), None);
-    let optional = FieldType::Option {
-        inner: Box::new(factor.clone()),
-    };
+    let optional = FieldType::of_option(factor.clone());
     for of in [factor, optional] {
         for (sensitive, s) in [(true, &Neutral as &dyn Syntax), (false, &HIDDEN)] {
             let text = withheld_type(&of, sensitive, s).unwrap();

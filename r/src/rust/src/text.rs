@@ -495,7 +495,6 @@ fn infer_type(x: SEXP, column: bool) -> FieldType {
     if inherits(x, "factor") {
         return FieldType::FactorOpen {
             ordered: inherits(x, "ordered"),
-            missing: false,
         };
     }
     if inherits(x, "data.frame") {

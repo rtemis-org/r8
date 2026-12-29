@@ -348,10 +348,7 @@ fn the_call_decides_over_the_file() {
         kind(&read_as(&path, Some(&same), &options()).0, "stage"),
         "low < mid < high < highest"
     );
-    let open = typed(FieldType::FactorOpen {
-        ordered: true,
-        missing: false,
-    });
+    let open = typed(FieldType::FactorOpen { ordered: true });
     assert_eq!(
         kind(&read_as(&path, Some(&open), &options()).0, "stage"),
         STAGE.join(" < ")
@@ -404,10 +401,7 @@ fn the_lines_are_short_and_hide_values() {
 #[test]
 fn the_levels_of_a_sensitive_column_are_in_no_message() {
     let path = fixture("arrow");
-    let open = FieldType::FactorOpen {
-        ordered: true,
-        missing: false,
-    };
+    let open = FieldType::FactorOpen { ordered: true };
     let (x, notes) = read_as(&path, Some(&typed_as(open, true)), &options());
     assert_eq!(kind(&x, "stage"), STAGE.join(" < "));
     let line = "`stage` is an ordered factor of 4 levels.";

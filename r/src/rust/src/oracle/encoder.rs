@@ -17,7 +17,6 @@ use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
 
 use crate::rview::not_semi_structured;
-use crate::values::unwrap_option;
 
 /// The attributes of an R object, as R's `attributes()` returns them.
 fn attribute_names(x: &Robj) -> Vec<String> {
@@ -170,7 +169,7 @@ impl Encoder<'_> {
         if crate::rview::logical_na_alone(unsafe { x.get() }) {
             return Some(vec![Value::Null; x.len()]);
         }
-        let (inner, _) = unwrap_option(element);
+        let inner = element.present();
         match inner {
             // Positions from 1, written from 0.
             FieldType::Position => {
@@ -405,7 +404,7 @@ impl Encoder<'_> {
     /// type `ft` without a zone: an object that states the zone of `x`, their vector, beside
     /// it as `member`. The content of another type is its own document.
     fn beside_zone(x: &Robj, ft: &FieldType, member: &str, content: Value) -> Value {
-        if !matches!(unwrap_option(ft).0, FieldType::PosixctOpen { .. }) {
+        if !matches!(ft.present(), FieldType::PosixctOpen { .. }) {
             return content;
         }
         let zone = crate::rview::host_zone(unsafe { x.get() });
@@ -443,8 +442,13 @@ impl Encoder<'_> {
     }
 
     pub(crate) fn value(&mut self, x: &Robj, ft: &FieldType, path: &str) -> Value {
+        // The codes of a factor hold its missing values.
+        let (ft, missing_codes) = match ft {
+            FieldType::AllowMissing { inner } if inner.is_factor() => (&**inner, true),
+            ft => (ft, false),
+        };
         match ft {
-            FieldType::Option { inner, .. } => {
+            FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
                 // R's form of `null`: `NULL`, and `NA` at one value of a
                 // scalar type.
                 if x.is_null()
@@ -479,7 +483,7 @@ impl Encoder<'_> {
                 // holds no missing cell.
                 let xs = unsafe { x.get() };
                 if crate::rview::factor_na_alone(xs, levels) {
-                    if crate::rview::xlen(xs) > 0 && !ft.factor_missing() {
+                    if crate::rview::xlen(xs) > 0 && !missing_codes {
                         return self.form(Form::na_value(ft), path);
                     }
                     let made = unsafe { crate::construct::factor(x.get(), levels, ordered, false) };
@@ -490,7 +494,7 @@ impl Encoder<'_> {
                 self.factor(x, levels, ordered, path)
             }
             FieldType::Vec { element, .. } => {
-                let (inner, _) = unwrap_option(element);
+                let inner = element.present();
                 if inner.is_scalar() {
                     let allowed: &[&str] = match inner {
                         FieldType::Date | FieldType::CivilDatetime => &["class"],
@@ -535,7 +539,7 @@ impl Encoder<'_> {
                     Some(n) if n.len() == x.len() => n,
                     None if empty_list => Vec::new(),
                     _ => {
-                        let want = crate::rview::map_kind(unwrap_option(value).0, ordered);
+                        let want = crate::rview::map_kind(value.present(), ordered);
                         return self.mismatch(path, want);
                     }
                 };
@@ -550,7 +554,7 @@ impl Encoder<'_> {
                     }
                 };
                 let mut zone = None;
-                let is_open = matches!(unwrap_option(value).0, FieldType::PosixctOpen { .. });
+                let is_open = matches!(value.present(), FieldType::PosixctOpen { .. });
                 let mut items: Vec<Value> = match x.as_list() {
                     Some(list) => list
                         .values()
@@ -558,7 +562,7 @@ impl Encoder<'_> {
                         .map(|(k, e)| self.value(&e, value, &at(k)))
                         .collect(),
                     None => {
-                        let (inner, _) = unwrap_option(value);
+                        let inner = value.present();
                         if !inner.is_scalar() {
                             return self.mismatch(path, ValueKind::NamedList);
                         }
@@ -837,7 +841,7 @@ impl Encoder<'_> {
                     continue;
                 }
             };
-            let (inner, _) = unwrap_option(&ft);
+            let inner = ft.present();
             let v = if let Some((levels, ordered)) = inner.factor_parts() {
                 self.factor(&col, levels, ordered, &p)
             } else {

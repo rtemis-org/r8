@@ -93,8 +93,8 @@ pub(crate) fn names_of(x: SEXP) -> Vec<String> {
 /// The default `x` of `name`, a field or parameter of type `ty`, as the
 /// literal of its type (`rtemis_r8::ir::Literal::of()`): an R value of the
 /// type, read through the value-access trait after validation.
-/// At an option, `NULL` and, for a scalar type, its missing value, R's
-/// `NA` of any type included, are [`Literal::Null`].
+/// `NULL` at an option, and `NULL` and the missing value, R's `NA` of any type included, at
+/// a scalar type that admits it are [`Literal::Null`].
 pub(crate) fn default_value(
     x: SEXP,
     ty: &FieldType,
@@ -103,12 +103,16 @@ pub(crate) fn default_value(
     name: &str,
 ) -> Read<Literal> {
     match ty {
-        FieldType::Option { inner }
-            if is_null(x) || (inner.is_scalar() && crate::rview::missing_one(x, inner)) =>
+        ty if is_null(x) && ty.nullable().is_some() => Ok(Literal::Null),
+        FieldType::AllowMissing { inner }
+            if inner.is_scalar() && crate::rview::missing_one(x, inner) =>
         {
             Ok(Literal::Null)
         }
-        FieldType::Option { inner, .. } => {
+        FieldType::Option { inner } => {
+            default_value(x, inner, lookup, path, name).map_err(DeclError::of_option)
+        }
+        FieldType::AllowMissing { inner } if inner.is_scalar() => {
             default_value(x, inner, lookup, path, name).map_err(DeclError::of_option)
         }
         // A list, each item read by the element's type.
@@ -721,13 +725,13 @@ fn struct_formals(
     (b.list(), required)
 }
 
-/// The formal of a field of an option of a scalar type that is not required
-/// and has no default other than its missing value: that value as R writes it
+/// The formal of a field of a scalar type that admits a missing value, is not required, and
+/// has no default other than that value: that value as R writes it
 /// in a signature, such as `NA_real_`. `None` for another field.
 fn missing_shown(f: &FieldDef) -> Option<Robj> {
     use rtemis_r8::ir::Literal;
     match (&f.ty, f.default.as_deref()) {
-        (FieldType::Option { inner }, None | Some(Literal::Null))
+        (FieldType::AllowMissing { inner }, None | Some(Literal::Null))
             if inner.is_scalar() && !f.is_required() =>
         {
             Some(crate::construct::missing_formal(inner))

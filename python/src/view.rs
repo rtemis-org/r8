@@ -348,10 +348,7 @@ impl<'a> PyView<'a> {
         let Some(a) = self.at().and_then(Ref::array) else {
             return Ok(());
         };
-        let inner = match element {
-            FieldType::Option { inner, .. } => inner,
-            other => other,
-        };
+        let inner = element.present();
         let numbers = matches!(inner, FieldType::Integer(_) | FieldType::Double(_));
         let fits = match a.cells {
             Cells::Bools(_) => matches!(inner, FieldType::Logical),

@@ -23,7 +23,7 @@ fn integers(x: &[i32]) -> OwnedColumn {
 /// The type `t::Doses`: `low`, at least 0, below `high`, an option of a double, and
 /// the distinct integers `id`.
 fn doses() -> Snapshot {
-    let high = json!({"kind": "option", "inner": {"kind": "double"}});
+    let high = json!({"kind": "double", "allow_missing": true});
     let def = json!({
         "name": "Doses", "version": 1, "open": true,
         "columns": [

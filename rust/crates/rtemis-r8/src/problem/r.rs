@@ -748,10 +748,7 @@ fn hex_double(a: f64) -> String {
 /// `type -> type`: `t` under its options, the type of the R form that holds
 /// a value of `t` or its missing value.
 fn bare(t: &crate::ir::FieldType) -> &crate::ir::FieldType {
-    match t {
-        crate::ir::FieldType::Option { inner } => bare(inner),
-        t => t,
-    }
+    t.present()
 }
 
 /// The writer of a double in a literal: [`r_double`] in the source of a
@@ -1646,30 +1643,22 @@ mod tests {
             ),
             (
                 L::List(vec![L::Date(0), L::Null].into()),
-                vec_of(T::Option {
-                    inner: Box::new(T::Date),
-                }),
+                vec_of(T::of_option(T::Date)),
                 Some("as.Date(c(\"1970-01-01\", NA))"),
             ),
             (
                 L::List(vec![L::Null].into()),
-                vec_of(T::Option {
-                    inner: Box::new(T::Double(DoubleType::default())),
-                }),
+                vec_of(T::of_option(T::Double(DoubleType::default()))),
                 Some("NA_real_"),
             ),
             (
                 L::List(vec![L::Integer(1), L::Null].into()),
-                vec_of(T::Option {
-                    inner: Box::new(int.clone()),
-                }),
+                vec_of(T::of_option(int.clone())),
                 Some("c(1L, NA)"),
             ),
             (
                 L::List(vec![L::Null, L::Null].into()),
-                vec_of(T::Option {
-                    inner: Box::new(T::Character(CharacterType::default())),
-                }),
+                vec_of(T::of_option(T::Character(CharacterType::default()))),
                 Some("c(NA_character_, NA_character_)"),
             ),
             (
@@ -1688,23 +1677,20 @@ mod tests {
                     ]
                     .into(),
                 ),
-                vec_of(T::Option {
-                    inner: Box::new(T::Posixct {
-                        zone: None,
-                        round_to_microsecond: false,
-                    }),
-                }),
+                vec_of(T::of_option(T::Posixct {
+                    zone: None,
+                    round_to_microsecond: false,
+                })),
                 Some(
                     "structure(as.POSIXct(c(\"1970-01-01 00:00:00\", NA), tz = \"UTC\"), tzone = \"\")",
                 ),
             ),
             (
                 L::List(vec![L::Character("a".into()), L::Null].into()),
-                T::Factor {
+                T::of_option(T::Factor {
                     levels: vec!["a".into(), "b".into()].into(),
                     ordered: true,
-                    missing: true,
-                },
+                }),
                 Some("factor(c(\"a\", NA), levels = c(\"a\", \"b\"), ordered = TRUE)"),
             ),
             (
@@ -1712,10 +1698,7 @@ mod tests {
                     levels: vec!["x".into()].into(),
                     codes: vec![1, crate::access::MISSING_CODE].into(),
                 },
-                T::FactorOpen {
-                    ordered: false,
-                    missing: true,
-                },
+                T::of_option(T::FactorOpen { ordered: false }),
                 Some("factor(c(\"x\", NA), levels = \"x\")"),
             ),
             (
@@ -1723,10 +1706,7 @@ mod tests {
                     levels: vec!["x".into()].into(),
                     codes: vec![2].into(),
                 },
-                T::FactorOpen {
-                    ordered: false,
-                    missing: false,
-                },
+                T::FactorOpen { ordered: false },
                 None,
             ),
             (
@@ -1744,13 +1724,7 @@ mod tests {
                 vec_of(T::Raw),
                 Some("list(as.raw(0x01))"),
             ),
-            (
-                L::Integer(1),
-                T::Option {
-                    inner: Box::new(int.clone()),
-                },
-                Some("1L"),
-            ),
+            (L::Integer(1), T::of_option(int.clone()), Some("1L")),
             (
                 L::Raw(vec![1, 255].into()),
                 T::Raw,

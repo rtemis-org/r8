@@ -314,7 +314,7 @@ mod tests {
         let def = json!({"name": "Visit", "version": 1, "columns": [
             {"name": "id", "type": {"kind": "integer"}, "unique": true},
             {"name": "w", "type": {"kind": "double"}},
-            {"name": "note", "type": {"kind": "option", "inner": {"kind": "character"}}},
+            {"name": "note", "type": {"kind": "character", "allow_missing": true}},
             {"name": "arm", "type": {"kind": "factor_open"}},
         ]});
         from_value(def, &NoLookup).expect("a table type")

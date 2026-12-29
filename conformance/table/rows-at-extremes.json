@@ -15,30 +15,24 @@
             {
               "name": "x",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "n",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               },
               "description": ""
             },
             {
               "name": "day",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "date"
-                }
+                "kind": "date",
+                "allow_missing": true
               },
               "description": ""
             },
@@ -52,7 +46,7 @@
                   "high"
                 ],
                 "ordered": true,
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             },
@@ -64,7 +58,7 @@
                   "b",
                   "a"
                 ],
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             },

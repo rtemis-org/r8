@@ -55,16 +55,12 @@
       "input": {
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "b": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 3,
@@ -116,16 +112,12 @@
       "input": {
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "b": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 1,
@@ -155,16 +147,12 @@
       "input": {
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "b": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 3,
@@ -222,16 +210,12 @@
       "input": {
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "b": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 3,
@@ -294,16 +278,12 @@
       "input": {
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "b": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 2,
@@ -360,16 +340,12 @@
       "input": {
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "b": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 1,
@@ -418,10 +394,8 @@
       "input": {
         "$columns": {
           "s": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$length": 1,
@@ -463,16 +437,12 @@
       "input": {
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "b": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 1,
@@ -539,16 +509,12 @@
       "input": {
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "b": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 1,
@@ -617,16 +583,12 @@
       "input": {
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "b": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 1,
@@ -680,10 +642,8 @@
       "input": {
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 2,
@@ -730,10 +690,8 @@
       "input": {
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 2,
@@ -828,10 +786,8 @@
       "input": {
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$length": 2,

@@ -196,11 +196,10 @@ fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
     let three = Some(OwnedColumn::Double(vec![3.0].into()));
     let arms = ["a", "b"].map(Box::from);
     let b = FactorColumn::new(vec![2].into(), arms.clone().into(), false).unwrap();
-    let factor = FieldType::Factor {
+    let factor = FieldType::of_option(FieldType::Factor {
         levels: arms.into(),
         ordered: false,
-        missing: true,
-    };
+    });
     let integer = FieldType::Integer(Default::default());
     let double = FieldType::Double(Default::default());
     let (max, above) = (2_147_483_647.0, 2_147_483_648.0);
@@ -232,7 +231,7 @@ fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
     let missing = column(dbl(f64::from_bits(NA_DOUBLE_BITS)), &optional).unwrap();
     assert_cells(&missing, &integers(i32::MIN).unwrap(), &[0]);
     let (ordered, missing) = (false, true);
-    let open = FieldType::FactorOpen { ordered, missing };
+    let open = crate::ir::build::with_missing(FieldType::FactorOpen { ordered }, missing);
     let zoned = crate::ir::build::posixct(Some(ZONE), false).unwrap();
     let instant = (Kind::DateTime, Data::DateTime(vec![Some(1)]));
     for (data, ty) in [

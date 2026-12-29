@@ -21,10 +21,8 @@
           {
             "name": "site",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "default": null,
             "description": ""

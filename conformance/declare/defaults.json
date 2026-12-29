@@ -43,20 +43,16 @@
               {
                 "name": "min_gain",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "default": null
               },
               {
                 "name": "gain",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "default": 0.5
               },
@@ -184,10 +180,8 @@
               {
                 "name": "min_gain",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "decided_default": true,
                 "description": "The rule."
@@ -316,7 +310,7 @@
               { "name": "rates", "type": { "kind": "option", "inner": { "kind": "btree_map", "value": { "kind": "double" } } }, "description": "", "default": { "a": 1 } },
               { "name": "null", "type": { "kind": "option", "inner": { "kind": "vec", "element": { "kind": "double" } } }, "description": "", "default": null },
               { "name": "none", "type": { "kind": "option", "inner": { "kind": "vec", "element": { "kind": "double" } } }, "description": "" },
-              { "name": "cost", "type": { "kind": "option", "inner": { "kind": "double" } }, "description": "", "default": 1 }
+              { "name": "cost", "type": { "kind": "double", "allow_missing": true }, "description": "", "default": 1 }
             ]
           },
           {
@@ -531,10 +525,8 @@
               {
                 "name": "seed",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "integer"
-                  }
+                  "kind": "integer",
+                  "allow_missing": true
                 },
                 "default": null
               }
@@ -614,10 +606,8 @@
               {
                 "name": "seed",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "integer"
-                  }
+                  "kind": "integer",
+                  "allow_missing": true
                 },
                 "default": null
               }
@@ -872,10 +862,8 @@
               {
                 "name": "a",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "default": null
               },

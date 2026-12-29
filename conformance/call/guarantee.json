@@ -45,10 +45,8 @@
           {
             "name": "group",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -207,10 +205,8 @@
           {
             "name": "limit",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
@@ -386,20 +382,16 @@
           {
             "name": "low",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           }
         ],
         "return_type": {
           "kind": "vec",
           "element": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "ensures": [
@@ -631,10 +623,8 @@
           {
             "name": "to",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             }
           },
           {

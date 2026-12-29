@@ -23,10 +23,10 @@ pub enum ParamType {
 }
 
 impl ParamType {
-    /// `option()` of a type.
+    /// The type of an `Option` of the type.
     pub(crate) fn optional(self) -> Self {
         match self {
-            ParamType::Typed(t) => ParamType::Typed(FieldType::Option { inner: Box::new(t) }),
+            ParamType::Typed(t) => ParamType::Typed(FieldType::of_option(t)),
             other => other,
         }
     }

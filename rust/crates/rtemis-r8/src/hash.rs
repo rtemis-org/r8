@@ -252,16 +252,9 @@ pub(crate) fn double_bits(x: f64) -> u64 {
     }
 }
 
-fn unwrap_option(ft: &FieldType) -> &FieldType {
-    match ft {
-        FieldType::Option { inner, .. } => inner,
-        other => other,
-    }
-}
-
 /// The element tag of a run of `ft`, 0 for a type that is no scalar.
 pub(crate) fn element_tag(ft: &FieldType) -> u8 {
-    match unwrap_option(ft) {
+    match ft.present() {
         FieldType::Logical => 1,
         FieldType::Integer(_) => 2,
         FieldType::Double(_) => 3,
@@ -702,7 +695,7 @@ impl<'a, A: Access<'a>> FactorRun<'a, A> {
     /// The factor of the type `ft` read through `v`: the declared levels of a
     /// fixed type, or the value's own levels of an open type.
     fn read(ft: &FieldType, v: A) -> Option<Self> {
-        let (declared, ordered) = unwrap_option(ft).factor_parts()?;
+        let (declared, ordered) = ft.present().factor_parts()?;
         let factor = v.factor(declared, ordered).ok()?;
         let levels: Vec<String> = match declared {
             Some(d) => d.iter().map(|l| l.to_string()).collect(),
@@ -1144,7 +1137,7 @@ impl V2<'_, '_> {
         if !self.sensitive.is_empty() {
             return;
         }
-        if let FieldType::HostClass { .. } = unwrap_option(ft) {
+        if let FieldType::HostClass { .. } = ft.present() {
             let held = !v.is_absent() || self.host_only.contains(&self.path);
             return self.s.u8(if held { HOST } else { ABSENT });
         }
@@ -1153,7 +1146,9 @@ impl V2<'_, '_> {
         }
         let lookup = self.lookup;
         match ft {
-            FieldType::Option { inner, .. } => self.value(inner, v),
+            FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+                self.value(inner, v)
+            }
             FieldType::Logical => {
                 self.s.u8(LOGICAL);
                 self.s.u8(u8::from(v.logical().unwrap_or(false)));
@@ -1447,7 +1442,7 @@ mod tests {
     }
 
     fn double() -> FieldType {
-        serde_json::from_str(r#"{"kind": "option", "inner": {"kind": "double"}}"#).unwrap()
+        serde_json::from_str(r#"{"kind": "double", "allow_missing": true}"#).unwrap()
     }
 
     /// The digest of a run of doubles from the definition of `R8C2`.
@@ -1513,7 +1508,7 @@ mod tests {
             .collect();
         let texts = tree(r#"["a", null, "b"]"#);
         let character: FieldType =
-            serde_json::from_str(r#"{"kind": "option", "inner": {"kind": "character"}}"#).unwrap();
+            serde_json::from_str(r#"{"kind": "character", "allow_missing": true}"#).unwrap();
         let mut runs: Vec<_> = columns
             .iter()
             .map(|t| Run::of(&double(), JsonOf::of(TreeRef::new(t)), n))

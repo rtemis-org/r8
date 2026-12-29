@@ -23,10 +23,8 @@
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -78,7 +76,7 @@
                 "a",
                 "b"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           }
@@ -99,7 +97,7 @@
                 "b",
                 "c"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": "",
             "unique": true
@@ -199,22 +197,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -560,16 +552,12 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -613,22 +601,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -670,22 +652,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$facts": {
@@ -724,22 +700,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -782,22 +752,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -841,22 +805,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -895,22 +853,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -954,22 +906,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1012,22 +958,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1133,22 +1073,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1187,22 +1121,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1245,22 +1173,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1304,22 +1226,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1363,22 +1279,16 @@
         ],
         "$columns": {
           "Sepal.Length": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "if": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -1422,22 +1332,16 @@
           ],
           "$columns": {
             "Sepal.Length": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "Age (years)": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "if": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             }
           },
           "$order": [
@@ -1495,7 +1399,7 @@
               "lo",
               "hi"
             ],
-            "missing": true
+            "allow_missing": true
           }
         }
       },
@@ -1520,7 +1424,7 @@
               "lo",
               "hi"
             ],
-            "missing": true
+            "allow_missing": true
           }
         }
       },
@@ -1726,7 +1630,7 @@
           "f": {
             "kind": "factor",
             "levels": [],
-            "missing": true
+            "allow_missing": true
           }
         }
       },
@@ -1780,11 +1684,9 @@
         ],
         "$columns": {
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokyo"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokyo",
+            "allow_missing": true
           }
         }
       },
@@ -1804,11 +1706,9 @@
         ],
         "$columns": {
           "t": {
-            "kind": "option",
-            "inner": {
-              "kind": "posixct",
-              "zone": "Asia/Tokio"
-            }
+            "kind": "posixct",
+            "zone": "Asia/Tokio",
+            "allow_missing": true
           }
         }
       },
@@ -1816,7 +1716,7 @@
         "errors": [
           {
             "code": "zone_unknown",
-            "path": "/$columns/t/inner/zone"
+            "path": "/$columns/t/zone"
           }
         ]
       }
@@ -1862,10 +1762,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -1901,10 +1799,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -1946,10 +1842,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": {}
@@ -1976,10 +1870,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2023,10 +1915,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2071,10 +1961,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2116,10 +2004,8 @@
         ],
         "$columns": {
           "x": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           }
         },
         "$rules": [
@@ -2214,10 +2100,8 @@
           ],
           "$columns": {
             "x": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             }
           },
           "$rules": [

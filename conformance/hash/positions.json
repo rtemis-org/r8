@@ -111,10 +111,8 @@
           {
             "name": "q",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "position"
-              }
+              "kind": "position",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -216,7 +214,7 @@
         "n": 1
       },
       "expect": {
-        "hash": "sha256:fd7a48cac8d63a91d1cf9c5cf27d2825adf10e604b8b0d223e227e4b88f8a2ab"
+        "hash": "sha256:0c0da8ac1a942d622f2c05477391bdb12b45493ddc1768e71953e09248e46f4b"
       }
     },
     {
@@ -230,7 +228,7 @@
         "n": 150
       },
       "expect": {
-        "hash": "sha256:2c0c2be19beae17d30ca7a14374748e9e7629634c73b666f01f20efbf92204f7"
+        "hash": "sha256:32506b9b3604731a84dc21bf3e652a0513a7213d8792fc7e14b5245e85dea8f7"
       }
     }
   ]

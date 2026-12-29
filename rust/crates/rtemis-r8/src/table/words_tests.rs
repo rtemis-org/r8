@@ -15,7 +15,6 @@ fn refusals(ordered: bool) -> Vec<Box<dyn Refusal>> {
     let ty = Box::new(FieldType::Factor {
         levels: ["b", "a"].map(Into::into).into(),
         ordered,
-        missing: false,
     });
     let held = |of: &str| (of.to_string(), kind);
     let (x, x_kind) = held("x1");

@@ -521,13 +521,6 @@ pub struct Emitter<'l, S: Sink> {
     pub sensitive: Sensitive,
 }
 
-fn unwrap_option(ft: &FieldType) -> &FieldType {
-    match ft {
-        FieldType::Option { inner, .. } => inner,
-        other => other,
-    }
-}
-
 fn esc(s: &str) -> String {
     s.replace('~', "~0").replace('/', "~1")
 }
@@ -559,7 +552,9 @@ impl<'l, S: Sink> Emitter<'l, S> {
         }
         let lookup = self.lookup;
         match ft {
-            FieldType::Option { inner, .. } => self.value(inner, v),
+            FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+                self.value(inner, v)
+            }
             FieldType::Logical => self.w.bool(v.logical().unwrap_or(false)),
             FieldType::Integer(_) => self.w.number(v.integer().unwrap_or(0) as f64),
             FieldType::Position => self.w.number(v.position().unwrap_or(0) as f64),
@@ -781,7 +776,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
 
     /// Items `0..n` of a sequence of `element`.
     fn sequence<'a, A: Access<'a>>(&mut self, element: &FieldType, v: A, n: usize) {
-        let inner = unwrap_option(element);
+        let inner = element.present();
         if !matches!(
             inner,
             FieldType::Logical
@@ -1108,7 +1103,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             match member {
                 Member::Column(i) => {
                     let (_, cells, ft) = &cols[i];
-                    match unwrap_option(ft).factor_parts() {
+                    match ft.present().factor_parts() {
                         Some((levels, ordered)) => self.factor(levels, ordered, *cells),
                         None => self.sequence(ft, *cells, n),
                     }
@@ -1276,7 +1271,7 @@ fn walk<'a, A: Access<'a>>(
     path: &str,
     out: &mut Vec<String>,
 ) {
-    match unwrap_option(ft) {
+    match ft.present() {
         FieldType::HostClass { .. } => out.push(path.to_string()),
         FieldType::Named { name } => walk_named_type(name, v, lookup, path, out),
         t @ (FieldType::Dyn { .. } | FieldType::Subtype { .. }) => {
@@ -1286,7 +1281,7 @@ fn walk<'a, A: Access<'a>>(
         }
         FieldType::Vec { element, .. }
             if matches!(
-                unwrap_option(element),
+                element.present(),
                 FieldType::Named { .. }
                     | FieldType::Dyn { .. }
                     | FieldType::Subtype { .. }
@@ -1303,14 +1298,14 @@ fn walk<'a, A: Access<'a>>(
         }
         FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. }
             if matches!(
-                unwrap_option(value),
+                value.present(),
                 FieldType::Named { .. }
                     | FieldType::Dyn { .. }
                     | FieldType::Subtype { .. }
                     | FieldType::Vec { .. }
             ) =>
         {
-            let ordered = matches!(unwrap_option(ft), FieldType::IndexMap { .. });
+            let ordered = matches!(ft.present(), FieldType::IndexMap { .. });
             let mut entries = Vec::new();
             v.each_entry(value, ordered, |i, e| {
                 if let Ok((k, x)) = e {

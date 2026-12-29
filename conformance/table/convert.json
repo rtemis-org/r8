@@ -35,7 +35,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             }
@@ -72,10 +72,8 @@
             {
               "name": "w",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "description": "",
               "sensitive": true
@@ -121,10 +119,8 @@
             {
               "name": "w",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "description": "",
               "unit": "kg",
@@ -164,10 +160,8 @@
             {
               "name": "t",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "posixct_open"
-                }
+                "kind": "posixct_open",
+                "allow_missing": true
               },
               "description": ""
             }
@@ -256,7 +250,7 @@
               "a",
               "b"
             ],
-            "missing": true
+            "allow_missing": true
           }
         },
         "$order": [
@@ -310,7 +304,7 @@
               "b"
             ]
           },
-          "hash": "sha256:1e99ec1d7504b8aef2b0077de368e27fb3b7d1db1089958fb713f2fbae8accdb"
+          "hash": "sha256:d8615a14a0ba755499896efbc0f9f167138415d1f5594feb61911e4e9c3c25df"
         }
       }
     },
@@ -349,7 +343,7 @@
               "b",
               "a"
             ],
-            "missing": true
+            "allow_missing": true
           }
         },
         "$order": [
@@ -410,7 +404,7 @@
               "b"
             ]
           },
-          "hash": "sha256:1e99ec1d7504b8aef2b0077de368e27fb3b7d1db1089958fb713f2fbae8accdb"
+          "hash": "sha256:d8615a14a0ba755499896efbc0f9f167138415d1f5594feb61911e4e9c3c25df"
         },
         "messages": [
           {
@@ -442,10 +436,8 @@
             "kind": "integer"
           },
           "note": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -476,10 +468,8 @@
             ],
             "$columns": {
               "note": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               }
             },
             "$facts": {
@@ -488,7 +478,7 @@
               }
             }
           },
-          "hash": "sha256:9648827d0fead9fad6130773da6a153d01e78ca2f3b0e08525c85cda3d88fe5c"
+          "hash": "sha256:e82b923dd75b0c1ff9ec24d1e61f2a50d35269c8a288a61a939c796e5f8acf12"
         }
       }
     },
@@ -527,7 +517,7 @@
               "a",
               "b"
             ],
-            "missing": true
+            "allow_missing": true
           }
         },
         "$order": [
@@ -590,7 +580,7 @@
               "b"
             ]
           },
-          "hash": "sha256:1e99ec1d7504b8aef2b0077de368e27fb3b7d1db1089958fb713f2fbae8accdb"
+          "hash": "sha256:d8615a14a0ba755499896efbc0f9f167138415d1f5594feb61911e4e9c3c25df"
         },
         "messages": [
           {
@@ -675,7 +665,7 @@
               "a",
               "b"
             ],
-            "missing": true
+            "allow_missing": true
           }
         },
         "$order": [
@@ -746,7 +736,7 @@
               "a",
               "b"
             ],
-            "missing": true
+            "allow_missing": true
           }
         },
         "$order": [
@@ -821,7 +811,7 @@
               }
             ]
           },
-          "hash": "sha256:30833a1d0e5f5b8b303baf2148212f08c83b48051b71a0f91b235ad7cc48b383"
+          "hash": "sha256:e40bfdec5e5a6a4c325fe16f6fedad81603b0abb12a03819bbddcc6a08465490"
         },
         "messages": [
           {
@@ -855,10 +845,8 @@
             "kind": "integer"
           },
           "site": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         },
         "$order": [

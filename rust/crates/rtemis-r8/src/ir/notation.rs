@@ -33,7 +33,7 @@ fn written(t: &FieldType, withheld: bool, s: &dyn Syntax) -> String {
     }
     let (present, missing) = t.split_missing();
     if missing {
-        return atom(&present, Some(s.missing_value()), withheld);
+        return atom(present, Some(s.missing_value()), withheld);
     }
     match t {
         FieldType::Raw => "raw".into(),
@@ -91,7 +91,9 @@ fn written(t: &FieldType, withheld: bool, s: &dyn Syntax) -> String {
             let distinct = if *unique { ", distinct" } else { "" };
             format!("{}{length}{distinct}", s.vector_of(&item(element, s)))
         }
-        FieldType::Option { inner } => format!("optional {}", written(inner, withheld, s)),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+            format!("optional {}", written(inner, withheld, s))
+        }
         FieldType::BtreeMap { value, keys } => map("map", value, keys, s),
         FieldType::IndexMap { value, keys } => map("ordered map", value, keys, s),
         FieldType::Named { name } => format!("`{name}`"),
@@ -125,7 +127,7 @@ pub fn column_notation(t: &FieldType, sensitive: bool, s: &dyn Syntax) -> String
 pub fn held_notation(t: &FieldType, s: &dyn Syntax) -> String {
     match t {
         t if ColumnKind::of(t) == Some(ColumnKind::Double) && is_default(t) => "double".into(),
-        t => notation(&t.split_missing().0, s),
+        t => notation(t.split_missing().0, s),
     }
 }
 
@@ -141,18 +143,14 @@ pub fn list_notation(kinds: &[String]) -> String {
 fn type_text(t: &FieldType, withheld: bool) -> Option<String> {
     let mut open = t.clone();
     let inner = match &mut open {
-        FieldType::Option { inner } => &mut **inner,
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => &mut **inner,
         t => t,
     };
     let is_long = |n: usize| n > LISTED;
     let (n, one, many) = match inner {
-        FieldType::Factor {
-            levels,
-            ordered,
-            missing,
-        } if withheld || is_long(levels.len()) => {
-            let (n, ordered, missing) = (levels.len(), *ordered, *missing);
-            *inner = FieldType::FactorOpen { ordered, missing };
+        FieldType::Factor { levels, ordered } if withheld || is_long(levels.len()) => {
+            let (n, ordered) = (levels.len(), *ordered);
+            *inner = FieldType::FactorOpen { ordered };
             (n, "level", "levels")
         }
         FieldType::Character(c) if c.values.as_ref().is_some_and(|v| is_long(v.len())) => {
@@ -468,7 +466,7 @@ mod tests {
             (
                 json!({"kind": "table", "open": true, "columns": [
                     {"name": "k", "type": {"kind": "integer"}},
-                    {"name": "l", "type": {"kind": "option", "inner": {"kind": "character"}}},
+                    {"name": "l", "type": {"kind": "character", "allow_missing": true}},
                 ]}),
                 "open table with the columns k (integer), l (character or missing)",
             ),
@@ -504,47 +502,47 @@ mod tests {
             ),
             (json!({"kind": "named", "name": "ns::R"}), "`ns::R`"),
             (
-                json!({"kind": "option", "inner": {"kind": "double", "min": 0.0}}),
+                json!({"kind": "double", "min": 0.0, "allow_missing": true}),
                 "double [0, Inf] or missing",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "double", "integers": true}}),
+                json!({"kind": "double", "integers": true, "allow_missing": true}),
                 "double or missing, integers admitted",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "integer", "whole_doubles": true}}),
+                json!({"kind": "integer", "whole_doubles": true, "allow_missing": true}),
                 "integer or missing, whole doubles admitted",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "posixct", "zone": "UTC", "round_to_microsecond": true}}),
+                json!({"kind": "posixct", "zone": "UTC", "round_to_microsecond": true, "allow_missing": true}),
                 "date-time in UTC or missing, rounded to the microsecond",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "posixct"}}),
+                json!({"kind": "posixct", "allow_missing": true}),
                 "date-time or missing, zone unset",
             ),
             (
-                json!({"kind": "factor", "levels": ["I", "II"], "missing": true}),
+                json!({"kind": "factor", "levels": ["I", "II"], "allow_missing": true}),
                 "factor {\"I\", \"II\"} or missing",
             ),
             (
-                json!({"kind": "factor_open", "missing": true}),
+                json!({"kind": "factor_open", "allow_missing": true}),
                 "factor of any levels or missing",
             ),
             (
-                json!({"kind": "option", "inner": {"kind": "factor_open", "missing": true}}),
+                json!({"kind": "option", "inner": {"kind": "factor_open", "allow_missing": true}}),
                 "optional factor of any levels or missing",
             ),
             (
-                json!({"kind": "vec", "element": {"kind": "option", "inner": {"kind": "double"}}, "min_length": 3, "max_length": 3}),
+                json!({"kind": "vec", "element": {"kind": "double", "allow_missing": true}, "min_length": 3, "max_length": 3}),
                 "vector of (double or missing), length 3",
             ),
             (
-                json!({"kind": "matrix", "element": {"kind": "option", "inner": {"kind": "double"}}, "ncol": 2}),
+                json!({"kind": "matrix", "element": {"kind": "double", "allow_missing": true}, "ncol": 2}),
                 "matrix of (double or missing) with 2 columns",
             ),
             (
-                json!({"kind": "index_map", "value": {"kind": "option", "inner": {"kind": "character"}}}),
+                json!({"kind": "index_map", "value": {"kind": "character", "allow_missing": true}}),
                 "ordered map of (character or missing)",
             ),
         ];

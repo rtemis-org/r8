@@ -35,7 +35,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             }
@@ -95,10 +95,8 @@
             {
               "name": "w",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               },
               "description": "",
               "unit": "kg",
@@ -138,10 +136,8 @@
             {
               "name": "t",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "posixct_open"
-                }
+                "kind": "posixct_open",
+                "allow_missing": true
               },
               "description": ""
             }
@@ -213,7 +209,7 @@
               "a"
             ]
           },
-          "hash": "sha256:d22f2a4ae5f4715a4503e38a79a154adc5689fb64044eb4c9a628bef3df7b094"
+          "hash": "sha256:3452b58c3970977d6e741c561a8f87f37a22dd0cc0263bf96099daec671a84de"
         }
       }
     },
@@ -264,7 +260,7 @@
               "b"
             ]
           },
-          "hash": "sha256:dbbadcdc6e5a616485f266bc624578ca681969b910680a0ebcb1ab5f13204b7a"
+          "hash": "sha256:4552e1a514000b052352eb2c26a0175b4e6a45a1697442a85d4e5bfd074aa190"
         }
       }
     },
@@ -317,7 +313,7 @@
               "b"
             ]
           },
-          "hash": "sha256:90094d59a1bf95982f423b44fa3cfd249394936cdba090db73e163be32b8fa05"
+          "hash": "sha256:27814e5551350487a54b4ad562c0cbf8f7f9f459f12210d77ea93cc513bb5ee6"
         }
       }
     },
@@ -367,7 +363,7 @@
               null
             ]
           },
-          "hash": "sha256:a95542c2e856a331b5b1398608752323c98be8be853b201439e032e338284bc3"
+          "hash": "sha256:5eff4f52690cdf8e86d4cf15fbee7f3a6b2b0c4679fae53ca0631a40d3fe6ccc"
         }
       }
     },
@@ -390,10 +386,8 @@
         ],
         "$columns": {
           "note": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         }
       },
@@ -419,14 +413,12 @@
             ],
             "$columns": {
               "note": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               }
             }
           },
-          "hash": "sha256:94bbdd53ca1252b994d27af38d550db2d777da24207cd5250b57a4bf3997e117"
+          "hash": "sha256:aab3e5ca60029fda16941e27846621f444b754c1384fc10090310364cdbe54e5"
         }
       }
     },
@@ -491,7 +483,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "$order": [
@@ -520,7 +512,7 @@
               }
             ]
           },
-          "hash": "sha256:939c7673c52cec48aa0f639825852e75c26b3eb45654407028251cf4da6e4702"
+          "hash": "sha256:a123f817abdabbeb645113f00a414ee2ac5276c70e5540a02d0369d924911bda"
         },
         "messages": [
           {
@@ -687,7 +679,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "$order": [
@@ -716,7 +708,7 @@
               }
             ]
           },
-          "hash": "sha256:939c7673c52cec48aa0f639825852e75c26b3eb45654407028251cf4da6e4702"
+          "hash": "sha256:a123f817abdabbeb645113f00a414ee2ac5276c70e5540a02d0369d924911bda"
         },
         "messages": [
           {
@@ -789,7 +781,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "$order": [
@@ -797,7 +789,7 @@
               "g"
             ]
           },
-          "hash": "sha256:fc5aac7309fe86426914a45679989c1e3c6a2f7b1ebdfa6ba897e1672cd9e1f6"
+          "hash": "sha256:4dc9efa396a1d0d765402c85f3a8681054922826a4d85d81b07f05fc99f236ac"
         },
         "messages": [
           {
@@ -918,10 +910,8 @@
         ],
         "$columns": {
           "note": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         }
       },
@@ -948,10 +938,8 @@
             ],
             "$columns": {
               "note": {
-                "kind": "option",
-                "inner": {
-                  "kind": "character"
-                }
+                "kind": "character",
+                "allow_missing": true
               }
             }
           },

@@ -18,7 +18,7 @@ use crate::validate::{MAX_NESTING, Options};
 /// The types of the tests, where `limit` is the greatest `size` of a `t::Box`.
 fn docs(limit: i32) -> Snapshot {
     let named = |n: &str| serde_json::json!({"kind": "named", "name": n});
-    let optional = |t: serde_json::Value| serde_json::json!({"kind": "option", "inner": t});
+    let optional = crate::ir::json::test_support::nullable;
     let vec = |t: serde_json::Value| serde_json::json!({"kind": "vec", "element": t});
     let types = serde_json::json!([
         {"kind": "struct", "name": "Box", "version": 1, "fields": [

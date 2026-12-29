@@ -279,7 +279,6 @@ impl OwnedColumn {
             OwnedColumn::Factor(x) => FieldType::Factor {
                 levels: x.levels().to_vec().into(),
                 ordered: x.is_ordered(),
-                missing: false,
             },
             _ => return None,
         };

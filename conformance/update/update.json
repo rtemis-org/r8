@@ -131,10 +131,8 @@
           {
             "name": "note",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "description": ""
           },
@@ -365,10 +363,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -602,10 +598,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -839,10 +833,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -1079,10 +1071,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -1316,10 +1306,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -1560,10 +1548,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -1804,10 +1790,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -2063,10 +2047,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -2290,10 +2272,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -2368,10 +2348,8 @@
               {
                 "name": "z",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "default": null,
                 "description": ""
@@ -2552,10 +2530,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -2795,10 +2771,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -3035,10 +3009,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -3279,10 +3251,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -3527,10 +3497,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -3769,10 +3737,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -3969,10 +3935,8 @@
               {
                 "name": "hi",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -4015,10 +3979,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -4498,10 +4460,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -4742,10 +4702,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -4984,10 +4942,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -5227,10 +5183,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -5470,10 +5424,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -5713,10 +5665,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -5964,10 +5914,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -6207,10 +6155,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -6451,10 +6397,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -6695,10 +6639,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -6938,10 +6880,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -7181,10 +7121,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -7425,10 +7363,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -7669,10 +7605,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -7913,10 +7847,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -8155,10 +8087,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -8394,10 +8324,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -8637,10 +8565,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": "",
                 "resolve": {
@@ -8884,10 +8810,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -9127,10 +9051,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -9370,10 +9292,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -9606,10 +9526,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -9856,10 +9774,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -10099,10 +10015,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -10322,10 +10236,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -10565,10 +10477,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -10809,10 +10719,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -11051,10 +10959,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -11294,10 +11200,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -11542,10 +11446,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -11779,10 +11681,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -12022,10 +11922,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },
@@ -12298,10 +12196,8 @@
               {
                 "name": "note",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": ""
               },

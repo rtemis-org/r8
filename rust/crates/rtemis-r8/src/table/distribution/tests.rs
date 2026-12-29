@@ -360,7 +360,7 @@ fn a_type_without_bars_has_its_missing_cells_counted_twice() {
     let x = OwnedColumn::Character(TextColumn::from_iter([Some("a"), None, None, Some("b")]));
     let cells = OwnedView::of_column(&x);
     let marks = [true, true, false, false];
-    let ty = optional(FieldType::Raw);
+    let ty = crate::ir::build::option(FieldType::Raw).unwrap();
     let c = ColumnDistribution::of("x", &ty, None, cells, 4, Some(&marks), false);
     assert_eq!(c.counts, Err(NoDistribution::Type));
     assert_eq!(

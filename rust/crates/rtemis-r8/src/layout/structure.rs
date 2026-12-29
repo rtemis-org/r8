@@ -247,7 +247,7 @@ pub(super) fn columns<'a, A: Access<'a>>(
             text(Span::new("<sensitive>", Role::Muted), options)
         } else {
             let n = t.rows as usize;
-            Values::First(first_cells(&inner, *cells, n, options), n)
+            Values::First(first_cells(inner, *cells, n, options), n)
         };
         let facts = meta.facts(i);
         let noted = [
@@ -266,7 +266,7 @@ pub(super) fn columns<'a, A: Access<'a>>(
             let text = cut(&text, options.width.saturating_sub(2 * (depth + 1)), false);
             Some(Line::new(depth + 1, vec![Span::new(text, Role::Muted)]))
         });
-        let ty = vec![Span::new(label, type_role(&inner))];
+        let ty = vec![Span::new(label, type_role(inner))];
         let name = Span::new(name.to_string(), Role::ColumnName);
         level.push(name, (ty, values, below.collect()));
     }
@@ -378,10 +378,7 @@ fn text(span: Span, options: &LayoutOptions) -> Values {
 
 /// The type `ft` as a line states it where no value gives its shape.
 fn stated(ft: &FieldType, options: &LayoutOptions) -> Vec<Span> {
-    let inner = match ft {
-        FieldType::Option { inner, .. } => inner.as_ref(),
-        other => other,
-    };
+    let inner = ft.present();
     let name = match inner {
         FieldType::Named { name } => return type_name(name),
         t if t.is_scalar() => column_label(t, Words::of(options.syntax)),
@@ -421,7 +418,7 @@ fn typed<'a, A: Access<'a>>(
         let null = absent(options);
         return match ft {
             FieldType::SemiStructured => (vec![null], Values::None, Vec::new()),
-            FieldType::Option { inner, .. } if inner.is_scalar() => {
+            ft if ft.is_missing_whole() => {
                 let missing = Span::new(words.missing, Role::Muted);
                 (stated(ft, options), text(missing, options), Vec::new())
             }
@@ -431,10 +428,7 @@ fn typed<'a, A: Access<'a>>(
     if let Some(name) = nested_name(ft, x, lookup) {
         return declared(x, &name, lookup, options, display, depth, room);
     }
-    let ft = match ft {
-        FieldType::Option { inner, .. } => inner.as_ref(),
-        other => other,
-    };
+    let ft = ft.present();
     if ft.is_scalar() {
         let shown = match options.head {
             0 => Vec::new(),

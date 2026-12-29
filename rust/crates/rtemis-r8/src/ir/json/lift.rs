@@ -193,19 +193,11 @@ impl Lift<'_> {
                 round_to_microsecond: *round_to_microsecond,
             },
             FieldType::CivilDatetime => FieldTypeForm::CivilDatetime,
-            FieldType::Factor {
-                levels,
-                ordered,
-                missing,
-            } => FieldTypeForm::Factor {
+            FieldType::Factor { levels, ordered } => FieldTypeForm::Factor {
                 levels: levels.clone(),
                 ordered: *ordered,
-                missing: *missing,
             },
-            FieldType::FactorOpen { ordered, missing } => FieldTypeForm::FactorOpen {
-                ordered: *ordered,
-                missing: *missing,
-            },
+            FieldType::FactorOpen { ordered } => FieldTypeForm::FactorOpen { ordered: *ordered },
             FieldType::Matrix {
                 element,
                 nrow,
@@ -276,6 +268,7 @@ impl Lift<'_> {
                 unique: *unique,
             },
             FieldType::Option { inner: t } => FieldTypeForm::Option { inner: inner(t)? },
+            FieldType::AllowMissing { inner: t } => FieldTypeForm::AllowMissing(inner(t)?),
             FieldType::BtreeMap { value, keys } => FieldTypeForm::BtreeMap {
                 value: inner(value)?,
                 keys: keys.clone(),

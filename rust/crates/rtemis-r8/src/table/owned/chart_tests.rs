@@ -26,7 +26,7 @@ pub(super) fn table(columns: Vec<(&str, OwnedColumn)>, facts: Vec<ColumnFacts>) 
                 true,
             )),
             OwnedColumn::DateTime(d) => {
-                Some(build::posixct(d.zone(), false).and_then(build::option))
+                Some(build::posixct(d.zone(), false).map(|t| build::with_missing(t, true)))
             }
             _ => None,
         };

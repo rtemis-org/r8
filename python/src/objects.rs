@@ -253,7 +253,7 @@ impl<'py> Build for Objects<'py, '_> {
                 // The read pairs a column of factor codes with `type_factor()`
                 // alone (`r8d::table_columns()`) and checks each code within
                 // its levels (`Cells::i32s()`).
-                let FieldType::Factor { levels, .. } = &ty else {
+                let FieldType::Factor { levels, .. } = ty.present() else {
                     unreachable!("a factor of codes has the levels of its type_factor()")
                 };
                 codes
@@ -408,7 +408,7 @@ impl<'py> Build for Objects<'py, '_> {
                 // `None` at an option is its missing value, which a member
                 // left out states only where the field has no default. The
                 // other `None` is a host-only field, which a file leaves out.
-                if !x.is_none() || matches!(f.ty, FieldType::Option { .. }) {
+                if !x.is_none() || f.ty.nullable().is_some() {
                     d.set_item(f.name.as_str(), x)?;
                 }
             }

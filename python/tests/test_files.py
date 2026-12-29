@@ -167,7 +167,7 @@ def struct(name: str, *fields: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-OPTION = {"kind": "option", "inner": {"kind": "double"}}
+OPTION = {"kind": "double", "allow_missing": True}
 MAP = {"kind": "btree_map", "value": {"kind": "double"}}
 KERNEL = {
     "kind": "enum",
@@ -277,7 +277,7 @@ def test_a_field_that_python_does_not_build(tmp_path: Path) -> None:
 
 
 def test_a_missing_value_is_not_read_as_none(tmp_path: Path) -> None:
-    vector = {"kind": "vec", "element": {"kind": "option", "inner": {"kind": "double"}}}
+    vector = {"kind": "vec", "element": {"kind": "double", "allow_missing": True}}
     declared = [struct("Gaps", field("x", vector), field("y", OPTION, default=1.0))]
     value = {"x": [1.0, None, 3.0], "y": None}
     x = r8.read(far_file(tmp_path / "gaps.r8d", "far::Gaps", value, declared))

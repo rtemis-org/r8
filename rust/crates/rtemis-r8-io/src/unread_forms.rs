@@ -130,12 +130,7 @@ impl UnreadForm {
         let string = |t: String| Logic::String(t.into());
         let set = |value: Logic, ty: FieldType| {
             let value = CallExpr::Expression(value);
-            let ty = match self.has_missing {
-                true => FieldType::Option {
-                    inner: Box::new(ty),
-                },
-                false => ty,
-            };
+            let ty = build::with_missing(ty, self.has_missing);
             let values = match whole_type(&ty).filter(|_| s.has("R8::calc")) {
                 Some(ty) => {
                     let typed = call("R8::calc", &[("", value), ("type", ty)]);

@@ -1150,6 +1150,7 @@ pub struct TypedImplMethodForm {
     deny_unknown_fields,
     remote = "Self"
 )]
+#[cfg_attr(feature = "schema", schemars(transform = state_allow_missing))]
 pub enum FieldTypeForm {
     /// `type_logical()`: a boolean, not `NA`.
     Logical,
@@ -1217,14 +1218,6 @@ pub enum FieldTypeForm {
         #[serde(default, skip_serializing_if = "is_false")]
         /// An ordered factor.
         ordered: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        /// The codes may be missing, R's `NA` in a factor, as
-        /// `type_factor(levels, allow_missing = TRUE)` declares; a type of struct
-        /// fields, typed arguments, and items of `type_vec()`. A factor
-        /// column with missing cells is `option()` of a factor type in the
-        /// IR, whose column types refuse this member; a host declares it as
-        /// `type_factor(levels, allow_missing = TRUE)` too.
-        missing: bool,
     },
     /// `type_factor_open(ordered = )`: a factor whose levels each value carries,
     /// at least one, with the declared ordered flag; a type of struct fields,
@@ -1236,10 +1229,6 @@ pub enum FieldTypeForm {
         #[serde(default, skip_serializing_if = "is_false")]
         /// An ordered factor.
         ordered: bool,
-        #[serde(default, skip_serializing_if = "is_false")]
-        /// The codes may be missing, as for `type_factor()`:
-        /// `type_factor_open(allow_missing = TRUE)`.
-        missing: bool,
     },
     /// `type_matrix(type = T, nrow = , ncol = )`: a dense matrix of a scalar type.
     Matrix {
@@ -1386,6 +1375,11 @@ pub enum FieldTypeForm {
         /// The type of a present value.
         inner: Box<FieldTypeForm>,
     },
+    /// A type whose object has the member `"allow_missing": true`, which [`FieldTypeForm`]
+    /// writes and reads beside the members of the type.
+    #[serde(skip)]
+    #[cfg_attr(feature = "schema", schemars(skip))]
+    AllowMissing(Box<FieldTypeForm>),
     /// `btree_map(T, keys)`: `BTreeMap<String, T>`, string keys in code-point
     /// order, equal by key.
     BtreeMap {
@@ -1423,7 +1417,95 @@ pub enum FieldTypeForm {
     },
 }
 
-crate::ir::tagged::text_tagged!(FieldTypeForm, "kind");
+/// The member of the types that can admit a missing value.
+const ALLOW_MISSING: &str = "allow_missing";
+
+impl FieldTypeForm {
+    /// Whether the type takes the member `allow_missing`: an atomic type or a factor type.
+    fn takes_missing(&self) -> bool {
+        matches!(
+            self,
+            FieldTypeForm::Logical
+                | FieldTypeForm::Integer(_)
+                | FieldTypeForm::Position
+                | FieldTypeForm::Double(_)
+                | FieldTypeForm::Character(_)
+                | FieldTypeForm::Date
+                | FieldTypeForm::Posixct { .. }
+                | FieldTypeForm::PosixctOpen { .. }
+                | FieldTypeForm::CivilDatetime
+                | FieldTypeForm::Factor { .. }
+                | FieldTypeForm::FactorOpen { .. }
+        )
+    }
+}
+
+impl Serialize for FieldTypeForm {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        /// The type without the member. It calls the derived function, whose serializer is
+        /// `S` alone, where the trait's would nest this one without end.
+        struct Members<'a>(&'a FieldTypeForm);
+        impl Serialize for Members<'_> {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                FieldTypeForm::serialize(self.0, s)
+            }
+        }
+        #[derive(Serialize)]
+        struct Admitting<'a> {
+            #[serde(flatten)]
+            ty: Members<'a>,
+            allow_missing: bool,
+        }
+        match self {
+            FieldTypeForm::AllowMissing(ty) => {
+                let (ty, allow_missing) = (Members(ty), true);
+                Admitting { ty, allow_missing }.serialize(s)
+            }
+            ty => FieldTypeForm::serialize(ty, s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FieldTypeForm {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let stated = std::cell::Cell::new(None);
+        let d = crate::ir::tagged::TagIsText::with_flag(d, "kind", ALLOW_MISSING, &stated);
+        let ty = FieldTypeForm::deserialize(d)?;
+        match stated.get() {
+            Some(_) if !ty.takes_missing() => Err(serde::de::Error::custom(
+                "unknown field `allow_missing`: a type of a single value or of a factor takes it",
+            )),
+            Some(true) => Ok(FieldTypeForm::AllowMissing(Box::new(ty))),
+            _ => Ok(ty),
+        }
+    }
+}
+
+/// Adds the member `allow_missing` to the schema of each type that takes it.
+#[cfg(feature = "schema")]
+fn state_allow_missing(schema: &mut schemars::Schema) {
+    const KINDS: [&str; 2] = ["factor", "factor_open"];
+    let forms = schema.get_mut("oneOf").and_then(|x| x.as_array_mut());
+    for form in forms.into_iter().flatten() {
+        let kind = form
+            .pointer("/properties/kind/const")
+            .and_then(|k| k.as_str());
+        let takes =
+            kind.is_some_and(|k| crate::ir::build::ATOMIC_KINDS.contains(&k) || KINDS.contains(&k));
+        let members = form
+            .pointer_mut("/properties")
+            .and_then(|p| p.as_object_mut());
+        if let (true, Some(members)) = (takes, members) {
+            members.insert(
+                ALLOW_MISSING.to_string(),
+                serde_json::json!({
+                    "description": "The value may be missing, R's `NA`, and in a factor its codes may be.",
+                    "type": "boolean"
+                }),
+            );
+        }
+    }
+}
 
 // The form holds each expression as its document tree, which the lowering
 // reads with `crate::rules::read`, each form outside the dialect a problem at

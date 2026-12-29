@@ -23,12 +23,10 @@
           {
             "name": "age",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double",
-                "min": 0.0,
-                "max": 130.0
-              }
+              "kind": "double",
+              "min": 0.0,
+              "max": 130.0,
+              "allow_missing": true
             },
             "description": ""
           },
@@ -42,10 +40,8 @@
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "required": false
@@ -53,10 +49,8 @@
           {
             "name": "day",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": "",
             "required": false
@@ -146,12 +140,10 @@
           {
             "name": "age",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double",
-                "min": 0.0,
-                "max": 130.0
-              }
+              "kind": "double",
+              "min": 0.0,
+              "max": 130.0,
+              "allow_missing": true
             },
             "description": ""
           },
@@ -165,10 +157,8 @@
           {
             "name": "sbp",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": "",
             "required": false
@@ -176,10 +166,8 @@
           {
             "name": "day",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "description": "",
             "required": false
@@ -616,10 +604,8 @@
         ],
         "$columns": {
           "a": {
-            "kind": "option",
-            "inner": {
-              "kind": "double"
-            }
+            "kind": "double",
+            "allow_missing": true
           },
           "b": {
             "kind": "character"

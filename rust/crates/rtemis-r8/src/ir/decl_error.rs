@@ -1564,7 +1564,7 @@ fn default_violation(sentence: &str, read: &[String], of: &DefaultsOf) -> String
 /// parameter `param` of the type `ty`, written as the expression `text`.
 fn host_default(param: &str, host: &str, text: &str, ty: &FieldType, s: &dyn Syntax) -> String {
     let (inner, option) = match ty {
-        FieldType::Option { inner } => (&**inner, true),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => (&**inner, true),
         ty => (ty, false),
     };
     if let Some(ty) = unheld_type(inner) {
@@ -1644,7 +1644,9 @@ pub(super) fn unheld_type(ty: &FieldType) -> Option<String> {
 /// The type `ty` as a declaration writes it, where its call fits a message.
 fn type_text(ty: &FieldType, s: &dyn Syntax) -> Option<String> {
     let optional = match ty {
-        FieldType::Option { inner } => unheld_type(inner).map(|t| format!("optional({t})")),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+            unheld_type(inner).map(|t| format!("optional({t})"))
+        }
         _ => None,
     };
     (unheld_type(ty).or(optional)).or_else(|| written(ty).map(|t| s.call(&t)))
@@ -2582,10 +2584,7 @@ mod tests {
                 K::TableColumn {
                     column: s("arm"),
                     ty: Box::new(FieldType::Option {
-                        inner: Box::new(FieldType::FactorOpen {
-                            ordered: false,
-                            missing: false,
-                        }),
+                        inner: Box::new(FieldType::FactorOpen { ordered: false }),
                     }),
                 },
                 "table_column",

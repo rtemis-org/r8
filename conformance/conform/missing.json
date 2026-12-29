@@ -14,10 +14,8 @@
           {
             "name": "seen",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "logical"
-              }
+              "kind": "logical",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -25,10 +23,8 @@
           {
             "name": "n",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "integer"
-              }
+              "kind": "integer",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -36,10 +32,8 @@
           {
             "name": "w",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -47,10 +41,8 @@
           {
             "name": "s",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "character"
-              }
+              "kind": "character",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -58,10 +50,8 @@
           {
             "name": "day",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "date"
-              }
+              "kind": "date",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -69,11 +59,9 @@
           {
             "name": "at",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "posixct",
-                "zone": "UTC"
-              }
+              "kind": "posixct",
+              "zone": "UTC",
+              "allow_missing": true
             },
             "default": null,
             "description": ""
@@ -85,10 +73,8 @@
               "inner": {
                 "kind": "vec",
                 "element": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double"
-                  }
+                  "kind": "double",
+                  "allow_missing": true
                 }
               }
             },
@@ -101,10 +87,8 @@
               "inner": {
                 "kind": "vec",
                 "element": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "date"
-                  }
+                  "kind": "date",
+                  "allow_missing": true
                 }
               }
             },
@@ -151,7 +135,7 @@
                 "I",
                 "II"
               ],
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           },
@@ -164,7 +148,7 @@
                 "II"
               ],
               "ordered": true,
-              "missing": true
+              "allow_missing": true
             },
             "description": ""
           }

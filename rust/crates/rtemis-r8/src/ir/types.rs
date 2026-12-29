@@ -590,7 +590,7 @@ pub enum FieldType {
     Position,
     /// `type_double()`.
     Double(DoubleType),
-    /// `type_character()`: a string without U+0000, not `NA`.
+    /// `type_character()`: a string without U+0000.
     Character(CharacterType),
     /// `type_raw()`: bytes, written as padded base64 (RFC 4648 section 4).
     Raw,
@@ -641,13 +641,6 @@ pub enum FieldType {
         levels: Box<[Box<str>]>,
         /// An ordered factor.
         ordered: bool,
-        /// The codes may be missing, R's `NA` in a factor, as
-        /// `type_factor(levels, allow_missing = TRUE)` declares; a type of struct
-        /// fields, typed arguments, and items of `type_vec()`. A factor
-        /// column with missing cells is `option()` of a factor type in the
-        /// IR, whose column types refuse this member; a host declares it as
-        /// `type_factor(levels, allow_missing = TRUE)` too.
-        missing: bool,
     },
     /// `type_factor_open(ordered = )`: a factor whose levels each value carries,
     /// at least one, with the declared ordered flag; a type of struct fields,
@@ -658,9 +651,6 @@ pub enum FieldType {
     FactorOpen {
         /// An ordered factor.
         ordered: bool,
-        /// The codes may be missing, as for `type_factor()`:
-        /// `type_factor_open(allow_missing = TRUE)`.
-        missing: bool,
     },
     /// `type_matrix(type = T, nrow = , ncol = )`: a dense matrix of a scalar type.
     Matrix {
@@ -765,6 +755,13 @@ pub enum FieldType {
         /// The type of a present value.
         inner: Box<FieldType>,
     },
+    /// A type that states `allow_missing = true`, of an atomic type or of a factor type:
+    /// the value may be missing, and in a factor its codes may be, R's `NA`. In a document
+    /// it is the member `allow_missing` of the type.
+    AllowMissing {
+        /// The type of a value that is not missing.
+        inner: Box<FieldType>,
+    },
     /// `btree_map(T, keys)`: `BTreeMap<String, T>`, string keys in code-point
     /// order, equal by key.
     BtreeMap {
@@ -845,6 +842,7 @@ impl FieldType {
         match self {
             FieldType::Vec { element: ty, .. }
             | FieldType::Option { inner: ty }
+            | FieldType::AllowMissing { inner: ty }
             | FieldType::BtreeMap { value: ty, .. }
             | FieldType::IndexMap { value: ty, .. } => ty.unmarked_sensitive_column(lookup),
             FieldType::Table { columns, .. } => {
@@ -891,6 +889,7 @@ impl FieldType {
             | FieldType::SparseMatrix { element: ty, .. }
             | FieldType::Vec { element: ty, .. }
             | FieldType::Option { inner: ty }
+            | FieldType::AllowMissing { inner: ty }
             | FieldType::BtreeMap { value: ty, .. }
             | FieldType::IndexMap { value: ty, .. } => ty.each_inner(f),
             FieldType::Table { columns, .. } => {
@@ -909,6 +908,7 @@ impl FieldType {
         match self {
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
             FieldType::Option { inner: ty }
+            | FieldType::AllowMissing { inner: ty }
             | FieldType::Vec { element: ty, .. }
             | FieldType::BtreeMap { value: ty, .. }
             | FieldType::IndexMap { value: ty, .. } => ty.may_hold_unnamed(),
@@ -946,65 +946,64 @@ impl FieldType {
 
     /// The parts of a factor type: its levels, `None` for
     /// `type_factor_open()`, whose levels each value carries, and its
-    /// ordered flag; `None` for another type.
+    /// ordered flag; `None` for another type. A factor type may admit missing codes.
     pub fn factor_parts(&self) -> Option<(Option<&[Box<str>]>, bool)> {
-        match self {
-            FieldType::Factor {
-                levels, ordered, ..
-            } => Some((Some(levels), *ordered)),
-            FieldType::FactorOpen { ordered, .. } => Some((None, *ordered)),
+        match self.split_missing().0 {
+            FieldType::Factor { levels, ordered } => Some((Some(levels), *ordered)),
+            FieldType::FactorOpen { ordered } => Some((None, *ordered)),
             _ => None,
         }
     }
 
-    /// `true` for a factor type whose codes may be missing,
-    /// `type_factor(levels, allow_missing = TRUE)` or `type_factor_open(allow_missing = TRUE)`.
-    pub fn factor_missing(&self) -> bool {
-        matches!(
-            self,
-            FieldType::Factor { missing: true, .. } | FieldType::FactorOpen { missing: true, .. }
-        )
-    }
-
-    /// `ty -> bool`: whether the type admits a missing value, R's `NA`: an
-    /// option of an atomic type, or a factor type whose codes may be missing.
-    /// An option of any other type, a factor's included, admits an absent
-    /// value, R's `NULL`.
+    /// `ty -> bool`: whether the type admits a missing value, R's `NA`, by
+    /// `allow_missing = true`. An option admits an absent value, R's `NULL`.
     pub fn admits_missing(&self) -> bool {
-        match self {
-            FieldType::Option { inner } => inner.is_scalar(),
-            t => t.factor_missing(),
-        }
+        matches!(self, FieldType::AllowMissing { .. })
     }
 
     /// `ty -> (type, bool)`: the type without its missing value, and whether
     /// it admits one ([`FieldType::admits_missing()`]).
-    pub fn split_missing(&self) -> (Cow<'_, FieldType>, bool) {
+    pub fn split_missing(&self) -> (&FieldType, bool) {
         match self {
-            FieldType::Option { inner } if inner.is_scalar() => (Cow::Borrowed(inner), true),
-            FieldType::Factor {
-                levels,
-                ordered,
-                missing: true,
-            } => (
-                Cow::Owned(FieldType::Factor {
-                    levels: levels.clone(),
-                    ordered: *ordered,
-                    missing: false,
-                }),
-                true,
-            ),
-            FieldType::FactorOpen {
-                ordered,
-                missing: true,
-            } => (
-                Cow::Owned(FieldType::FactorOpen {
-                    ordered: *ordered,
-                    missing: false,
-                }),
-                true,
-            ),
-            t => (Cow::Borrowed(t), false),
+            FieldType::AllowMissing { inner } => (inner, true),
+            t => (t, false),
+        }
+    }
+
+    /// `ty -> type`: the type of a value that is there, neither absent nor missing: that
+    /// inside `optional()` and `allow_missing = true`.
+    pub fn present(&self) -> &FieldType {
+        match self {
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => inner.present(),
+            t => t,
+        }
+    }
+
+    /// `ty -> type`: the type of a Rust `Option<T>`, where `T` has the type `ty`: `ty` with
+    /// its missing value for an atomic or a factor type, and `optional(ty)` for any other.
+    pub fn of_option(ty: FieldType) -> FieldType {
+        match ty.is_scalar() || ty.is_factor() {
+            true => super::build::with_missing(ty, true),
+            false => FieldType::Option {
+                inner: Box::new(ty),
+            },
+        }
+    }
+
+    /// `ty -> bool`: whether one missing value stands for the whole value: an atomic type
+    /// that admits it. In a factor type that admits it, each code may be missing.
+    pub fn is_missing_whole(&self) -> bool {
+        matches!(self, FieldType::AllowMissing { inner } if inner.is_scalar())
+    }
+
+    /// `ty -> type?`: `T` where one null stands for the whole value: that of
+    /// `optional(T)`, and that of an atomic type `T` with its missing value. `None` for
+    /// another type.
+    pub fn nullable(&self) -> Option<&FieldType> {
+        match self {
+            FieldType::Option { inner } => Some(inner),
+            FieldType::AllowMissing { inner } if inner.is_scalar() => Some(inner),
+            _ => None,
         }
     }
 
@@ -1013,13 +1012,13 @@ impl FieldType {
     /// type of declared levels. `type_factor_open()`, whose levels each value
     /// carries, is not one.
     pub fn takes_untyped_missing(&self) -> bool {
-        self.is_scalar() || matches!(self, FieldType::Factor { .. })
+        self.is_scalar() || matches!(self.split_missing().0, FieldType::Factor { .. })
     }
 
-    /// `true` for a factor type, of fixed or open levels.
+    /// `true` for a factor type, of fixed or open levels, whose codes may be missing or not.
     pub fn is_factor(&self) -> bool {
         matches!(
-            self,
+            self.split_missing().0,
             FieldType::Factor { .. } | FieldType::FactorOpen { .. }
         )
     }
@@ -1033,7 +1032,8 @@ impl FieldType {
     }
 
     /// The kind of the type, the name of its `type_` constructor without the
-    /// prefix and the tag `kind` of its document: `double`, `vec`,
+    /// prefix and the tag `kind` of its document: `double`, also where it
+    /// admits a missing value, `vec`,
     /// `btree_map`, `table_of`, and so on.
     pub fn kind(&self) -> &'static str {
         match self {
@@ -1061,6 +1061,7 @@ impl FieldType {
             FieldType::HostClass { .. } => "host_class",
             FieldType::Vec { .. } => "vec",
             FieldType::Option { .. } => "option",
+            FieldType::AllowMissing { inner } => inner.kind(),
             FieldType::BtreeMap { .. } => "btree_map",
             FieldType::IndexMap { .. } => "index_map",
             FieldType::Named { .. } => "named",

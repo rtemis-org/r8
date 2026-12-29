@@ -1878,7 +1878,7 @@ mod tests {
     fn def(name: &str, columns: &[(&str, Value)]) -> TableDef {
         let columns: Vec<Value> = columns
             .iter()
-            .map(|(n, t)| json!({"name": n, "type": {"kind": "option", "inner": t}}))
+            .map(|(n, t)| json!({"name": n, "type": crate::ir::json::test_support::nullable(t.clone())}))
             .collect();
         crate::ir::json::test_support::from_value(
             json!({"name": name, "version": 1, "columns": columns}),
@@ -1952,10 +1952,7 @@ mod tests {
         let y = declared(
             "Labs",
             &[
-                (
-                    "patient",
-                    json!({"kind": "option", "inner": {"kind": "integer"}}),
-                ),
+                ("patient", json!({"kind": "integer", "allow_missing": true})),
                 ("crp", json!({"kind": "double", "min": 0})),
             ],
             true,
@@ -2350,10 +2347,7 @@ mod tests {
         let y = declared(
             "Labs",
             &[
-                (
-                    "patient",
-                    json!({"kind": "option", "inner": {"kind": "integer"}}),
-                ),
+                ("patient", json!({"kind": "integer", "allow_missing": true})),
                 ("age", json!({"kind": "double", "min": 0})),
             ],
             true,

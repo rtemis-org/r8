@@ -25,7 +25,7 @@
 //! where they supply two.
 
 use super::compile::{Cell, Expr, Op};
-use super::eval::{Scalar, unwrap_option};
+use super::eval::Scalar;
 use super::fault::{Fault, Part, Phrase, Shape, name, phrase, typed};
 use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::ir::{FieldType, Operator};
@@ -50,7 +50,7 @@ impl Supply {
     /// `type_posixct()`, each call's zone for `type_posixct_open()`, and
     /// `None` for a type of another kind.
     pub fn from_declared_type(ty: &FieldType) -> Option<Supply> {
-        match unwrap_option(ty) {
+        match ty.present() {
             FieldType::Posixct { zone, .. } => Some(Supply::One(zone.clone())),
             FieldType::PosixctOpen { .. } => Some(Supply::Each),
             _ => None,
@@ -82,7 +82,7 @@ impl<'t> Decides<'t> {
         ty: Option<&'t FieldType>,
         convert_zones: Option<bool>,
     ) -> Decides<'t> {
-        match ty.map(unwrap_option) {
+        match ty.map(FieldType::present) {
             Some(FieldType::Posixct { zone, .. }) => Decides::Stated(zone, convert_zones),
             Some(FieldType::PosixctOpen { .. }) => Decides::Any,
             _ => Decides::Operands,
@@ -94,9 +94,9 @@ impl<'t> Decides<'t> {
     /// `type_posixct_open()`, and nothing for another type, whose zone the
     /// check of the argument compares with the cells'.
     pub(super) fn parameter(ty: &FieldType) -> Decides<'static> {
-        match unwrap_option(ty) {
+        match ty.present() {
             FieldType::Vec { element, .. }
-                if matches!(unwrap_option(element), FieldType::PosixctOpen { .. }) =>
+                if matches!(element.present(), FieldType::PosixctOpen { .. }) =>
             {
                 Decides::Any
             }

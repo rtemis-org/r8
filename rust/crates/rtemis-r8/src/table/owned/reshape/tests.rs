@@ -32,7 +32,7 @@ fn long(sensitive: bool) -> Snapshot {
             "columns": [
                 {"name": "id", "type": {"kind": "integer"}},
                 {"name": "name", "type": {"kind": "character"}},
-                {"name": "value", "type": {"kind": "option", "inner": {"kind": "integer"}},
+                {"name": "value", "type": {"kind": "integer", "allow_missing": true},
                  "sensitive": sensitive},
             ],
         }),
@@ -205,7 +205,6 @@ fn the_fill_of_an_aggregate_of_a_factor_type_is_a_level() {
     let ty = FieldType::Factor {
         levels: ["b", "a"].map(Box::from).into(),
         ordered: false,
-        missing: false,
     };
     let entry = Aggregate {
         name: "most",

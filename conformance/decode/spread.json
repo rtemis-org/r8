@@ -48,10 +48,8 @@
           {
             "name": "z",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "double"
-              }
+              "kind": "double",
+              "allow_missing": true
             },
             "description": ""
           }
@@ -188,10 +186,8 @@
             "type": {
               "kind": "vec",
               "element": {
-                "kind": "option",
-                "inner": {
-                  "kind": "double"
-                }
+                "kind": "double",
+                "allow_missing": true
               }
             },
             "description": ""

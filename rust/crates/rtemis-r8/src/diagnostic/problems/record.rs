@@ -1007,12 +1007,8 @@ fn type_of_values(errors: &[ValueError]) -> Option<FieldType> {
         ColumnKind::Date => FieldType::Date,
         _ => return None,
     };
-    Some(match has("missing_value") || has("nan_value") {
-        true => FieldType::Option {
-            inner: Box::new(ty),
-        },
-        false => ty,
-    })
+    let missing = has("missing_value") || has("nan_value");
+    Some(crate::ir::build::with_missing(ty, missing))
 }
 
 /// The calls that write and read a document of another declaration, where a

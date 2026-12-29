@@ -600,9 +600,6 @@ whole_instants <- function(columns, types) {
 #' @keywords internal
 #' @noRd
 rounds_to_microsecond <- function(type) {
-  if (identical(type[["kind"]], "option")) {
-    type <- type[["inner"]]
-  }
   isTRUE(type[["round_to_microsecond"]])
 } # /rounds_to_microsecond
 

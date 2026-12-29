@@ -45,7 +45,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             }
@@ -83,10 +83,8 @@
             "kind": "character"
           },
           "Age (years)": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           }
         },
         "$order": [
@@ -275,10 +273,8 @@
             "ordered": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           },
           "s": {
             "kind": "character"

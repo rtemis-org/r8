@@ -32,7 +32,7 @@ impl Random {
 }
 
 fn fields() -> Vec<FieldDef> {
-    let option = |t: Value| json!({"kind": "option", "inner": t});
+    let option = common::nullable;
     let number = option(json!({"kind": "double"}));
     [
         ("a", number.clone()),
@@ -353,7 +353,7 @@ fn the_strings_of_a_block_are_those_of_each_row() {
         }
     }
     let field = |name: &str, ty: Value| -> FieldDef {
-        let option = json!({"kind": "option", "inner": ty});
+        let option = common::nullable(ty);
         common::from_value(
             json!({"name": name, "type": option}),
             &rtemis_r8::rules::NoLookup,

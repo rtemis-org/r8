@@ -738,10 +738,7 @@ pub fn base_position(ft: &FieldType) -> Result<TypeRef, NoPosition> {
     // `FIELD_TYPE_CLASSES`.
     fn class(ft: &FieldType) -> Option<&'static str> {
         let class = match ft {
-            FieldType::FactorOpen {
-                ordered: false,
-                missing: false,
-            } => "factor",
+            FieldType::FactorOpen { ordered: false } => "factor",
             FieldType::Date => "Date",
             FieldType::CivilDatetime => "r8_civil_datetime",
             FieldType::PosixctOpen {
@@ -801,10 +798,7 @@ pub fn base_position(ft: &FieldType) -> Result<TypeRef, NoPosition> {
 /// any other class.
 pub fn class_element(class: &str) -> Option<FieldType> {
     Some(match class {
-        "factor" => FieldType::FactorOpen {
-            ordered: false,
-            missing: false,
-        },
+        "factor" => FieldType::FactorOpen { ordered: false },
         "Date" => FieldType::Date,
         "POSIXct" => FieldType::PosixctOpen {
             round_to_microsecond: false,

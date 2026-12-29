@@ -162,23 +162,12 @@ pub fn closed_to_levels<'t>(
         ty: &FieldType,
         levels: impl FnOnce() -> Option<Box<[Box<str>]>>,
     ) -> Option<FieldType> {
-        let (inner, option) = match ty {
-            FieldType::Option { inner } => (&**inner, true),
-            _ => (ty, false),
-        };
-        let FieldType::FactorOpen { ordered, missing } = *inner else {
+        let (&FieldType::FactorOpen { ordered }, missing) = ty.split_missing() else {
             return None;
         };
-        let t = FieldType::Factor {
-            levels: levels()?,
-            ordered,
-            missing,
-        };
-        Some(if option {
-            FieldType::Option { inner: Box::new(t) }
-        } else {
-            t
-        })
+        let levels = levels()?;
+        let closed = FieldType::Factor { levels, ordered };
+        Some(crate::ir::build::with_missing(closed, missing))
     }
     match closed(&ty, levels) {
         Some(t) => Cow::Owned(t),
@@ -205,8 +194,8 @@ pub(crate) fn type_of_cells<'t>(
 fn of_zone(ty: &FieldType, zone: Option<&HostZone<'_>>) -> Option<FieldType> {
     let zone = zone?;
     match ty {
-        FieldType::Option { inner } => {
-            of_zone(inner, Some(zone)).map(|t| FieldType::Option { inner: Box::new(t) })
+        FieldType::AllowMissing { inner } => {
+            of_zone(inner, Some(zone)).map(|t| crate::ir::build::with_missing(t, true))
         }
         FieldType::PosixctOpen {
             round_to_microsecond,
@@ -323,9 +312,7 @@ mod tests {
         let open = FieldType::PosixctOpen {
             round_to_microsecond: false,
         };
-        let opt = FieldType::Option {
-            inner: Box::new(open.clone()),
-        };
+        let opt = FieldType::of_option(open.clone());
         let zone = HostZone::Named(Cow::Borrowed("Europe/Athens"));
         let closed = FieldType::Posixct {
             zone: Some("Europe/Athens".into()),
@@ -340,9 +327,7 @@ mod tests {
         );
         assert_eq!(
             got,
-            Some(StoredAs::ByType(Cow::Owned(FieldType::Option {
-                inner: Box::new(closed)
-            })))
+            Some(StoredAs::ByType(Cow::Owned(FieldType::of_option(closed))))
         );
         let unset = StoredAs::of(
             ColumnCells::Other,
@@ -368,28 +353,25 @@ mod tests {
     #[test]
     fn the_cells_of_an_open_factor_column_take_its_levels() {
         let levels = || -> Option<Box<[Box<str>]>> { Some(["a", "b"].map(Box::from).into()) };
-        let opt = |t: FieldType| FieldType::Option { inner: Box::new(t) };
         for (ordered, missing) in [(false, false), (true, false), (false, true)] {
-            let open = FieldType::FactorOpen { ordered, missing };
-            let closed = FieldType::Factor {
-                levels: levels().unwrap(),
-                ordered,
+            let open = crate::ir::build::with_missing(FieldType::FactorOpen { ordered }, missing);
+            let closed = crate::ir::build::with_missing(
+                FieldType::Factor {
+                    levels: levels().unwrap(),
+                    ordered,
+                },
                 missing,
-            };
+            );
             let got = closed_to_levels(Cow::Borrowed(&open), levels);
             assert_eq!(*got, closed);
-            let given = opt(open.clone());
-            let got = closed_to_levels(Cow::Borrowed(&given), levels);
-            assert_eq!(*got, opt(closed));
             // A column without levels to give keeps the open type.
             assert_eq!(*closed_to_levels(Cow::Borrowed(&open), || None), open);
         }
         let stated = FieldType::Factor {
             levels: ["x"].map(Box::from).into(),
             ordered: false,
-            missing: false,
         };
-        for ty in [stated, opt(FieldType::Date), int()] {
+        for ty in [stated, FieldType::of_option(FieldType::Date), int()] {
             let got = closed_to_levels(Cow::Borrowed(&ty), || panic!("the type reads no levels"));
             assert_eq!(*got, ty);
         }

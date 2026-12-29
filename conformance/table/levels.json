@@ -41,7 +41,7 @@
               "name": "ward",
               "type": {
                 "kind": "factor_open",
-                "missing": true
+                "allow_missing": true
               },
               "description": "",
               "sensitive": true
@@ -81,10 +81,8 @@
         ],
         "$columns": {
           "arm": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         }
       },
@@ -115,11 +113,11 @@
                   "L",
                   "H"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             }
           },
-          "hash": "sha256:d83a2d75e68ce89bfac3c9512beb2f778565d17ac1c618693d42f8310f5798b8"
+          "hash": "sha256:70806a4e7f2159535721d7d4f5637a2c70b342b455c41f1313a092f899e542ab"
         }
       }
     },
@@ -143,7 +141,7 @@
               "P",
               "H"
             ],
-            "missing": true
+            "allow_missing": true
           }
         },
         "$facts": {
@@ -177,7 +175,7 @@
                   "H",
                   "P"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "$facts": {
@@ -186,7 +184,7 @@
               }
             }
           },
-          "hash": "sha256:a8ee52c5e5b80c05855c8f87ce3dcccc33d021fc41c04fb5e060fb88c1a7618a"
+          "hash": "sha256:aeb75c6ecb4418e21b3bf7dbb93e181229a9a80a29ca4a1b98c9e07e54c101a6"
         }
       }
     },
@@ -239,7 +237,7 @@
               }
             }
           },
-          "hash": "sha256:1bce8af0d4bf61fc65decbfa35c8cdf7330fc36332f3dc1785fb457f595e0bca"
+          "hash": "sha256:ca34840af70f28f5f347734817c9dd40124cde21dfd5c64513d18547fae6bf61"
         },
         "messages": [
           {
@@ -270,7 +268,7 @@
               "P",
               "H"
             ],
-            "missing": true
+            "allow_missing": true
           }
         }
       },
@@ -368,10 +366,8 @@
         ],
         "$columns": {
           "arm": {
-            "kind": "option",
-            "inner": {
-              "kind": "character"
-            }
+            "kind": "character",
+            "allow_missing": true
           }
         }
       },
@@ -410,7 +406,7 @@
               "H",
               "pbo"
             ],
-            "missing": true
+            "allow_missing": true
           }
         },
         "$facts": {
@@ -448,7 +444,7 @@
                   "placebo",
                   "H"
                 ],
-                "missing": true
+                "allow_missing": true
               }
             },
             "$facts": {
@@ -457,7 +453,7 @@
               }
             }
           },
-          "hash": "sha256:65fdb2691816a044432bb19e38a584a1de867ae692f59f415215379bdda8a646"
+          "hash": "sha256:ad839def90d04a107c55467ef07cd2211210f6bf86350da854c26b194f072afb"
         }
       }
     },
@@ -514,7 +510,7 @@
               }
             }
           },
-          "hash": "sha256:1dc604c398ea557b1015b91b63f5b7122a8050bde0b9b281c2270fed73a06713"
+          "hash": "sha256:18fc522d43c5baa2af791583729a39c07e6f2b2a28d177076f3a0f24e581be11"
         }
       }
     },
@@ -695,7 +691,7 @@
               ]
             }
           },
-          "hash": "sha256:0b3ebfbe0288025de444d3bd000506b63a1af5ad009e5c3337cbe11bc593c6da"
+          "hash": "sha256:5df72b01c215293485bd357021fc25607c5c400e6c60e0fe33769fc3038365a1"
         }
       }
     },

@@ -386,7 +386,7 @@ fn field(name: &str, ty: FieldType) -> Result<FieldDef, Fault> {
 
 /// The field `name` that may be `NULL`, of the type `inner` otherwise.
 fn optional(name: &str, inner: FieldType) -> Result<FieldDef, Fault> {
-    field(name, build::option(inner)?)
+    field(name, FieldType::of_option(inner))
 }
 
 /// The value of the argument `name`.
@@ -623,8 +623,7 @@ mod tests {
                 json!([{"id": "compute_or_context", "invariant": {"!": [{"and": [{"val": ["compute"]}, {"val": ["context"]}]}]}, "description": "`compute` and `context` must not both be given: each fills the field."}]),
             ),
         ];
-        let opt =
-            |n: &str, k: &str| json!({"name": n, "type": {"kind": "option", "inner": {"kind": k}}});
+        let opt = |n: &str, k: &str| json!({"name": n, "type": {"kind": k, "allow_missing": true}});
         let flag = |n: &str| json!({"name": n, "type": {"kind": "logical"}});
         let fields = [
             json!([opt("rownames_to", "character"), flag("drop_rownames")]),

@@ -15,7 +15,7 @@ fn def() -> TableDef {
     let column = |(name, ty): (&str, Value)| {
         let ty = match ty["kind"] == "factor" {
             true => ty,
-            false => json!({"kind": "option", "inner": ty}),
+            false => crate::ir::json::test_support::nullable(ty),
         };
         json!({"name": name, "type": ty})
     };
@@ -23,7 +23,7 @@ fn def() -> TableDef {
         json!({"kind": "integer"}),
         json!({"kind": "double"}),
         json!({"kind": "logical"}),
-        json!({"kind": "factor", "levels": ["z", "a"], "missing": true}),
+        json!({"kind": "factor", "levels": ["z", "a"], "allow_missing": true}),
         json!({"kind": "character"}),
         json!({"kind": "date"}),
         json!({"kind": "posixct", "zone": "UTC"}),

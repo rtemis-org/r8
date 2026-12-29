@@ -174,7 +174,7 @@ fn structure<const N: usize>(
 fn optional(field: &str, ty: FieldType, description: &str) -> FieldDef {
     FieldDef {
         name: name(field),
-        ty: build::option(ty).expect("an option"),
+        ty: FieldType::of_option(ty),
         default: Some(Box::new(Literal::Null)),
         description: description.into(),
         sensitive: false,

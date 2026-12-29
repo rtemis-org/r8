@@ -350,10 +350,12 @@ pub fn annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation>
         FieldType::Vec { element, .. } => {
             return Some(Annotation::Vec(vec![annotation(element, lookup)?]));
         }
+        // The codes of a factor hold its missing values.
+        FieldType::AllowMissing { inner } if inner.is_factor() => return annotation(inner, lookup),
         // A single value that is missing reads as `r8.missing`, and an absent whole object
         // as `None`.
-        FieldType::Option { inner } => {
-            let other = match inner.is_scalar() {
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+            let other = match ty.is_missing_whole() {
                 true => "r8.Missing",
                 false => "None",
             };
@@ -395,7 +397,7 @@ fn labels_class(ordered: bool) -> &'static str {
 /// Whether `ty` is a factor, or an option of one.
 fn is_labels(ty: &FieldType) -> bool {
     match ty {
-        FieldType::Option { inner } => is_labels(inner),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => is_labels(inner),
         ty => ty.factor_parts().is_some(),
     }
 }
@@ -660,10 +662,7 @@ mod tests {
     #[test]
     fn a_factor_reads_as_one_object() {
         let docs = crate::rules::DocumentSet::default();
-        let factor = |ordered| FieldType::FactorOpen {
-            ordered,
-            missing: false,
-        };
+        let factor = |ordered| FieldType::FactorOpen { ordered };
         let option = |inner| FieldType::Option {
             inner: Box::new(inner),
         };

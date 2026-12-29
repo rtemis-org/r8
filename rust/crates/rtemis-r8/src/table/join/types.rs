@@ -190,7 +190,7 @@ mod tests {
     }
 
     fn optional(t: FieldType) -> FieldType {
-        FieldType::Option { inner: Box::new(t) }
+        FieldType::of_option(t)
     }
 
     fn types(how: How, changes: Vec<TypeChange>, x: u64, y: u64) -> JoinTypes {

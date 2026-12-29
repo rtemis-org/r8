@@ -34,10 +34,8 @@
                   {
                     "name": "stratify_var",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "character"
-                      }
+                      "kind": "character",
+                      "allow_missing": true
                     },
                     "description": "Name of the variable to stratify by."
                   },
@@ -53,21 +51,17 @@
                   {
                     "name": "id_strat",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "character"
-                      }
+                      "kind": "character",
+                      "allow_missing": true
                     },
                     "description": "Name of the column holding per-case grouping IDs; cases sharing an ID stay in the same resample."
                   },
                   {
                     "name": "seed",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "integer",
-                        "min": 0
-                      }
+                      "kind": "integer",
+                      "min": 0,
+                      "allow_missing": true
                     },
                     "description": "Random seed."
                   }
@@ -81,11 +75,9 @@
                   {
                     "name": "n_resamples",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "integer",
-                        "min": 1
-                      }
+                      "kind": "integer",
+                      "min": 1,
+                      "allow_missing": true
                     },
                     "description": "Number of resamples, one per case; filled from the data.",
                     "resolve": {
@@ -118,18 +110,16 @@
               {
                 "name": "family",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character",
-                    "values": [
-                      "gaussian",
-                      "binomial",
-                      "poisson",
-                      "multinomial",
-                      "cox",
-                      "mgaussian"
-                    ]
-                  }
+                  "kind": "character",
+                  "values": [
+                    "gaussian",
+                    "binomial",
+                    "poisson",
+                    "multinomial",
+                    "cox",
+                    "mgaussian"
+                  ],
+                  "allow_missing": true
                 },
                 "description": "GLM family; filled from the outcome type.",
                 "resolve": {
@@ -218,11 +208,9 @@
               {
                 "name": "lambda_min",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double",
-                    "exclusive_min": 0
-                  }
+                  "kind": "double",
+                  "exclusive_min": 0,
+                  "allow_missing": true
                 },
                 "description": "Lambda minimizing cross-validated error; `lambda.min` in rtemis, renamed by the name rule.",
                 "resolve": {
@@ -232,11 +220,9 @@
               {
                 "name": "lambda_1se",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "double",
-                    "exclusive_min": 0
-                  }
+                  "kind": "double",
+                  "exclusive_min": 0,
+                  "allow_missing": true
                 },
                 "description": "Largest lambda within one standard error of the minimum; `lambda.1se` in rtemis.",
                 "resolve": {
@@ -302,45 +288,37 @@
                     {
                       "name": "balanced_accuracy",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       }
                     },
                     {
                       "name": "f1",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       }
                     },
                     {
                       "name": "accuracy",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       }
                     },
                     {
                       "name": "sensitivity",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       },
                       "description": "Present for a binary outcome.",
                       "required": false
@@ -348,12 +326,10 @@
                     {
                       "name": "specificity",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       },
                       "description": "Present for a binary outcome.",
                       "required": false
@@ -361,12 +337,10 @@
                     {
                       "name": "ppv",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       },
                       "description": "Present for a binary outcome.",
                       "required": false
@@ -374,12 +348,10 @@
                     {
                       "name": "npv",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       },
                       "description": "Present for a binary outcome.",
                       "required": false
@@ -387,12 +359,10 @@
                     {
                       "name": "auc",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       },
                       "description": "Present with predicted probabilities.",
                       "required": false
@@ -400,12 +370,10 @@
                     {
                       "name": "brier_score",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       },
                       "description": "Present with predicted probabilities.",
                       "required": false
@@ -430,67 +398,55 @@
                     {
                       "name": "sensitivity",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       }
                     },
                     {
                       "name": "specificity",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       }
                     },
                     {
                       "name": "balanced_accuracy",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       }
                     },
                     {
                       "name": "ppv",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       }
                     },
                     {
                       "name": "npv",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       }
                     },
                     {
                       "name": "f1",
                       "type": {
-                        "kind": "option",
-                        "inner": {
-                          "kind": "double",
-                          "min": 0,
-                          "max": 1
-                        }
+                        "kind": "double",
+                        "min": 0,
+                        "max": 1,
+                        "allow_missing": true
                       }
                     }
                   ]
@@ -500,10 +456,8 @@
               {
                 "name": "positive_class",
                 "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "character"
-                  }
+                  "kind": "character",
+                  "allow_missing": true
                 },
                 "description": "Outcome level treated as positive; present for a binary outcome."
               }

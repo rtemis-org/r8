@@ -284,20 +284,16 @@
                   {
                     "name": "n",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "integer"
-                      }
+                      "kind": "integer",
+                      "allow_missing": true
                     },
                     "default": null
                   },
                   {
                     "name": "m",
                     "type": {
-                      "kind": "option",
-                      "inner": {
-                        "kind": "integer"
-                      }
+                      "kind": "integer",
+                      "allow_missing": true
                     }
                   }
                 ]

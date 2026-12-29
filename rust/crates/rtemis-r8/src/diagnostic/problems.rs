@@ -176,7 +176,7 @@ fn fix_of(
             let written = crate::diagnostic::call::field_type(computed)?;
             // The call of a factor type of stated levels writes the levels.
             let withheld = (*sensitive || crate::problem::hides_content(s))
-                && matches!(**computed, crate::ir::FieldType::Factor { .. });
+                && matches!(computed.present(), crate::ir::FieldType::Factor { .. });
             let suggested = crate::diagnostic::call::suggested(written).filter(|_| !withheld);
             Some(match suggested {
                 Some(c) => format!(
@@ -1688,7 +1688,6 @@ mod tests {
         let factor = FieldType::Factor {
             levels: (1..=60).map(|i| format!("L{i}").into()).collect(),
             ordered: false,
-            missing: false,
         };
         let vec = FieldType::Vec {
             element: Box::new(factor.clone()),
@@ -1741,11 +1740,10 @@ mod tests {
     fn a_computed_column_of_another_kind_withholds_levels() {
         use crate::ir::FieldType;
         use crate::problem::{Neutral, RSyntax, ValuesHidden};
-        let factor = FieldType::Factor {
+        let factor = FieldType::of_option(FieldType::Factor {
             levels: ["SECRET1".into(), "SECRET2".into()].into(),
             ordered: false,
-            missing: true,
-        };
+        });
         let texts = |held: &FieldType,
                      computed: &FieldType,
                      sensitive: bool,

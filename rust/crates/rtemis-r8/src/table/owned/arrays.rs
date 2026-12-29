@@ -891,7 +891,7 @@ impl Calculation<'_> {
         if n == 0 {
             let ty = of.stored_type().or(of.kind().default_type());
             let ty = match ty.expect("a type of each kind of column") {
-                FieldType::Option { inner, .. } => *inner,
+                FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => *inner,
                 ty => ty,
             };
             let item = missing(&ty, 1, "an item")?;

@@ -59,7 +59,7 @@ def test_the_order_of_the_keys_changes_nothing() -> None:
 
 
 def test_a_member_whose_type_admits_a_missing_value_is_given() -> None:
-    c = {"kind": "option", "inner": {"kind": "double"}}
+    c = {"kind": "double", "allow_missing": True}
     assert codes(struct(a={"kind": "integer"}, c=c), a=1) == ["missing_field"]
     assert codes(struct(a={"kind": "integer"}, c=c), a=1, c=None) == []
 
@@ -72,13 +72,13 @@ def test_a_datetime_is_no_date() -> None:
 
 @pytest.mark.parametrize("held", [NA_REAL, NA_REAL.tolist()], ids=["array", "list"])
 def test_a_nan_of_any_bits_has_the_reason_nan(held: Any) -> None:
-    d = struct(x=vec(kind="option", inner={"kind": "double"}))
+    d = struct(x=vec(kind="double", allow_missing=True))
     assert d.hash("p::S", {"x": held}) == d.hash("p::S", {"x": [float("nan")]})
     assert d.hash("p::S", {"x": held}) != d.hash("p::S", {"x": [None]})
 
 
 def test_the_least_int32_is_a_number_out_of_range() -> None:
-    d = struct(x=vec(kind="option", inner={"kind": "integer"}))
+    d = struct(x=vec(kind="integer", allow_missing=True))
     assert codes(d, x=np.array([-(2**31)], dtype=np.int32)) == ["out_of_range"]
     assert codes(d, x=np.array([1 - 2**31], dtype=np.int32)) == []
 
@@ -242,7 +242,7 @@ def test_an_array_of_ctypes_is_read() -> None:
 
 def test_a_masked_cell_is_a_missing_item() -> None:
     x = np.ma.array([0.5, 1.5], mask=[True, False])
-    optional = struct(x=vec(kind="option", inner={"kind": "double"}))
+    optional = struct(x=vec(kind="double", allow_missing=True))
     assert optional.hash("p::S", {"x": x}) == optional.hash("p::S", {"x": [None, 1.5]})
     found, _ = struct(x=vec(kind="double")).check("p::S", {"x": x})
     assert [(e["code"], e["path"]) for e in found] == [("missing_value", "/x/0")]

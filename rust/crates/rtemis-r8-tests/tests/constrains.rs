@@ -1,6 +1,8 @@
 //! `validate::constrains()`: the types whose values a host validates when
 //! code it does not check, such as Rust code, makes them.
 
+mod common;
+
 use rtemis_r8::ir::IrDocument;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::DocumentSet;
@@ -56,7 +58,7 @@ fn field_constrains(ty: serde_json::Value) -> bool {
 #[test]
 fn a_number_constrains_where_its_storage_holds_a_value_that_the_type_refuses() {
     let every = json!({"kind": "double"});
-    let optional = |inner: serde_json::Value| json!({"kind": "option", "inner": inner});
+    let optional = common::nullable;
     let vec = |element: serde_json::Value| json!({"kind": "vec", "element": element});
     // The infinities, where a bound excludes them.
     let finite = json!({"kind": "double", "exclusive_max": "Infinity"});

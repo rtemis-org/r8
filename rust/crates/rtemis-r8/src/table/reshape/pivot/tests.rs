@@ -27,7 +27,7 @@ pub(super) fn labs() -> (TableDef, Value) {
             "columns": [
                 {"name": "id", "type": {"kind": "integer"}},
                 {"name": "test", "type": {"kind": "character"}},
-                {"name": "value", "type": {"kind": "option", "inner": {"kind": "double"}},
+                {"name": "value", "type": {"kind": "double", "allow_missing": true},
                  "unit": "mmol/L", "description": "The result."},
                 {"name": "score", "type": {"kind": "double", "min": 0.0}},
                 {"name": "code", "type": {"kind": "factor", "levels": ["a", "b", "c"]}},
@@ -172,7 +172,7 @@ fn a_column_with_a_cell_that_no_row_gives_stores_the_optional_form() {
         (change.column.as_str(), change.value.as_str()),
         ("hba1c", "score")
     );
-    assert!(matches!(change.to, FieldType::Option { .. }));
+    assert!(change.to.is_missing_whole());
     assert!(matches!(change.from, FieldType::Double(_)));
     // `ldl` has a row for each patient and keeps the required type.
     assert!(matches!(p.meta.stored_type(2), Some(FieldType::Double(_))));
@@ -294,7 +294,7 @@ fn a_names_column_of_doubles_or_with_a_missing_value_is_refused() {
     v["test"][2] = Value::Null;
     let def_text: TableDef = {
         let mut d = crate::ir::json::test_support::to_value(&def, &crate::rules::NoLookup).unwrap();
-        d["columns"][1]["type"] = json!({"kind": "option", "inner": {"kind": "character"}});
+        d["columns"][1]["type"] = json!({"kind": "character", "allow_missing": true});
         crate::ir::json::test_support::from_value(d, &crate::rules::NoLookup).unwrap()
     };
     let r = pivot(

@@ -513,7 +513,9 @@ impl Session {
             words.map(|w| (SYNTAX.string(w), String::new())).collect()
         };
         match ty {
-            FieldType::Option { inner } => self.of_type(inner, is_item, in_string),
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+                self.of_type(inner, is_item, in_string)
+            }
             FieldType::Vec { element, .. } if is_item => self.of_type(element, false, in_string),
             FieldType::Character(t) if t.values.is_some() => {
                 words(&mut t.values.iter().flatten().map(|w| &**w))

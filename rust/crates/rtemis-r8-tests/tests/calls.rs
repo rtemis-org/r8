@@ -25,7 +25,7 @@ fn docs() -> DocumentSet {
             "version": 1,
             "columns": [
                 {"name": "g", "type": {"kind": "character"}, "description": ""},
-                {"name": "x", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": "", "unit": "kg"},
+                {"name": "x", "type": {"kind": "double", "allow_missing": true}, "description": "", "unit": "kg"},
                 {"name": "k", "type": {"kind": "integer"}, "description": ""}
             ]
         }],
@@ -34,11 +34,11 @@ fn docs() -> DocumentSet {
                 "name": "wmean",
                 "description": "",
                 "params": [
-                    {"name": "x", "type": {"kind": "vec", "element": {"kind": "option", "inner": {"kind": "double"}}}},
+                    {"name": "x", "type": {"kind": "vec", "element": {"kind": "double", "allow_missing": true}}},
                     {"name": "w", "type": {"kind": "vec", "element": {"kind": "double"}}},
                     {"name": "shift", "type": {"kind": "double"}, "default": 0}
                 ],
-                "return_type": {"kind": "option", "inner": {"kind": "double"}}
+                "return_type": {"kind": "double", "allow_missing": true}
             },
             {
                 "name": "label",

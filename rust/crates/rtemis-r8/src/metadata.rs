@@ -68,10 +68,7 @@ impl ColumnKind {
     /// The kind of the column type `ty`, within an option too; `None`
     /// for a type that is no column type ([`crate::ir::is_column_type`]).
     pub fn of(ty: &FieldType) -> Option<ColumnKind> {
-        let inner = match ty {
-            FieldType::Option { inner } => inner,
-            other => other,
-        };
+        let inner = ty.present();
         Some(match inner {
             FieldType::Logical => ColumnKind::Logical,
             FieldType::Integer(_) => ColumnKind::Integer,
@@ -99,9 +96,7 @@ impl ColumnKind {
     pub fn default_of(self) -> Option<&'static FieldType> {
         static DEFAULTS: std::sync::OnceLock<[FieldType; 7]> = std::sync::OnceLock::new();
         let defaults = DEFAULTS.get_or_init(|| {
-            let option = |base: FieldType| FieldType::Option {
-                inner: Box::new(base),
-            };
+            let option = FieldType::of_option;
             [
                 option(FieldType::Logical),
                 option(FieldType::Integer(Default::default())),
@@ -387,10 +382,7 @@ pub fn column_difference(
             &crate::problem::Lit::Str(t.to_string()),
         )
     };
-    let inner = match ty {
-        FieldType::Option { inner } => inner,
-        other => other,
-    };
+    let inner = ty.present();
     match inner {
         FieldType::Factor {
             levels: declared, ..
@@ -1882,7 +1874,6 @@ mod tests {
         FieldType::Factor {
             levels: levels.iter().map(|&l| l.into()).collect(),
             ordered,
-            missing: false,
         }
     }
 
@@ -2519,7 +2510,7 @@ mod tests {
 
     #[test]
     fn the_default_of_each_kind() {
-        let opt = |t: FieldType| FieldType::Option { inner: Box::new(t) };
+        let opt = FieldType::of_option;
         assert_eq!(
             ColumnKind::DateTime.default_type(),
             Some(opt(FieldType::Posixct {
@@ -2604,12 +2595,10 @@ mod tests {
             saved_column_difference("f", Some(&f), Some(ColumnKind::Integer), &[], None).as_deref(),
             Some("column `f` holds an integer vector, and its type is a factor")
         );
-        let utc = FieldType::Option {
-            inner: Box::new(FieldType::Posixct {
-                zone: Some("UTC".into()),
-                round_to_microsecond: false,
-            }),
-        };
+        let utc = FieldType::of_option(FieldType::Posixct {
+            zone: Some("UTC".into()),
+            round_to_microsecond: false,
+        });
         assert_eq!(
             saved_column_difference(
                 "t",

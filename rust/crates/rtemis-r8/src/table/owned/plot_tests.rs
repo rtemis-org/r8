@@ -13,10 +13,7 @@ fn of(column: &OwnedColumn, width: usize, unicode: bool) -> Vec<String> {
     let ty = (column.stored_type())
         .or_else(|| column.kind().default_type())
         .unwrap();
-    let ty = match &ty {
-        FieldType::Option { inner, .. } => inner,
-        ty => ty,
-    };
+    let ty = ty.present();
     let rows = sampled(column.len());
     let right = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
     plot(

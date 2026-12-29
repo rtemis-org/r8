@@ -621,10 +621,7 @@ fn unread_refusal(e: NotGrouped, argument: impl Fn(&str) -> &'static str) -> Piv
 
 /// The type `t` without its option.
 fn inner(t: &FieldType) -> &FieldType {
-    match t {
-        FieldType::Option { inner } => inner,
-        other => other,
-    }
+    t.present()
 }
 
 /// The type `t` of a column of the kind `kind` in the form that admits no
@@ -632,7 +629,7 @@ fn inner(t: &FieldType) -> &FieldType {
 fn required(t: Option<&FieldType>, kind: Option<ColumnKind>) -> Option<FieldType> {
     t.cloned()
         .or_else(|| kind.and_then(ColumnKind::default_type))
-        .map(|t| t.split_missing().0.into_owned())
+        .map(|t| t.split_missing().0.clone())
 }
 
 /// Whether the cell `i` of `cells` is missing; `levels` is the number of a

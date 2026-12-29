@@ -280,7 +280,7 @@ pub(crate) fn as_double(t: &IntegerType) -> DoubleType {
 pub(crate) fn is_column_within(have: &FieldType, want: &FieldType) -> bool {
     let ((h, missing), (w, admits)) = (have.split_missing(), want.split_missing());
     (admits || !missing)
-        && match (&*h, &*w) {
+        && match (h, w) {
             (FieldType::Integer(h), FieldType::Integer(w)) => integer_within(h, w),
             (FieldType::Double(h), FieldType::Double(w)) => double_within(h, w),
             (FieldType::Character(h), FieldType::Character(w)) => character_within(h, w),
@@ -300,7 +300,7 @@ pub(crate) fn loosens(held: &FieldType, to: &FieldType) -> bool {
     if admits && !missing {
         return true;
     }
-    match (&*h, &*t) {
+    match (h, t) {
         (T::Integer(h), T::Integer(t)) => !integer_within(t, h),
         (T::Double(h), T::Double(t)) => !double_within(t, h),
         (T::Double(h), T::Integer(t)) => !double_within(&as_double(t), h),
@@ -491,22 +491,24 @@ impl Comparison<'_> {
         use FieldType as T;
         let ok = |within: bool| (!within).then_some("bound_loosened");
         match (have, want) {
-            // The missing cell of a factor column is a member of the factor type.
             (h, w) if h.is_factor() && w.is_factor() => {
                 if h.factor_parts() != w.factor_parts() {
                     Some("type_changed")
-                } else if h.factor_missing() && !w.factor_missing() {
+                } else if h.admits_missing() && !w.admits_missing() {
                     Some("required_to_optional")
                 } else {
                     None
                 }
             }
-            (T::Option { inner: h }, T::Option { inner: w }) => self.within(h, w),
-            (h, T::Option { inner: w }) => self.within(h, w),
-            (T::Option { inner: h }, w) => Some(match self.within(h, w) {
-                Some("type_changed") => "type_changed",
-                _ => "required_to_optional",
-            }),
+            (T::Option { inner: h }, T::Option { inner: w })
+            | (T::AllowMissing { inner: h }, T::AllowMissing { inner: w }) => self.within(h, w),
+            (h, T::Option { inner: w } | T::AllowMissing { inner: w }) => self.within(h, w),
+            (T::Option { inner: h } | T::AllowMissing { inner: h }, w) => {
+                Some(match self.within(h, w) {
+                    Some("type_changed") => "type_changed",
+                    _ => "required_to_optional",
+                })
+            }
             (T::Integer(h), T::Integer(w)) => ok(integer_within(h, w)),
             (T::Double(h), T::Double(w)) => ok(double_within(h, w)),
             (T::Character(h), T::Character(w)) => {

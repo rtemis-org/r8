@@ -150,8 +150,7 @@ impl Build for Builder<'_> {
 
     /// The missing value of a scalar type, and the absence of any other.
     fn null_of(&mut self, ft: &FieldType) -> Result<Made, R8dError> {
-        let scalar = matches!(ft, FieldType::Option { inner } if inner.is_scalar());
-        Ok(Made::Cell(match scalar {
+        Ok(Made::Cell(match ft.is_missing_whole() {
             true => Cell::Missing,
             false => Cell::Absent,
         }))
@@ -159,7 +158,7 @@ impl Build for Builder<'_> {
 
     fn vector(&mut self, cells: Cells<'_>) -> Result<Made, R8dError> {
         let (n, scalar) = (cells.len(), cells.scalar());
-        let positions = matches!(&*cells.ty().split_missing().0, FieldType::Position);
+        let positions = matches!(cells.ty().split_missing().0, FieldType::Position);
         let column = match positions {
             true => {
                 let mut x = crate::memory::try_vec(n, 0, "the positions of the file")

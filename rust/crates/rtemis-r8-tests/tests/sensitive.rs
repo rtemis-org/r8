@@ -699,7 +699,7 @@ fn the_error_of_a_computed_field_withholds_a_sensitive_fields_value() {
 /// a factor's levels where values are withheld.
 #[test]
 fn the_notation_of_a_column_withholds_levels() {
-    let ty = json!({"kind": "factor", "levels": ["SECRET-8", "SECRET-9"], "ordered": true, "missing": true});
+    let ty = json!({"kind": "factor", "levels": ["SECRET-8", "SECRET-9"], "ordered": true, "allow_missing": true});
     let ty: FieldType = serde_json::from_value(ty).unwrap();
     let text = |sensitive: bool, hidden: bool| {
         let syntax = &RSyntax;
@@ -720,8 +720,7 @@ fn the_notation_of_a_column_withholds_levels() {
         "factor {\"x\"}",
     ];
     for n in 1..=levels.len() {
-        let factor =
-            |missing: bool| json!({"kind": "factor", "levels": levels[..n], "missing": missing});
+        let factor = |missing: bool| json!({"kind": "factor", "levels": levels[..n], "allow_missing": missing});
         let count = format!("factor of {n} level{}", if n == 1 { "" } else { "s" });
         for (ty, want) in [
             (factor(false), count.clone()),
@@ -959,7 +958,7 @@ fn a_failed_comparison_of_two_vectors_states_their_first_difference() {
     let vec = |e: Value| json!({"kind": "vec", "element": e});
     let matrix = json!({"kind": "matrix", "element": {"kind": "double"}});
     let m = |rows: [&str; 2]| json!({"shape": [2, 1], "data": [1, 2], "dimnames": [rows, null]});
-    let double = json!({"kind": "option", "inner": {"kind": "double"}});
+    let double = json!({"kind": "double", "allow_missing": true});
     let factor = |levels: Value| json!({"levels": levels, "codes": [1]});
     let received = |ty: &Value, rule: &Value, a: &Value, b: &Value, sensitive, hidden| {
         let doc = json!({"$ir": 1, "namespace": "ns", "types": [{

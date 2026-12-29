@@ -1333,9 +1333,7 @@ mod tests {
         // The type in the words of each host: `null` in the message, and `NA`
         // in the item of R's refusal.
         let q = QualifiedName::parse("pkg::T").unwrap();
-        let admits = FieldType::Option {
-            inner: Box::new(double()),
-        };
+        let admits = FieldType::of_option(double());
         let e = calc_type_declared_problem("a", &admits, false, &q);
         assert_eq!(
             e.message,
@@ -1349,7 +1347,6 @@ mod tests {
         let arm = FieldType::Factor {
             levels: ["zq1".into(), "zq2".into()].into(),
             ordered: false,
-            missing: false,
         };
         let e = calc_type_declared_problem("arm", &arm, true, &q);
         assert_eq!(
@@ -1642,10 +1639,7 @@ mod tests {
         assert!(a.dropped.is_empty());
         let factor = [converted(
             "dose_text",
-            FieldType::FactorOpen {
-                ordered: false,
-                missing: false,
-            },
+            FieldType::FactorOpen { ordered: false },
         )];
         let a = assigned(&def, &meta, &names, &factor, true, set(&[])).expect("a description");
         assert_eq!(a.dropped.columns[0].loss, Loss::Converted);

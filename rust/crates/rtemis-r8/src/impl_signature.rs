@@ -159,12 +159,7 @@ impl SignatureMismatch {
             } => format!(
                 "its parameter `{name}` is {}, and in the declaration {}, whose value the function decides where a call omits it",
                 type_text(stated.as_ref(), s),
-                type_text(
-                    Some(&FieldType::Option {
-                        inner: Box::new(bare(declared))
-                    }),
-                    s
-                )
+                type_text(Some(&FieldType::of_option(bare(declared))), s)
             ),
             SignatureMismatch::Default { name, stated, ty } => {
                 let text = match (stated, ty) {
@@ -216,6 +211,9 @@ pub fn bare(t: &FieldType) -> FieldType {
         FieldType::Option { inner } => FieldType::Option {
             inner: Box::new(bare(inner)),
         },
+        FieldType::AllowMissing { inner } => FieldType::AllowMissing {
+            inner: Box::new(bare(inner)),
+        },
         FieldType::Vec { element, .. } => FieldType::Vec {
             element: Box::new(bare(element)),
             min_length: None,
@@ -237,7 +235,7 @@ fn has_own_type(t: &FieldType) -> bool {
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Raw => true,
-        FieldType::Option { inner } => has_own_type(inner),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => has_own_type(inner),
         FieldType::Vec { element, .. } => matches!(
             **element,
             FieldType::Logical | FieldType::Integer(_) | FieldType::Double(_)
@@ -317,10 +315,9 @@ fn check_param_list(
         // of the declared type.
         let decided = matches!(w, ParamDef::Full(q) if q.decided_default);
         let same = match (h.ty(), w.ty()) {
-            (Some(FieldType::Option { inner }), Some(w)) if decided => {
-                **inner == *w || **inner == bare(w)
+            (Some(h), Some(w)) if decided => {
+                (h.nullable()).is_some_and(|inner| *inner == *w || *inner == bare(w))
             }
-            (Some(_), Some(_)) if decided => false,
             (Some(h), Some(w)) => h == w || *h == bare(w),
             (Some(_), None) => false,
             (None, Some(w)) => !has_own_type(&bare(w)),
@@ -563,8 +560,8 @@ mod tests {
             found(by(bounded), by(double.clone())),
             ["its parameter `by` is double [0, Inf], and in the declaration double"]
         );
-        let option = json!({"kind": "option", "inner": {"kind": "double", "max": 1}});
-        let bare_option = json!({"kind": "option", "inner": {"kind": "double"}});
+        let option = json!({"kind": "double", "max": 1, "allow_missing": true});
+        let bare_option = json!({"kind": "double", "allow_missing": true});
         assert!(found(by(bare_option), by(option)).is_empty());
         let vec = json!({"kind": "vec", "element": {"kind": "integer", "min": 1}, "min_length": 1});
         let bare_vec = json!({"kind": "vec", "element": {"kind": "integer"}});
@@ -657,12 +654,7 @@ mod tests {
         let yes = stated(FieldType::Logical, Literal::Logical(true));
         assert_eq!(yes.text(&RSyntax), clause("TRUE"));
         assert_eq!(yes.text(&Neutral), clause("true"));
-        let absent = stated(
-            FieldType::Option {
-                inner: Box::new(FieldType::Logical),
-            },
-            Literal::Null,
-        );
+        let absent = stated(FieldType::of_option(FieldType::Logical), Literal::Null);
         assert_eq!(absent.text(&RSyntax), clause("NULL"));
         assert_eq!(found(by(json!(1)), none()).len(), 1);
     }
@@ -870,7 +862,7 @@ mod tests {
         });
         let option = json!({
             "name": "f",
-            "params": [{"name": "k", "type": {"kind": "option", "inner": {"kind": "integer"}}}],
+            "params": [{"name": "k", "type": {"kind": "integer", "allow_missing": true}}],
         });
         assert!(function_found(option, want.clone()).is_empty());
         let plain = json!({"name": "f", "params": [{"name": "k", "type": {"kind": "integer"}}]});

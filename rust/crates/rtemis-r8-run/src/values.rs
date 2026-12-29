@@ -7,7 +7,6 @@ use rtemis_r8::access::Access;
 use rtemis_r8::command_line::{ShellCommand, shell_line};
 use rtemis_r8::file_value::{OwnedDirectory, OwnedFile};
 use rtemis_r8::identity::Digest;
-use rtemis_r8::ir::build::with_missing;
 use rtemis_r8::ir::{
     Action, Branch, FieldDef, FieldPath, FieldType, Logic, ProgramArgument, ProgramResult,
     ProgramStep, StepValue,
@@ -134,7 +133,7 @@ impl Held {
     pub fn absent(ty: Option<FieldType>) -> Held {
         Held {
             given: Given::Absent,
-            ty: ty.map(|t| with_missing(t, true)),
+            ty: ty.map(FieldType::of_option),
             sensitive: false,
             origin: None,
         }

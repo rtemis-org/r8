@@ -214,7 +214,7 @@ fn a_rule_reads_fields_by_position_and_compares_strings_in_place() {
                     {"name": "s", "type": {"kind": "character"}},
                     {"name": "t", "type": {"kind": "character"}},
                     {"name": "inner", "type": {"kind": "named", "name": "ns::Inner"}},
-                    {"name": "o", "type": {"kind": "option", "inner": {"kind": "character"}}, "default": null}
+                    {"name": "o", "type": {"kind": "character", "allow_missing": true}, "default": null}
                 ],
                 "rules": [
                     {"invariant": {"!==": [{"val": ["inner", "b"]}, {"val": ["s"]}]}},
@@ -286,7 +286,7 @@ fn construction_doc() -> Value {
                     {"name": "r", "type": {"kind": "double"}},
                     {"name": "d", "type": {"kind": "double", "min": 0.0, "max": 1.0}, "default": 0.5},
                     {"name": "s", "type": {"kind": "character", "pattern": "^[a-z]+$"}, "default": "abc", "sensitive": true},
-                    {"name": "o", "type": {"kind": "option", "inner": {"kind": "integer"}}},
+                    {"name": "o", "type": {"kind": "integer", "allow_missing": true}},
                     {"name": "inner", "type": {"kind": "named", "name": "ns::Inner"}, "default": {"x": 2.0}},
                     {"name": "k", "type": {"kind": "integer"}, "default": 3}
                 ],

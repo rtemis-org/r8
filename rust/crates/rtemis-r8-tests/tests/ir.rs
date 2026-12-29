@@ -163,8 +163,8 @@ fn a_null_parameter_default_is_not_an_absent_one() {
             "description": "",
             "params": [
                 "x",
-                {"name": "n", "type": {"kind": "option", "inner": {"kind": "integer"}}, "default": null},
-                {"name": "m", "type": {"kind": "option", "inner": {"kind": "integer"}}},
+                {"name": "n", "type": {"kind": "integer", "allow_missing": true}, "default": null},
+                {"name": "m", "type": {"kind": "integer", "allow_missing": true}},
             ],
         }],
     });

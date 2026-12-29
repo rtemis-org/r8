@@ -300,16 +300,9 @@ impl Suffix<'_> {
 /// The types of the cells of a factor column that an open table holds
 /// without a declared type: an unordered factor, then an ordered one, each
 /// of the host's levels.
-static FACTOR_OPEN: [FieldType; 2] = [
-    FieldType::FactorOpen {
-        ordered: false,
-        missing: true,
-    },
-    FieldType::FactorOpen {
-        ordered: true,
-        missing: true,
-    },
-];
+static FACTOR_OPEN: std::sync::LazyLock<[FieldType; 2]> = std::sync::LazyLock::new(|| {
+    [false, true].map(|ordered| crate::ir::build::factor_open(ordered, true))
+});
 
 /// The type of a member or an item of a semi-structured value, and the type
 /// by which the evaluator reads a value whose type it does not know: one of
@@ -433,13 +426,6 @@ pub(super) fn want_bool(v: &Scalar, at: Condition) -> Result<bool, Failure> {
     }
 }
 
-pub(crate) fn unwrap_option(ft: &FieldType) -> &FieldType {
-    match ft {
-        FieldType::Option { inner, .. } => inner,
-        other => other,
-    }
-}
-
 /// A value of the host form read as a scalar by its type: a scalar type, a
 /// factor, and a vector of these; an enum's unit variant as its name; and a
 /// value of `type_semi_structured()` by its kind ([`semi_scalar`]). A value
@@ -453,7 +439,7 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
     ty: Option<&FieldType>,
     lookup: &dyn TypeLookup,
 ) -> Result<Scalar, Failure> {
-    let Some(ft) = ty.map(unwrap_option) else {
+    let Some(ft) = ty.map(FieldType::present) else {
         // A form that is none of the seven kinds (`not_semi_structured`) is a
         // value of a type the evaluator does not know; another problem of the
         // form, such as an integer's JSON form `{"$integer": n}` whose `n` is
@@ -538,7 +524,7 @@ fn semi_map() -> Ty {
 /// Whether `read_scalar` reads a value of `ft` as a scalar of its own: a
 /// scalar type, a factor, or a vector of these.
 pub(crate) fn readable(ft: &FieldType) -> bool {
-    match unwrap_option(ft) {
+    match ft.present() {
         FieldType::Logical
         | FieldType::Integer(_)
         | FieldType::Position
@@ -560,6 +546,9 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
 /// depth: every type but a scalar, whose comparison follows `scalar_eq`, and
 /// a factor, which compares by labels.
 fn compares_in_place(ft: &FieldType) -> bool {
+    if ft.is_factor() {
+        return false;
+    }
     !matches!(
         ft,
         FieldType::Logical
@@ -570,8 +559,6 @@ fn compares_in_place(ft: &FieldType) -> bool {
             | FieldType::Date
             | FieldType::Posixct { .. }
             | FieldType::PosixctOpen { .. }
-            | FieldType::Factor { .. }
-            | FieldType::FactorOpen { .. }
     )
 }
 
@@ -601,7 +588,7 @@ fn each_item<'a, A: Access<'a>>(
     mut f: impl FnMut(Scalar) -> bool,
 ) -> Result<(), Failure> {
     const BLOCK: usize = 4096;
-    let inner = unwrap_option(element);
+    let inner = element.present();
     let mut go = true;
     let mut start = 0;
     while go && start < n {
@@ -816,7 +803,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             let c = columns.iter().find(|c| c.field.name.as_str() == name);
             c.map(|c| &c.field.ty)
         };
-        match ty.map(unwrap_option)? {
+        match ty.map(FieldType::present)? {
             FieldType::Table { columns, .. } => of(columns),
             FieldType::TableOf { of } => match self.lookup.find(of)? {
                 TypeDef::Struct(s) => field_named(&s.fields, None, name).map(|f| &f.ty),
@@ -867,7 +854,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             kind => kind.default_of(),
         };
         Ok(Ok(match declared.or_else(kind) {
-            Some(t) if !unwrap_option(t).is_factor() => Val::Cells(cells, t),
+            Some(t) if !t.present().is_factor() => Val::Cells(cells, t),
             t => Val::R(cells, t),
         }))
     }
@@ -891,7 +878,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             Expr::Var { root, steps } => {
                 let element = matches!(root, Root::Element(_)) && steps.is_empty();
                 let missing = self.var_as(*root, steps, |cur, ty| {
-                    let atomic = element && ty.is_some_and(|t| unwrap_option(t).is_scalar());
+                    let atomic = element && ty.is_some_and(|t| t.present().is_scalar());
                     present(Scalar::Bool(atomic || !cur.is_absent()))
                 });
                 matches!(missing, Ok(Ok(Val::V(Scalar::Bool(true)))))
@@ -945,7 +932,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 // A value of `dyn()` states whether it is a table.
                 Step::Field(k, _)
                     if ty.is_some_and(|ft| {
-                        matches!(unwrap_option(ft), FieldType::Dyn { .. })
+                        matches!(ft.present(), FieldType::Dyn { .. })
                             && (cur.is_untyped_table() || self.table_def(cur, ft).is_some())
                     }) =>
                 {
@@ -956,7 +943,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                         Step::Field(_, at) => *at,
                         _ => None,
                     };
-                    let next_ty = match ty.map(unwrap_option) {
+                    let next_ty = match ty.map(FieldType::present) {
                         Some(FieldType::BtreeMap { value, .. }) => Some(value.as_ref()),
                         Some(FieldType::SemiStructured) => Some(&SEMI_STRUCTURED),
                         _ if at_root || ty.is_some() => self
@@ -965,7 +952,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                             .map(|f| &f.ty),
                         _ => None,
                     };
-                    cur = match ty.map(unwrap_option) {
+                    cur = match ty.map(FieldType::present) {
                         Some(FieldType::BtreeMap { value, .. }) => {
                             let mut found = None;
                             cur.each_entry(value, false, |_, e| {
@@ -989,7 +976,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     ty = next_ty;
                 }
                 Step::OrderedKey(k) => {
-                    ty = match ty.map(unwrap_option) {
+                    ty = match ty.map(FieldType::present) {
                         Some(FieldType::IndexMap { value, .. }) => Some(value.as_ref()),
                         _ => None,
                     };
@@ -1074,7 +1061,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             Expr::Levels { value, declared } => {
                 let v = val!(self.eval(value));
                 if let Val::R(a, Some(ft)) = &v
-                    && let Some((levels, ordered)) = unwrap_option(ft).factor_parts()
+                    && let Some((levels, ordered)) = ft.present().factor_parts()
                 {
                     return match a.factor(levels, ordered) {
                         Ok(f) => match (levels, declared.as_deref()) {
@@ -1348,7 +1335,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         match o {
             Operand::Lit(Scalar::Str(s)) | Operand::Val(Val::V(Scalar::Str(s))) => Some(f(s)),
             Operand::Val(Val::R(v, Some(ft)))
-                if matches!(unwrap_option(ft), FieldType::Character(_)) =>
+                if matches!(ft.present(), FieldType::Character(_)) =>
             {
                 v.character().ok().map(|s| f(&s))
             }
@@ -1408,7 +1395,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         };
         match (op, vals) {
             (Op::Eq | Op::Ne, [Val::R(a, ta), Val::R(b, tb)]) => {
-                let (ta, tb) = (ta.map(unwrap_option), tb.map(unwrap_option));
+                let (ta, tb) = (ta.map(FieldType::present), tb.map(FieldType::present));
                 let eq = match (ta, tb) {
                     // Two values of one declared type that is not a scalar
                     // or a factor: compared in place, with each integer and
@@ -1501,7 +1488,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// matrix does not have. A value that does not read as its type is an error that
     /// states the problem of its form.
     fn measure(&self, op: Op, a: A, ft: &FieldType) -> Option<Evaluated<'l, A>> {
-        let ft = unwrap_option(ft);
+        let ft = ft.present();
         let n = |x: u64| Ok(Val::V(Scalar::Num(x as f64)));
         if op == Op::Length {
             return Some(match ft {
@@ -1544,7 +1531,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// The name of the type of `a`, a value of `ft`: the one that `ft` names,
     /// or the one that a value of `dyn()` or `subtype()` states.
     pub(super) fn type_name<'f>(&self, a: A, ft: &'f FieldType) -> Option<Cow<'f, QualifiedName>> {
-        match unwrap_option(ft) {
+        match ft.present() {
             FieldType::Named { name } => Some(Cow::Borrowed(name)),
             ft => Some(Cow::Owned(
                 crate::access::concrete(a, ft, self.lookup)?.ok()?.0,
@@ -1589,7 +1576,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 })
                 .collect()
         }
-        Some(match unwrap_option(ft) {
+        Some(match ft.present() {
             FieldType::Table { columns, open, .. } => read(a, columns, *open),
             FieldType::TableOf { of } => match self.lookup.find(of)? {
                 TypeDef::Struct(s) => read(a, &s.fields, false),
@@ -1619,7 +1606,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             TypeDef::Struct(s) => Some(&s.fields),
             _ => None,
         };
-        Some(match unwrap_option(ft) {
+        Some(match ft.present() {
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => dense(element),
             FieldType::MatrixOf { of } => dense(&fields(of)?.first()?.ty),
             FieldType::SparseMatrix { element, .. } => a.sparse(element).map(Extent::Sparse),
@@ -1658,7 +1645,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             return Ok(());
         }
         let (a, ty) = match c {
-            Val::R(a, ty) => (a, ty.map(unwrap_option)),
+            Val::R(a, ty) => (a, ty.map(FieldType::present)),
             // The items of an array that an operator computes, such as
             // `levels()`.
             Val::V(Scalar::Array(items)) => {
@@ -1734,7 +1721,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         match v {
             Val::V(s) => s.kind(),
             Val::Cells(_, ft) => Ty::Array(Box::new(Ty::of(ft, None))).describe(),
-            Val::R(a, ty) => match ty.map(unwrap_option) {
+            Val::R(a, ty) => match ty.map(FieldType::present) {
                 None | Some(FieldType::SemiStructured) => a
                     .semi_structured()
                     .map_or_else(|_| Ty::Any.describe(), |n| n.kind().to_string()),
@@ -1839,7 +1826,7 @@ fn takes_extent(op: Op) -> Takes {
 
 /// Whether `ft` is a vector of strings, none of them missing.
 fn is_text(ft: &FieldType) -> bool {
-    matches!(unwrap_option(ft), FieldType::Vec { element, .. }
+    matches!(ft.present(), FieldType::Vec { element, .. }
         if matches!(**element, FieldType::Character(_)))
 }
 
@@ -1889,7 +1876,7 @@ const TEXT_BLOCK: usize = 4096;
 /// a `vec()` type, or a column's cells; `None` for another value.
 pub(super) fn sequence<'l, A: Copy>(v: &Val<'l, A>) -> Option<(A, &'l FieldType)> {
     match v {
-        Val::R(a, Some(ft)) => match unwrap_option(ft) {
+        Val::R(a, Some(ft)) => match ft.present() {
             FieldType::Vec { element, .. } => Some((*a, element.as_ref())),
             _ => None,
         },
@@ -1911,7 +1898,7 @@ fn contains<'a, A: Access<'a>>(
     needle: &Scalar,
     lookup: &dyn TypeLookup,
 ) -> Result<bool, Failure> {
-    match (unwrap_option(element), needle) {
+    match (element.present(), needle) {
         (FieldType::Double(_) | FieldType::Integer(_), Scalar::Num(x)) => {
             if let Some(s) = a.f64_slice() {
                 return Ok(s[..n.min(s.len())].iter().any(|&v| {
@@ -1962,7 +1949,7 @@ fn monotone<'a, A: Access<'a>>(
         None => false,
     };
     let unordered = || Box::new(EvalError::Unordered);
-    let inner = unwrap_option(element);
+    let inner = element.present();
     if matches!(inner, FieldType::Double(_))
         && let Some(s) = a.f64_slice()
     {
@@ -2023,7 +2010,7 @@ fn each_number<'a, A: Access<'a>>(
     op: Op,
     mut f: impl FnMut(f64),
 ) -> Result<bool, Failure> {
-    let inner = unwrap_option(element);
+    let inner = element.present();
     if matches!(inner, FieldType::Double(_))
         && let Some(s) = a.f64_slice()
     {

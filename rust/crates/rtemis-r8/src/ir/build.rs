@@ -1025,17 +1025,13 @@ pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool, missing: bool) -> Built
             level: level.to_string(),
         });
     }
-    Ok(FieldType::Factor {
-        levels,
-        ordered,
-        missing,
-    })
+    Ok(with_missing(FieldType::Factor { levels, ordered }, missing))
 }
 
 /// `type_factor_open(ordered = , na = )`: a factor whose levels each value
 /// carries; with `missing`, the host's argument `allow_missing`, the codes may be missing.
 pub fn factor_open(ordered: bool, missing: bool) -> FieldType {
-    FieldType::FactorOpen { ordered, missing }
+    with_missing(FieldType::FactorOpen { ordered }, missing)
 }
 
 /// `type_file(format = , secondary_files = )`: a file, of the format `format`
@@ -1106,29 +1102,24 @@ pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
 
 /// `(type, allow_missing) -> type`: the type of the constructor of an atomic type or of a
 /// factor with its argument `allow_missing`, by which every host's constructor declares
-/// that the type admits a missing value: with `allow_missing`, `option()` of an atomic
-/// type, and a factor type whose codes may be missing. An option is given
-/// back as it is.
+/// that the type admits a missing value: with `allow_missing`,
+/// [`FieldType::AllowMissing`]. A type that admits one and an option are given back as they
+/// are.
 pub fn with_missing(ty: FieldType, allow_missing: bool) -> FieldType {
     if !allow_missing {
         return ty;
     }
     match ty {
-        FieldType::Factor {
-            levels, ordered, ..
-        } => FieldType::Factor {
-            levels,
-            ordered,
-            missing: true,
-        },
-        FieldType::FactorOpen { ordered, .. } => FieldType::FactorOpen {
-            ordered,
-            missing: true,
-        },
-        option @ FieldType::Option { .. } => option,
-        inner => FieldType::Option {
-            inner: Box::new(inner),
-        },
+        ty @ (FieldType::AllowMissing { .. } | FieldType::Option { .. }) => ty,
+        ty => {
+            debug_assert!(
+                ty.is_scalar() || ty.is_factor(),
+                "{ty:?} has no missing value"
+            );
+            FieldType::AllowMissing {
+                inner: Box::new(ty),
+            }
+        }
     }
 }
 
@@ -1201,7 +1192,7 @@ pub const ATOMIC_KINDS: [&str; 9] = [
 /// missing value, its constructor's argument `allow_missing`.
 pub fn check_option(inner: &FieldType) -> Built<()> {
     let (base, admits) = match inner {
-        FieldType::Option { inner } => (&**inner, true),
+        FieldType::Option { inner } | FieldType::AllowMissing { inner } => (&**inner, true),
         t => (t, false),
     };
     if base.is_scalar() {
@@ -1301,16 +1292,16 @@ pub fn named_type(name: QualifiedName) -> FieldType {
 
 impl FieldDef {
     /// Whether a value states the field: a field without a default and
-    /// without a fill policy (`compute` or `context`), except an option of a
-    /// type other than a scalar, `optional(T)`, whose omitted member is its
-    /// null. An option of a scalar type, `allow_missing = TRUE` in R, is required, so that
+    /// without a fill policy (`compute` or `context`), except an option,
+    /// `optional(T)`, whose omitted member is its null. A field of a type that
+    /// admits a missing value, `allow_missing = TRUE` in R, is required, so that
     /// a missing measurement is stated and an omitted one is refused.
     /// Construction, validation, the JSON Schema, the constructors, and the
     /// comparison of declarations read it.
     pub fn is_required(&self) -> bool {
         self.default.is_none()
             && self.resolve.is_none()
-            && !matches!(&self.ty, FieldType::Option { inner } if !inner.is_scalar())
+            && !matches!(&self.ty, FieldType::Option { .. })
     }
 }
 

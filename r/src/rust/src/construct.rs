@@ -266,13 +266,6 @@ pub(crate) fn set_attr(x: &Robj, name: SEXP, value: SEXP) {
     }
 }
 
-fn unwrap_option(ft: &FieldType) -> &FieldType {
-    match ft {
-        FieldType::Option { inner, .. } => inner,
-        other => other,
-    }
-}
-
 /// Whether every value of a date-time vector is a whole number of
 /// microseconds, as the stored form holds it, and no value is `NaN`.
 fn micros_exact(x: SEXP) -> bool {
@@ -505,11 +498,11 @@ fn build_atomic(
 /// as a length-one vector, an array as a vector of the element type.
 pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Result<Robj> {
     use rtemis_r8::rules::Scalar;
-    let inner = unwrap_option(ft);
+    let inner = ft.present();
     let (element, items): (&FieldType, Vec<&Scalar>) = match (inner, v) {
         (_, Scalar::Null) => return Ok(null_of(ft)),
         (FieldType::Vec { element, .. }, Scalar::Array(a)) => {
-            (unwrap_option(element), a.iter().collect())
+            (element.present(), a.iter().collect())
         }
         (_, Scalar::Array(_)) => {
             return Err(fail("a computed array for a field that is not a vector"));
@@ -668,26 +661,28 @@ pub(crate) fn missing_formal(inner: &FieldType) -> Robj {
 }
 
 /// R's form of the `null` of the field type `ft`: [`missing_value`] where
-/// `ft` is an option of a scalar type, and `NULL` otherwise.
+/// `ft` is a scalar type that admits it, and `NULL` otherwise.
 pub(crate) fn null_of(ft: &FieldType) -> Robj {
     match ft {
-        FieldType::Option { inner, .. } if inner.is_scalar() => missing_value(inner),
+        FieldType::AllowMissing { inner } if inner.is_scalar() => missing_value(inner),
         _ => ().into(),
     }
 }
 
 /// The stored form of a valid value `x` of the field type `ft`, or `None`
-/// when `x` is in it; `NULL` at an option of a scalar type is stored as its
-/// missing value.
+/// when `x` is in it; `NULL` at a scalar type that admits a missing value is stored as
+/// that value.
 pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Result<Option<Robj>> {
     if is_null(x) {
         return Ok(match ft {
-            FieldType::Option { inner, .. } if inner.is_scalar() => Some(missing_value(inner)),
+            FieldType::AllowMissing { inner } if inner.is_scalar() => Some(missing_value(inner)),
             _ => None,
         });
     }
     Ok(match ft {
-        FieldType::Option { inner, .. } => return normalize(x, inner, lookup),
+        FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
+            return normalize(x, inner, lookup);
+        }
         FieldType::Logical
         | FieldType::Integer(_)
         | FieldType::Position
@@ -705,7 +700,7 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         | FieldType::Dyn { .. }
         | FieldType::Subtype { .. } => None,
         FieldType::Vec { element, .. } => {
-            let inner = unwrap_option(element);
+            let inner = element.present();
             if inner.is_scalar() {
                 atomic(x, inner, false, false).map(own)
             } else {
@@ -720,11 +715,11 @@ pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Res
         FieldType::IndexMap { value, .. } => map(x, value, true, lookup)?,
         FieldType::SemiStructured => semi_structured(x),
         FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
-            dense(x, unwrap_option(element))
+            dense(x, element.present())
         }
         FieldType::MatrixOf { of } => match lookup.find(of) {
             Some(TypeDef::Struct(s)) => match s.fields.first() {
-                Some(f) => dense(x, unwrap_option(&f.ty)),
+                Some(f) => dense(x, f.ty.present()),
                 None => None,
             },
             _ => None,
@@ -924,7 +919,7 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
         order.sort_by(|&a, &b| keys[a].as_bytes().cmp(keys[b].as_bytes()));
     }
     let sorted = order.iter().enumerate().all(|(i, &k)| i == k);
-    let inner = unwrap_option(value);
+    let inner = value.present();
     let atomic_store = !ordered && inner.is_scalar();
     let input_list = sexptype(x) == SEXPTYPE::VECSXP;
     let sorted_keys: Vec<&str> = order.iter().map(|&k| keys[k].as_str()).collect();
@@ -1160,7 +1155,7 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
         };
         // A stored form made here is unprotected until `held` holds it, with
         // no allocation between.
-        let stored = ft.as_ref().and_then(|ft| match unwrap_option(ft) {
+        let stored = ft.as_ref().and_then(|ft| match ft.present() {
             inner @ (FieldType::Factor { .. } | FieldType::FactorOpen { .. }) => {
                 let (levels, ordered) = inner.factor_parts().unwrap_or((None, false));
                 factor(col, levels, ordered, by_reference)

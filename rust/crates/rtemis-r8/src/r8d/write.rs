@@ -9,7 +9,7 @@ use std::path::Path;
 
 use super::{
     Buffer, Form, HEAD, NA_REAL, Nest, R8dError, STAGE, Step, TRAILER, column_place, decode_footer,
-    encode_footer, is_scalar, place_of, pointer, unwrap_option,
+    encode_footer, is_scalar, place_of, pointer,
 };
 use crate::access::{
     Access, Dimnames, Form as HostForm, HostZone, MISSING_CODE, Storage, Unnamed, column_type,
@@ -564,8 +564,18 @@ impl<'l, S: Write> Describe<'l, S> {
 
     fn node_of<'a, A: Access<'a>>(&mut self, ft: &'l FieldType, v: A) -> Result<(), R8dError> {
         match ft {
+            // The byte states whether a value stands here. A factor's missing values are
+            // among its codes.
+            FieldType::AllowMissing { inner } if inner.is_scalar() => {
+                let is_present = !v.is_null_of(inner);
+                self.desc.u8(u8::from(is_present));
+                match is_present {
+                    true => self.node(inner, v),
+                    false => Ok(()),
+                }
+            }
             FieldType::Option { inner } => {
-                if v.is_null_of(inner) {
+                if v.is_absent() {
                     self.desc.u8(0);
                     return Ok(());
                 }
@@ -590,6 +600,7 @@ impl<'l, S: Write> Describe<'l, S> {
                     self.place()
                 ),
             )),
+            FieldType::AllowMissing { inner } => self.node_of(inner, v),
             FieldType::File { .. } | FieldType::Directory { .. } => self.files(ft, v),
             _ if is_scalar(ft) => self.scalar(ft, v),
             FieldType::Raw => {
@@ -1102,7 +1113,7 @@ impl<'l, S: Write> Describe<'l, S> {
             }
         }
         let (buffer, prefix_zone) = Buffer::of(form, value);
-        let inner = unwrap_option(value);
+        let inner = value.present();
         self.w.begin();
         if prefix_zone {
             known_zone(&place, zone.as_ref())?;
@@ -1518,7 +1529,7 @@ pub(super) fn table_parts<'a, A: Access<'a>, C: ColumnDecl>(
 /// `ty`, which is not open, states.
 fn check_zone(place: &str, ty: &FieldType, zone: Option<&HostZone<'_>>) -> Result<(), R8dError> {
     known_zone(place, zone)?;
-    let stated = match unwrap_option(ty) {
+    let stated = match ty.present() {
         FieldType::Posixct { zone, .. } => zone.as_deref(),
         _ => None,
     };
@@ -1564,7 +1575,7 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
     zone: Option<HostZone<'a>>,
 ) -> Result<(), R8dError> {
     let (buffer, prefix_zone) = Buffer::of(form, ty);
-    let inner = unwrap_option(ty);
+    let inner = ty.present();
     if prefix_zone {
         known_zone(place, zone.as_ref())?;
         w.text(zone.as_ref().and_then(HostZone::name).unwrap_or(""))?;

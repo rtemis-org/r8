@@ -44,7 +44,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             }
@@ -146,7 +146,7 @@
                   "a",
                   "b"
                 ],
-                "missing": true
+                "allow_missing": true
               },
               "description": ""
             },
@@ -222,10 +222,8 @@
             "ordered": true
           },
           "n": {
-            "kind": "option",
-            "inner": {
-              "kind": "integer"
-            }
+            "kind": "integer",
+            "allow_missing": true
           },
           "s": {
             "kind": "character"
@@ -273,10 +271,8 @@
             {
               "name": "n",
               "type": {
-                "kind": "option",
-                "inner": {
-                  "kind": "integer"
-                }
+                "kind": "integer",
+                "allow_missing": true
               },
               "description": ""
             },

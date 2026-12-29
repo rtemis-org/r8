@@ -693,7 +693,7 @@ mod tests {
 
     #[test]
     fn a_type_loosens_another_where_it_admits_a_value_that_the_other_does_not() {
-        let option = |t: Value| json!({"kind": "option", "inner": t});
+        let option = crate::ir::json::test_support::nullable;
         let integer = json!({"kind": "integer"});
         let percent = json!({"kind": "integer", "min": 0, "max": 100});
         let any = json!({"kind": "double"});

@@ -19,7 +19,7 @@ fn document() -> IrDocument {
                 "kind": "table", "name": "Vitals", "description": "", "version": 1, "open": true,
                 "columns": [
                     {"name": "age", "type": {"kind": "double", "min": 0.0}, "unit": "a"},
-                    {"name": "sbp", "type": {"kind": "option", "inner": {"kind": "double"}}},
+                    {"name": "sbp", "type": {"kind": "double", "allow_missing": true}},
                     {"name": "id", "type": {"kind": "integer"}, "unique": true, "required": false}
                 ],
                 "rules": [{"id": "ADULT", "invariant": {"<": [{"val": ["age"]}, 130]}}]
@@ -63,9 +63,9 @@ fn raven() -> Value {
         "Age (years)": [40.0, null],
         "if": ["a", null],
         "$columns": {
-            "Sepal.Length": {"kind": "option", "inner": {"kind": "double"}},
-            "Age (years)": {"kind": "option", "inner": {"kind": "double"}},
-            "if": {"kind": "option", "inner": {"kind": "character"}}
+            "Sepal.Length": {"kind": "double", "allow_missing": true},
+            "Age (years)": {"kind": "double", "allow_missing": true},
+            "if": {"kind": "character", "allow_missing": true}
         },
         "$order": ["if", "Sepal.Length", "Age (years)"],
         "$facts": {"Age (years)": {"unit": "a", "description": "Age"}}
@@ -294,9 +294,9 @@ fn vitals_with_extras() -> Value {
         "arm": ["x", "y"],
         "arm_text": ["x0", "y0"],
         "$columns": {
-            "site": {"kind": "option", "inner": {"kind": "character"}},
+            "site": {"kind": "character", "allow_missing": true},
             "arm": {"kind": "factor", "levels": ["x", "y"]},
-            "arm_text": {"kind": "option", "inner": {"kind": "character"}}
+            "arm_text": {"kind": "character", "allow_missing": true}
         },
         "$order": ["site", "arm", "arm_text"],
         "$facts": {
@@ -413,14 +413,14 @@ fn a_group_is_named_by_the_cells_of_its_keys() {
         "at": ["2026-12-01T10:20:30.000001Z", null],
         "civil": ["2026-12-01T10:20:30.500000", null],
         "$columns": {
-            "t": {"kind": "option", "inner": {"kind": "character"}},
-            "f": {"kind": "factor", "levels": ["x", "y"], "missing": true},
-            "l": {"kind": "option", "inner": {"kind": "logical"}},
-            "i": {"kind": "option", "inner": {"kind": "integer"}},
-            "d": {"kind": "option", "inner": {"kind": "double"}},
-            "day": {"kind": "option", "inner": {"kind": "date"}},
-            "at": {"kind": "option", "inner": {"kind": "posixct", "zone": "UTC"}},
-            "civil": {"kind": "option", "inner": {"kind": "civil_datetime"}}
+            "t": {"kind": "character", "allow_missing": true},
+            "f": {"kind": "factor", "levels": ["x", "y"], "allow_missing": true},
+            "l": {"kind": "logical", "allow_missing": true},
+            "i": {"kind": "integer", "allow_missing": true},
+            "d": {"kind": "double", "allow_missing": true},
+            "day": {"kind": "date", "allow_missing": true},
+            "at": {"kind": "posixct", "zone": "UTC", "allow_missing": true},
+            "civil": {"kind": "civil_datetime", "allow_missing": true}
         },
         "$order": ["t", "f", "l", "i", "d", "day", "at", "civil"]
     });
@@ -455,7 +455,7 @@ fn a_unique_column_of_each_kind_refuses_each_repeat_at_its_row() {
                 "kind": "table", "name": "Keys", "description": "", "version": 1,
                 "columns": [
                     {"name": "n", "type": {"kind": "integer"}, "unique": true},
-                    {"name": "x", "type": {"kind": "option", "inner": {"kind": "double"}}, "unique": true},
+                    {"name": "x", "type": {"kind": "double", "allow_missing": true}, "unique": true},
                     {"name": "s", "type": {"kind": "character"}, "unique": true},
                     {"name": "b", "type": {"kind": "logical"}, "unique": true}
                 ]
@@ -510,7 +510,7 @@ fn whole_numbers_repeat_alike_in_a_narrow_range_a_wide_one_and_at_the_extremes()
             "types": [{
                 "kind": "table", "name": "Ids", "description": "", "version": 1,
                 "columns": [
-                    {"name": "n", "type": {"kind": "option", "inner": {"kind": "integer"}}, "unique": true}
+                    {"name": "n", "type": {"kind": "integer", "allow_missing": true}, "unique": true}
                 ]
             }]
         }),
