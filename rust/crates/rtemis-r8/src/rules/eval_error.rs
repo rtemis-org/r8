@@ -11,7 +11,9 @@
 use super::diagnose::Shown;
 use super::text::operator_in;
 use crate::access::Form;
+use crate::diagnostic::messages::string_literal;
 use crate::ir::{FieldPath, Logic, Operator};
+use crate::message::{group_digits, in_backticks};
 use crate::problem::{Segment, Syntax};
 
 /// Why an expression has no value: the same cause in a rule of a value, in a
@@ -148,6 +150,70 @@ impl Undefined {
             _ => None,
         }
     }
+
+    /// `(operation, operands) -> sentence`: the sentence of this error of `op` over
+    /// `operands`, constants all, which `written` writes; `None` where the operands say no
+    /// more than the cause.
+    pub(crate) fn over(
+        self,
+        op: Operator,
+        operands: &[Logic],
+        written: &str,
+        s: &dyn Syntax,
+    ) -> Option<String> {
+        if self == Undefined::IntegerOverflow {
+            let result = match (op, operands) {
+                (Operator::AsInteger, [Logic::Double(x)]) => x.get() as i128,
+                (_, [Logic::Integer(a), Logic::Integer(b)]) => {
+                    let (a, b) = (i128::from(*a), i128::from(*b));
+                    match op {
+                        Operator::Add => a + b,
+                        Operator::Sub => a - b,
+                        Operator::Mul => a * b,
+                        _ => return None,
+                    }
+                }
+                _ => return None,
+            };
+            let digits = group_digits(u64::try_from(result.unsigned_abs()).ok()?);
+            let written = in_backticks(written);
+            return Some(match result > 0 {
+                true => format!(
+                    "{written} gave {digits}, which is too large for an integer. The largest is 2,147,483,647."
+                ),
+                false => format!(
+                    "{written} gave -{digits}, which is too small for an integer. The smallest is -2,147,483,647."
+                ),
+            });
+        }
+        if self == Undefined::DivisionByZero {
+            return None;
+        }
+        let [Logic::String(given), ..] = operands else {
+            return None;
+        };
+        let takes = match (self, decimal_comma(given)) {
+            (Undefined::NotNumber, Some(meant)) => format!(
+                "a string that holds a number, such as {}",
+                string_literal(s, &meant)
+            ),
+            _ => self.requirement()?.to_string(),
+        };
+        Some(format!(
+            "{} must be given {takes}, not {}.",
+            in_backticks(&operator_in(op, s)),
+            string_literal(s, given)
+        ))
+    }
+}
+
+/// `text -> text`: a number written with a comma for its point, with the point: `39.1` for
+/// `39,1`. `None` for another text, and for `1,234`, whose comma can group its digits.
+fn decimal_comma(text: &str) -> Option<String> {
+    let (whole, part) = text.trim().split_once(',')?;
+    let is_number = |x: &str| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit());
+    let is_whole = is_number(whole.strip_prefix(['-', '+']).unwrap_or(whole));
+    (is_whole && is_number(part) && part.len() != 3).then(|| format!("{whole}.{part}"))
 }
 
 /// A position of an expression that takes a logical.

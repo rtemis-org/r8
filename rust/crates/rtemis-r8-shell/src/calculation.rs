@@ -18,7 +18,7 @@ use rtemis_r8_parser::ParsedExprKind;
 
 use crate::complete::bare;
 use crate::refusal::{self as refuse, Refusal};
-use crate::session::{Run, Session};
+use crate::session::{Run, SYNTAX, Session};
 use crate::tables::refused;
 use crate::value::{Value, is_scalar};
 use rtemis_r8_run::tables::{self, constant_of_cell, is_summary};
@@ -147,7 +147,7 @@ fn computed(
     left_out: &mut Vec<ItemsMissing>,
 ) -> Result<Value, Refusal> {
     let (made, missing) = ArrayValue::calculate(logic, names, &Settings::default())
-        .map_err(|why| not_computed(why, written, at))?;
+        .map_err(|why| not_computed(why, (logic, names), written, at))?;
     left_out.extend(missing);
     let cells = made.cells();
     if let OwnedColumn::Double(x) = cells
@@ -282,14 +282,24 @@ pub(crate) fn needless_mark(e: &ParsedExpr, session: &Session, text: &str) -> Op
 
 /// The refusal `why` of the calculation `written` at `at`, in the words of the
 /// core, without the row and the column in which it is computed.
-fn not_computed(error: Error, written: &str, at: SourceSpan) -> Refusal {
+fn not_computed(
+    error: Error,
+    (logic, names): (&Logic, &[(&str, &ArrayValue)]),
+    written: &str,
+    at: SourceSpan,
+) -> Refusal {
     if let TableError::NotComputed { why, .. } = error.why() {
         match &**why {
             NotComputed::Rule { errors, .. } if !errors.is_empty() => {
                 let (code, fault) = (errors[0].code, errors[0].fault.clone());
                 return Refusal::Fault(Box::new(ParseFault { code, at, fault }));
             }
-            NotComputed::Row { error, .. } => return refuse::no_value(written, error.cause, at),
+            NotComputed::Row { error, .. } => {
+                let settings = Settings::default();
+                let sentence =
+                    ArrayValue::without_value(logic, names, error, written, &settings, SYNTAX);
+                return refuse::no_value(written, sentence, error.cause, at);
+            }
             _ => {}
         }
     }

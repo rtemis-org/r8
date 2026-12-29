@@ -291,7 +291,7 @@ fn a_refused_calculation_says_what_to_write() {
         ),
         (
             "parse_date(\"May\")",
-            "must have a string that holds a date, such as \"2026-01-31\", or a date",
+            "`parse_date()` must be given a string that holds a date, such as \"2026-01-31\", or a date in the form that its argument `date_format` states, not \"May\".",
         ),
         (
             "1e308 * 10",

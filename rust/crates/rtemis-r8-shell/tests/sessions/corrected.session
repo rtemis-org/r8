@@ -530,7 +530,7 @@ r8> labs |> set({z: if site in ["north", "south", "east"] { missing } else { par
 │ 1 │       8 │
 └───┴─────────┘
 r8> parse_double("<0.3")
-`parse_double("<0.3")` must have a string that holds a number, such as "5.4". [expression_no_value]
+`parse_double()` must be given a string that holds a number, such as "5.4", not "<0.3". [expression_no_value]
     parse_double("<0.3")
     ^^^^^^^^^^^^^^^^^^^^
 r8> labs |> set({z: concat(site, crp > 10)})
@@ -742,7 +742,7 @@ r8> labs |> set({crp_text: "4.2"}) |> set(of = {crp_text: crp}) |> select([crp_t
 │ 8 │ 4.2       │
 └───┴───────────┘
 r8> 2147483647 + 1
-`2147483647 + 1` must have a value, not an integer outside the range from -2,147,483,647 to 2,147,483,647. [expression_no_value]
+`2147483647 + 1` gave 2,147,483,648, which is too large for an integer. The largest is 2,147,483,647. [expression_no_value]
     2147483647 + 1
     ^^^^^^^^^^^^^^
   Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
@@ -991,6 +991,30 @@ r8> labs |> summarize({high: quantile(crp, 97.5, skip_missing = true)})
     labs |> summarize({high: quantile(crp, 97.5, skip_missing = true)})
                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `quantile(crp, 0.975, skip_missing = true)` for 97.5%
+r8> 100000 * 100000
+`100000 * 100000` gave 10,000,000,000, which is too large for an integer. The largest is 2,147,483,647. [expression_no_value]
+    100000 * 100000
+    ^^^^^^^^^^^^^^^
+  Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
+r8> n = -2000000000
+n: -2000000000
+r8> (n + n) * 1.0
+`n + n` gave -4,000,000,000, which is too small for an integer. The smallest is -2,147,483,647. [expression_no_value]
+    (n + n) * 1.0
+    ^^^^^^^^^^^^^
+  Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
+r8> parse_double("39,1")
+`parse_double()` must be given a string that holds a number, such as "39.1", not "39,1". [expression_no_value]
+    parse_double("39,1")
+    ^^^^^^^^^^^^^^^^^^^^
+r8> parse_double("1,234")
+`parse_double()` must be given a string that holds a number, such as "5.4", not "1,234". [expression_no_value]
+    parse_double("1,234")
+    ^^^^^^^^^^^^^^^^^^^^^
+r8> parse_date("31/01/2026")
+`parse_date()` must be given a string that holds a date, such as "2026-01-31", or a date in the form that its argument `date_format` states, not "31/01/2026". [expression_no_value]
+    parse_date("31/01/2026")
+    ^^^^^^^^^^^^^^^^^^^^^^^^
 r8> labs |> filter(visit > "January")
 A string compared with a date must be a date, YYYY-MM-DD, not "January". [expression_problems]
     labs |> filter(visit > "January")

@@ -960,6 +960,16 @@ fn result(
         None => fault,
     };
     let sentence = format!("{}.", fault.first_sentence(SYNTAX));
+    without_value(sentence, why, hint, at)
+}
+
+/// The refusal of a calculation without a value, whose message begins with `sentence`.
+fn without_value(
+    sentence: String,
+    why: Option<String>,
+    hint: Option<&str>,
+    at: SourceSpan,
+) -> Refusal {
     let code = "expression_no_value";
     let error = Diagnostic {
         detail: why,
@@ -972,8 +982,14 @@ fn result(
     }
 }
 
-/// The calculation `written`, which has no value for the reason `cause`.
-pub(crate) fn no_value(written: &str, cause: Undefined, at: SourceSpan) -> Refusal {
+/// The calculation `written`, which has no value for the reason `cause`: in the words of
+/// the core for the operation that has none, `sentence`, where it states them.
+pub(crate) fn no_value(
+    written: &str,
+    sentence: Option<String>,
+    cause: Undefined,
+    at: SourceSpan,
+) -> Refusal {
     let hint = match cause {
         Undefined::IntegerOverflow => {
             Some("write a number with a point, such as `2.0`, to calculate in doubles")
@@ -981,6 +997,9 @@ pub(crate) fn no_value(written: &str, cause: Undefined, at: SourceSpan) -> Refus
         Undefined::NotWhole => Some("round the number first, as in `as_integer(round(3.5))`"),
         _ => None,
     };
+    if let Some(sentence) = sentence {
+        return without_value(sentence, None, hint, at);
+    }
     let (expected, found) = match cause.requirement() {
         Some(expected) => (expected, None),
         None => ("a value", Some(cause.text())),

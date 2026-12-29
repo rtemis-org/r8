@@ -102,7 +102,7 @@ r8> x / 0
     x / 0
     ^^^^^
 r8> [2147483647, 1] + 1
-`[2147483647, 1] + 1` must have a value, not an integer outside the range from -2,147,483,647 to 2,147,483,647. [expression_no_value]
+`[2147483647, 1] + 1` gave 2,147,483,648, which is too large for an integer. The largest is 2,147,483,647. [expression_no_value]
     [2147483647, 1] + 1
     ^^^^^^^^^^^^^^^^^^^
   Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
