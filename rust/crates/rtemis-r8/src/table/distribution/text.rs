@@ -10,8 +10,8 @@ use super::{
 use crate::diagnostic::call::{call, reference};
 use crate::ir::FieldType;
 use crate::layout::{
-    CUT_FLOOR, LayoutOptions, Words, cut, display_width, escaped_line, header_label, is_plain,
-    number, type_role, unit_beside,
+    CELL_DIGITS, CUT_FLOOR, LayoutOptions, Words, cut, decimals_from, display_width, escaped_line,
+    header_label, is_plain, number, type_role, unit_beside,
 };
 use crate::message::group_digits;
 use crate::rules::Statistics;
@@ -135,7 +135,8 @@ fn mean_and_sd(x: &Statistics, words: Words) -> String {
 }
 
 /// The text of `v`, one of the statistics `x`: with the decimals of three significant digits
-/// of the standard deviation, or of the mean where that is 0 or missing, and two at least;
+/// of the standard deviation, or of the mean where that is 0 or missing, two at least, and those
+/// that a cell of a table with `v` takes;
 /// by its own digits where a table would write the deviation so.
 fn statistic(v: f64, x: &Statistics) -> String {
     let scale = x.sd.filter(|sd| *sd > 0.0).unwrap_or(x.mean);
@@ -147,6 +148,7 @@ fn statistic(v: f64, x: &Statistics) -> String {
         _ => scale.abs().log10().floor() as i32,
     };
     let decimals = (2 - first).max(2) as usize;
+    let decimals = decimals.max(decimals_from(v, CELL_DIGITS));
     let text = format!("{v:.decimals$}");
     match text.trim_start_matches(['-', '0', '.']) {
         "" => text.trim_start_matches('-').to_string(),

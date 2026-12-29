@@ -42,7 +42,7 @@ r8> labs |> filter(crp > 5) |> distribution(each(base_type = "integer"))
   Suggestion: keep it with the condition `crp > 5 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 5 && !is_missing(crp)`
 age  integer, 6 rows, 1 missing (17% of all rows)
-mean 57.20, sd 14.10, median 63.00, quartiles 52.00 and 66.00
+mean 57.20, sd 14.096, median 63.00, quartiles 52.00 and 66.00
                                                         rows  % of 5 not missing
 30 to 39  ██████████████████████                           1     20
 40 to 49                                                   0      0
