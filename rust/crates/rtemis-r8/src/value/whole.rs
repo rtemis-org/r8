@@ -11,7 +11,7 @@ use super::{Cell, ValueType, Within};
 use crate::access::Form;
 use crate::compiled::{CompiledType, Snapshot};
 use crate::emit::Sensitive;
-use crate::equal::equal_access;
+use crate::equal::{equal_access, equal_access_but_reasons};
 use crate::hash::{HashOptions, SensitiveMode, content_hash};
 use crate::identity::Digest;
 use crate::ir::{FieldDef, FieldType, TypeDef};
@@ -427,11 +427,26 @@ impl TypeLookup for Definitions<'_> {
 
 impl PartialEq for OwnedValue {
     fn eq(&self, other: &OwnedValue) -> bool {
-        let (ty, views) = (self.value_type(), [self, other].map(OwnedView::of_value));
+        let [a, b] = [self, other].map(OwnedView::of_value);
         self.is_shared(other)
-            || (ty.is_same(other.value_type())
-                && self.0.variant == other.0.variant
-                && equal_access(ty.name(), views[0], views[1], &self.definitions()))
+            || (self.has_type_of(other)
+                && equal_access(self.value_type().name(), a, b, &self.definitions()))
+    }
+}
+
+impl OwnedValue {
+    fn has_type_of(&self, other: &OwnedValue) -> bool {
+        self.value_type().is_same(other.value_type()) && self.0.variant == other.0.variant
+    }
+
+    /// Whether the values are equal where two missing values are equal whatever their
+    /// reasons ([`equal_access_but_reasons()`]), so that a `NaN` equals a missing value.
+    /// Two such values can have two content hashes.
+    pub fn equal_but_reasons(&self, other: &OwnedValue) -> bool {
+        let [a, b] = [self, other].map(OwnedView::of_value);
+        self.is_shared(other)
+            || (self.has_type_of(other)
+                && equal_access_but_reasons(self.value_type().name(), a, b, &self.definitions()))
     }
 }
 

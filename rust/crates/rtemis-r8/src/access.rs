@@ -249,8 +249,14 @@ impl Form {
     /// atomic type, given for a value of the field type `ty`, which admits
     /// none.
     pub fn na_value(ty: &crate::ir::FieldType) -> Self {
+        Form::missing_value(ty, crate::rules::Shown::Missing)
+    }
+
+    /// `(ty, found) -> Form`: [`Form::na_value()`] of a missing value that the host shows
+    /// as `found`, such as its `NaN`.
+    pub fn missing_value(ty: &crate::ir::FieldType, found: crate::rules::Shown) -> Self {
         let present = Problem::Present(Box::new(ty.clone()));
-        Form::problem("na_value", present, Some(crate::rules::Shown::Missing))
+        Form::problem("na_value", present, Some(found))
     }
 
     /// The message in the host-neutral syntax: the text of a problem stated
@@ -1675,6 +1681,14 @@ pub trait Access<'a>: Copy + 'a {
     /// R for its vectors, asks a handle for each item.
     fn count_absent(self, n: usize) -> usize {
         (0..n).filter(|&i| self.item(i).is_absent()).count()
+    }
+    /// `(value or sequence, type, n) -> count`: the number of `NaN` that the host reads as
+    /// missing values of the scalar type or the factor `ty`, whose storage holds no `NaN`,
+    /// so that each loses its reason (`stored_as_missing`): the value itself, or those among
+    /// the `n` items of a sequence. 0 for a type of doubles, and in a host that refuses a
+    /// `NaN` for another type.
+    fn count_nan_as_missing(self, _ty: &FieldType, _n: usize) -> usize {
+        0
     }
     /// Row `i` of a table, whose members are the row's cells.
     fn row(self, i: usize) -> Self;

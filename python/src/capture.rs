@@ -28,6 +28,7 @@ use pyo3::types::{
 use rtemis_r8::access::{Form, is_na_real, too_deep};
 use rtemis_r8::canonical::days_from_civil;
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::ir::FieldType;
 use rtemis_r8::problem::{Held, PythonSyntax, Segment, ValueForm, ValueKind};
 use rtemis_r8::rules::Shown;
 use rtemis_r8::table::owned::{OwnedView, Table, TableError};
@@ -67,7 +68,8 @@ pub enum Node {
     Int(i64),
     /// An `int` beyond it.
     BigInt(BigInt),
-    /// A `float`.
+    /// A `float`. A `NaN` is the missing value whose reason is "NaN"
+    /// ([`Node::is_nan()`]).
     Float(f64),
     /// A `str`.
     Str(PyBackedStr),
@@ -110,9 +112,24 @@ pub struct BigInt {
 }
 
 impl Node {
-    /// Whether an item of a sequence is absent: `None`, or `r8.missing`.
-    pub fn is_absent_item(&self) -> bool {
-        matches!(self, Node::None | Node::Missing)
+    /// Whether an item of a sequence is missing: `None`, `r8.missing`, or a `NaN`.
+    pub fn is_missing_item(&self) -> bool {
+        matches!(self, Node::None | Node::Missing) || self.is_nan()
+    }
+
+    /// Whether the node is a missing value that a field or an item of the type `ty` holds
+    /// without a reason: `r8.missing` of a single value, and a `NaN` of one that is no
+    /// double. A double holds a `NaN` as it is, with its reason.
+    pub fn is_missing_of(&self, ty: &FieldType) -> bool {
+        match self {
+            Node::Missing => ty.is_scalar(),
+            _ => self.is_nan() && ty.is_scalar() && !matches!(ty, FieldType::Double(_)),
+        }
+    }
+
+    /// Whether the node is a `NaN`.
+    pub fn is_nan(&self) -> bool {
+        matches!(self, Node::Float(x) if x.is_nan())
     }
 }
 
@@ -160,10 +177,9 @@ impl BigInt {
 /// The cells of an array, in column-major order.
 #[derive(Debug)]
 pub enum Cells {
-    /// Contiguous `float64` cells, read in place. None is a `NaN` that the
-    /// core reads in an array of doubles as a missing item (`is_na_real()`): a
-    /// `NaN` of any bits is a number in Python, so an array that holds one is
-    /// copied.
+    /// Contiguous `float64` cells, read in place. None is a `NaN` of the bits that
+    /// the core reads as a missing item without a reason (`is_na_real()`): a `NaN` of
+    /// any bits has the reason "NaN" in Python, so an array that holds one is copied.
     Float64(PyBuffer<f64>),
     /// Contiguous `int32` cells, read in place. `i32::MIN` is none of them:
     /// the core reads it in an array of `i32` as a missing item, and it is a
@@ -475,7 +491,7 @@ fn under_registered(x: &OwnedValue, docs: &Snapshot) -> Option<Cell> {
     Cell::of_named(OwnedView::of_value(x), now.name(), &Within::session(docs)).ok()
 }
 
-/// The number `x`, whose `NaN` is the one `NaN` that is no missing value.
+/// The number `x`, whose `NaN` is the one whose reason is "NaN".
 fn number(x: f64) -> f64 {
     if x.is_nan() { f64::NAN } else { x }
 }

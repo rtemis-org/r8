@@ -7,7 +7,7 @@
 //! declaration, a hash, a document, and a print hold the value that the
 //! session held when the text was read.
 
-use crate::diagnostic::Received;
+use crate::diagnostic::{Object, Received};
 use crate::ir::build::call;
 use crate::ir::{FieldPath, Logic, Operator, RuleDef};
 use crate::rules::fault::{ExprPlace, Fault, Part, Phrase, Shape, phrase};
@@ -89,6 +89,7 @@ pub(crate) fn enter(
         None => return Err(refusal("session_value_unknown", at, unknown(names, values))),
         Some(SessionValue::Constant(l)) if is_constant(&l) => l,
         Some(SessionValue::Constant(l)) => {
+            let is_missing = matches!(&l, Logic::Double(x) if x.get().is_nan());
             let found = match &l {
                 Logic::Double(x) => Part::Double(x.get()),
                 Logic::Array(items) if !items.iter().any(is_nested) => {
@@ -96,11 +97,24 @@ pub(crate) fn enter(
                 }
                 _ => Part::Expr(Box::new(l)),
             };
-            return Err(refusal(NOT_CONSTANT, at, not_constant(names, found)));
+            let fault = not_constant(names, found);
+            let fault = if is_missing {
+                test_missing(fault)
+            } else {
+                fault
+            };
+            return Err(refusal(NOT_CONSTANT, at, fault));
         }
         Some(SessionValue::Other(r)) => {
-            let found = Part::Received(Box::new(r));
-            return Err(refusal(NOT_CONSTANT, at, not_constant(names, found)));
+            // A null of a class is the missing value of a host, such as `r8.missing`.
+            let is_missing = matches!(r.object, Object::Null) && r.class.is_some();
+            let fault = not_constant(names, Part::Received(Box::new(r)));
+            let fault = if is_missing {
+                test_missing(fault)
+            } else {
+                fault
+            };
+            return Err(refusal(NOT_CONSTANT, at, fault));
         }
         Some(SessionValue::OtherItem(r)) => {
             let found = phrase!["a list that holds ", Part::Received(Box::new(r))];
@@ -187,6 +201,14 @@ fn not_constant(names: &[&str], found: impl Into<Phrase>) -> Fault {
         "one value, a list of values, or a rule",
     )
     .found(found)
+}
+
+/// `fault`, of a missing value, with the test that a comparison with one stands for.
+fn test_missing(fault: Fault) -> Fault {
+    fault.hint(phrase![
+        "test for a missing value with ",
+        Part::Token("is_missing()")
+    ])
 }
 
 /// The fault of a saved rule with a condition, with the expression that states
@@ -439,7 +461,9 @@ mod tests {
             "`@path` must hold one value, a list of values, or a rule, not `crp`",
         );
         let e = parse("crp >= @not_a_number", ExprPlace::Rule, &session());
-        assert_eq!(e.expect_err("NaN").code, "session_value_not_constant");
+        let e = e.expect_err("NaN");
+        assert_eq!(e.code, "session_value_not_constant");
+        assert!(format!("{:?}", e.fault).contains("test for a missing value with"));
         refuses(
             "@diluted && a",
             "session_rule_conditional",

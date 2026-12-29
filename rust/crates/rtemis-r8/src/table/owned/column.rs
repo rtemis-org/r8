@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::host::NewColumn;
 use super::{ArcSlice, TextColumn};
 use crate::access::{DATE_MAX_DAYS, DATE_MIN_DAYS, POSIXCT_MICROS, is_na_real};
-use crate::equal::double_cells_equal;
+use crate::equal::{double_cells_equal, double_cells_equal_but_reasons};
 use crate::ir::FieldType;
 use crate::metadata::ColumnKind;
 
@@ -222,7 +222,8 @@ impl OwnedColumn {
     /// `(column, call) -> cells`: the cells for a host's array of numbers or logicals,
     /// without a copy, such as a buffer of Python; or, as a sentence, why such an
     /// array does not hold them: a column of another kind, or one with a missing
-    /// cell, which the array would hold as a number. `call` is the host's call that
+    /// cell, which the array would hold as a number. A `NaN`, a missing cell whose reason
+    /// is "NaN", is the array's own missing value and passes. `call` is the host's call that
     /// reads the column as a list, such as `list(column)`, which the sentence names.
     pub fn array(&self, call: &str) -> Result<ArrayCells<'_>, String> {
         let (cells, missing) = match self {
@@ -240,8 +241,12 @@ impl OwnedColumn {
             }
         };
         if missing {
+            let but_nan = match self {
+                OwnedColumn::Double(_) => " other than NaN",
+                _ => "",
+            };
             return Err(format!(
-                "The column must hold no missing values to be read as an array. `{call}` reads it as a list, which keeps them."
+                "The column must hold no missing values{but_nan} to be read as an array. `{call}` reads it as a list, which keeps them."
             ));
         }
         Ok(cells)
@@ -412,6 +417,19 @@ impl PartialEq for OwnedColumn {
 }
 
 impl Eq for OwnedColumn {}
+
+impl OwnedColumn {
+    /// Whether the columns are equal where two missing cells are equal whatever their
+    /// reasons, so that a `NaN` equals a missing cell.
+    pub fn equal_but_reasons(&self, other: &OwnedColumn) -> bool {
+        match (self, other) {
+            (OwnedColumn::Double(x), OwnedColumn::Double(y)) => {
+                x.len() == y.len() && double_cells_equal_but_reasons(x, y)
+            }
+            _ => self == other,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests;
