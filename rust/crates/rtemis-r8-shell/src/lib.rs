@@ -77,7 +77,7 @@ pub use files::read_file;
 pub use follow::{CallHelp, Followed};
 pub use help::{ArgumentBlock, ArgumentHelp, FunctionHelp, HelpPart, HelpText, code_parts};
 pub use hidden::{HiddenFault, HiddenScript, restore};
-pub use highlight::{Highlight, highlight_code, highlight_tokens};
+pub use highlight::{Highlight, highlight_code, highlight_tokens, page_colors};
 pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
 pub use log::{Entry, Log};
 pub use output::{

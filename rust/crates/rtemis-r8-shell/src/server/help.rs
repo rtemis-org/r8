@@ -9,14 +9,15 @@ use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlig
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
 
-/// The variables of VS Code's themes that color the parts of a help: the colors of the
-/// terminal, where the help of r8's prompt has the same ones. The colors of the script
-/// itself have no variable.
-const FUNCTION: &str = "terminal-ansiBlue";
-const ARGUMENT: &str = "terminal-ansiYellow";
-const STRING: &str = "terminal-ansiGreen";
-const NUMBER: &str = "terminal-ansiCyan";
-const TYPE: &str = "terminal-ansiBrightMagenta";
+/// The variables that color the parts of a help. The extension of VS Code contributes each as a
+/// color, `r8.function`, whose default is the color of r8's prompt in the theme's terminal, and the
+/// browser's page states [`page_colors()`](crate::page_colors).
+const FUNCTION: &str = "r8-function";
+const ARGUMENT: &str = "r8-argument";
+const STRING: &str = "r8-string";
+const NUMBER: &str = "r8-number";
+const TYPE: &str = "r8-type";
+const KEYWORD: &str = "r8-keyword";
 const MUTED: &str = "descriptionForeground";
 
 /// The arguments that the help at the pointer shows of a function with more than six
@@ -303,10 +304,11 @@ fn code(html: &str) -> String {
     format!("<code>{html}</code>")
 }
 
-/// Statements of r8 in their colors, each on a line.
+/// Statements of r8 in their colors, each on a line, or on several where it is written so.
 fn block(statements: &[&str]) -> String {
     let lines: Vec<_> = statements.iter().map(|s| r8(s)).collect();
-    lines_of(lines.iter().map(String::as_str))
+    // A line ends in the space between two tokens, which has no tag.
+    lines_of(lines.iter().flat_map(|s| s.split('\n')))
 }
 
 /// Lines of code, each an element of its own, which a page can wrap with an indent. A text copied
@@ -330,6 +332,7 @@ fn highlighted(part: Highlight, text: &str) -> String {
         Highlight::String => colored(STRING, &html),
         Highlight::Number | Highlight::Constant => colored(NUMBER, &html),
         Highlight::SessionValue | Highlight::Parameter => colored(ARGUMENT, &html),
+        Highlight::Word => bold(&colored(KEYWORD, &html)),
         _ => html,
     }
 }
@@ -421,6 +424,61 @@ fn escaped(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::Session;
+
+    /// Each variable of a color, with a part of r8's text that has it, and the color of the
+    /// terminal that the prompt gives the part.
+    const COLORS: [(&str, Highlight, &str); 6] = [
+        (FUNCTION, Highlight::Function, "Blue"),
+        (ARGUMENT, Highlight::SessionValue, "Yellow"),
+        (TYPE, Highlight::Type, "Magenta"),
+        (KEYWORD, Highlight::Word, "Magenta"),
+        (STRING, Highlight::String, "Green"),
+        (NUMBER, Highlight::Number, "Cyan"),
+    ];
+
+    #[test]
+    fn the_extension_contributes_each_color_as_one_of_the_themes_terminal() {
+        let manifest = include_str!("../../../../../editors/vscode/package.json");
+        let manifest: serde_json::Value = serde_json::from_str(manifest).expect("a manifest");
+        let given = manifest["contributes"]["colors"]
+            .as_array()
+            .expect("the colors");
+        for (variable, _, of_terminal) in COLORS {
+            let id = variable.replace('-', ".");
+            let color = given.iter().find(|c| c["id"] == *id).expect(&id);
+            for theme in ["dark", "light"] {
+                let of = format!("terminal.ansi{of_terminal}");
+                assert_eq!(color["defaults"][theme], of, "{id}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_browsers_page_has_the_colors_of_the_core() {
+        let help = include_str!("../../../../../web/src/panes.css");
+        let editor = include_str!("../../../../../web/src/look.ts");
+        for (variable, part, _) in COLORS {
+            let [light, dark] = crate::page_colors(part).expect("its colors");
+            let (l, d) = (light.to_lowercase(), dark.to_lowercase());
+            let line = format!("--vscode-{variable}: light-dark({l}, {d});");
+            assert!(help.contains(&line), "{line}");
+            // The editor names a value of the session, whose color an argument has, `name`.
+            let name = variable
+                .trim_start_matches("r8-")
+                .replace("argument", "name");
+            let line = format!("color(\"{name}\", \"{light}\", \"{dark}\")");
+            assert!(editor.contains(&line), "{line}");
+        }
+    }
+
+    #[test]
+    fn each_line_of_an_example_is_an_element() {
+        let help = Session::new().function_help("program").expect("a help");
+        let html = calls(&help);
+        let lines = help.examples.iter().flat_map(|e| e.lines()).count();
+        assert_eq!(html.matches("<div>").count(), lines, "{html}");
+        assert!(html.contains("<div>}</div>"), "{html}");
+    }
 
     /// The most arguments that the help at the pointer shows.
     const MOST: usize = 6;

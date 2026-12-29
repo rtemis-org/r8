@@ -122,13 +122,14 @@
 .r8-values dd {
   margin: 0;
 }
-/* The language server writes the names of an editor's theme into the help. */
+/* The language server names each color of the help. The core holds their values. */
 .r8-help {
-  --vscode-terminal-ansiBlue: light-dark(#006bb9, #69aaea);
-  --vscode-terminal-ansiYellow: light-dark(#9c5400, #fdb808);
-  --vscode-terminal-ansiGreen: light-dark(#00784a, #45bf82);
-  --vscode-terminal-ansiCyan: light-dark(#00757a, #00bdc5);
-  --vscode-terminal-ansiBrightMagenta: light-dark(#ae379b, #da81c7);
+  --vscode-r8-function: light-dark(#006bb9, #69aaea);
+  --vscode-r8-argument: light-dark(#9c5400, #fdb808);
+  --vscode-r8-string: light-dark(#00784a, #45bf82);
+  --vscode-r8-number: light-dark(#00757a, #00bdc5);
+  --vscode-r8-type: light-dark(#ae379b, #da81c7);
+  --vscode-r8-keyword: light-dark(#7550d1, #a696eb);
   --vscode-descriptionForeground: var(--r8-muted);
 }
 .r8-help :is(header, footer) {
