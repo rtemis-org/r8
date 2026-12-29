@@ -3,6 +3,7 @@
 import type {
   Diagnosis,
   DistributionsDocument,
+  RecipeEntry,
   SummaryColumn,
   TableDocument,
   TextDocument,
@@ -67,6 +68,7 @@ export type Asks = {
   page(table: Table, rows: Slice, columns: Slice): Promise<Omit<TableDocument, "output_id">>;
   make(
     name:
+      | "apply_recipe"
       | "deduplicate"
       | "filter"
       | "pairwise_cor"
@@ -144,6 +146,14 @@ export class Table {
   async filter(condition: Expression): Promise<Table> {
     checkFinite(condition, "condition of `filter()`");
     return this.#asks.make("filter", condition, this);
+  }
+
+  /**
+   * The table after each entry of the recipe of a view, in their order, which copies no column.
+   * The document of the `R8Error` of a refusal states the `entry` refused.
+   */
+  applyRecipe(recipe: RecipeEntry[]): Promise<Table> {
+    return this.#asks.make("apply_recipe", recipe, this);
   }
 
   /**

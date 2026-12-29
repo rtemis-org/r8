@@ -4,10 +4,12 @@
 use std::ops::Range;
 
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::tables::expression_problems;
 use rtemis_r8::ir::{FieldType, Logic};
 use rtemis_r8::metadata::ColumnKind;
-use rtemis_r8::problem::R8Syntax;
+use rtemis_r8::problem::{R8Syntax, Syntax};
+use rtemis_r8::rules::condition_form::{ConditionForm, Question, RangeEnd};
 use rtemis_r8::rules::{RowError, read};
 use rtemis_r8::semi_structured::untyped;
 use rtemis_r8::table::correlation::Coefficient;
@@ -19,6 +21,7 @@ use rtemis_r8_io::TextForm;
 use serde_json::{Value as Json, json};
 
 use super::{column_members, message, of_kind};
+use crate::recipe::RecipeArguments;
 use crate::{Table, column_summaries};
 
 /// The levels of a factor whose cells a file holds as texts.
@@ -507,14 +510,125 @@ pub fn names_asked(asked: &str) -> Vec<String> {
 
 /// `(refusal, rows) -> document`: an error that belongs to no text, and the rows in which an
 /// expression has no value: why the first has none, its number, from 1, and their count.
-pub fn refusal_json(refusal: &Diagnostic, no_value: Option<&RowError>) -> String {
+/// With `entry`, the refusal is that of the entry of a recipe at this position, from 0.
+pub fn refusal_json(
+    refusal: &Diagnostic,
+    no_value: Option<&RowError>,
+    entry: Option<usize>,
+) -> String {
     let mut of = message("error", refusal);
     if let Some(rows) = no_value {
         let (reason, first) = (rows.cause.text(), rows.row + 1);
         of["rows_without_value"] =
             json!({"reason": reason, "first_row_number": first, "n_rows": rows.count});
     }
+    if let Some(entry) = entry {
+        of["entry"] = json!(entry);
+    }
     of.to_string()
+}
+
+/// `[{"op": name, "r8": text}, ...] -> entries`: the recipe of a view, each entry its operation
+/// and the text of its arguments.
+fn entries_asked(recipe: &Json) -> Vec<(String, String)> {
+    let text = |of: &Json| of.as_str().unwrap_or_default().to_string();
+    let entries = recipe.as_array().into_iter().flatten();
+    entries.map(|e| (text(&e["op"]), text(&e["r8"]))).collect()
+}
+
+/// `[{"op": name, "r8": text}, ...] -> entries`.
+pub fn recipe_asked(asked: &str) -> Vec<(String, String)> {
+    entries_asked(&members(asked))
+}
+
+/// `{"recipe": [entry, ...], "from": [name, ...], "to": [name, ...]} -> (entries, names)`.
+pub fn recipe_names_asked(asked: &str) -> (Vec<(String, String)>, NamesAsked) {
+    (
+        entries_asked(&members(asked)["recipe"]),
+        new_names_asked(asked),
+    )
+}
+
+/// `entries -> document`: a recipe as [`recipe_asked()`] reads it.
+pub fn recipe_json(entries: &[(String, String)]) -> String {
+    let entry = |(op, r8): &(String, String)| json!({"op": op, "r8": r8});
+    let entries: Json = entries.iter().map(entry).collect();
+    of_kind("recipe", json!({"recipe": entries}))
+}
+
+/// `entries -> document`: for each entry of a recipe the columns that it reads and, for a
+/// condition, its form in a filter panel, or its refusal.
+pub fn recipe_calls_json(entries: &[Result<RecipeArguments, Box<Diagnostic>>]) -> String {
+    let entry = |of: &Result<RecipeArguments, Box<Diagnostic>>| match of {
+        Err(refusal) => message("error", refusal),
+        Ok(of) => {
+            let condition = match of {
+                RecipeArguments::Filter(l) => ConditionForm::of(l).map(|f| form_json(&f)),
+                _ => None,
+            };
+            json!({
+                "kind": "recipe_call",
+                "reads": of.reads(),
+                "reads_by_type": of.reads_by_type(),
+                "condition": condition,
+            })
+        }
+    };
+    let entries: Json = entries.iter().map(entry).collect();
+    of_kind("recipe_calls", json!({"entries": entries}))
+}
+
+/// `form -> json`: the form of a condition, whose constants are expressions, an integer as
+/// `{"$integer": 40}`.
+fn form_json(form: &ConditionForm) -> Json {
+    let constant = |l: &Logic| serde_json::to_value(l).unwrap_or_default();
+    let end = |end: &RangeEnd| match end.is_exclusive {
+        true => json!({"value": constant(end.value), "exclusive": true}),
+        false => json!({"value": constant(end.value)}),
+    };
+    let mut of = match &form.question {
+        Question::Range { least, greatest } => {
+            let mut of = json!({"kind": "range"});
+            for (name, given) in [("least", least), ("greatest", greatest)] {
+                if let Some(given) = given {
+                    of[name] = end(given);
+                }
+            }
+            of
+        }
+        Question::Equals(value) => json!({"kind": "equals", "value": constant(value)}),
+        Question::In {
+            values,
+            is_negated,
+            or_missing,
+        } => json!({
+            "kind": "in",
+            "values": values.iter().map(constant).collect::<Json>(),
+            "is_negated": is_negated,
+            "or_missing": or_missing,
+        }),
+        Question::Present => json!({"kind": "present"}),
+        Question::Contains {
+            string,
+            ignores_case,
+        } => json!({"kind": "contains", "string": string, "ignores_case": ignores_case}),
+        Question::Matches { text, pattern } => {
+            let mut of = json!({"kind": "matches", "pattern": pattern});
+            if let Some(text) = text {
+                of["text"] = constant(text);
+            }
+            of
+        }
+        _ => return Json::Null,
+    };
+    of["column"] = json!(form.column);
+    of
+}
+
+/// `condition -> document`: its text in r8.
+pub fn condition_text_json(condition: &Logic) -> String {
+    let text = R8Syntax.call_line(&CallExpr::Expression(condition.clone()));
+    of_kind("condition_text", json!({"text": text}))
 }
 
 /// `(number, rows, columns, messages) -> document`: the table that the host keeps under

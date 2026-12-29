@@ -6,6 +6,7 @@ import type {
   CallHelpDocument,
   ColumnsDocument,
   CompletionsDocument,
+  ConditionTextDocument,
   EndedDocument,
   DistributionsDocument,
   HashDocument,
@@ -16,6 +17,9 @@ import type {
   OutputDocument,
   Place,
   Range,
+  RecipeCallsDocument,
+  RecipeDocument,
+  RecipeEntry,
   RoleStylesDocument,
   Span,
   TableDocument,
@@ -454,6 +458,38 @@ export class Session {
   unreadColumns(file: string): Promise<{ name: string; reason: string }[]> {
     return this.#queued(async () => {
       return (await this.#document<UnreadColumnsDocument>("unread_columns", file)).columns;
+    });
+  }
+
+  /**
+   * For each entry of the recipe of a view the columns that it reads and the form of its
+   * condition in a filter panel, or its refusal. No table is read, so `Table.applyRecipe()`
+   * alone tells whether a table has the columns and the levels.
+   */
+  recipeCalls(recipe: RecipeEntry[]): Promise<RecipeCallsDocument["entries"]> {
+    return this.#queued(async () => {
+      const asked = JSON.stringify(recipe);
+      return (await this.#answer<RecipeCallsDocument>({ name: "recipe_calls", text: asked })).document.entries;
+    });
+  }
+
+  /**
+   * The recipe with the column `from[i]` under the name `to[i]`, all of them at once, and the
+   * rest of each text as it is written.
+   */
+  renameRecipe(recipe: RecipeEntry[], from: string[], to: string[]): Promise<RecipeEntry[]> {
+    return this.#queued(async () => {
+      const text = JSON.stringify({ recipe, from, to });
+      return (await this.#answer<RecipeDocument>({ name: "rename_recipe", text })).document.recipe;
+    });
+  }
+
+  /** The text of a condition in r8, `age >= 40`, as an entry of a recipe holds it. */
+  conditionText(condition: Expression): Promise<string> {
+    return this.#queued(async () => {
+      checkFinite(condition, "condition of `conditionText()`");
+      const text = JSON.stringify(condition);
+      return (await this.#answer<ConditionTextDocument>({ name: "condition_text", text })).document.text;
     });
   }
 

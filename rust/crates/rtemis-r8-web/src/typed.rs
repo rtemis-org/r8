@@ -26,17 +26,21 @@ use rtemis_r8::text::format_size;
 use rtemis_r8_io::{
     ReadCall, ReadTableOptions, TextForm, WriteTableOptions, unread_columns, write_table,
 };
+use rtemis_r8_lang::RecipeCall;
 use rtemis_r8_shell::document::typed::{
     ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, DistributionsAsked, ExtremesAsked,
     LevelsChange, NamesAsked, OrderAsked, PairsAsked, RelevelAsked, SampleAsked, SetAsked,
     UnpivotAsked, WriteAsked, arrays_json, binding_json, by_asked, cells_asked, columns_asked,
-    condition_asked, distributions_asked, distributions_json, extremes_asked, file_asked,
-    hash_json, names_asked, new_names_asked, order_asked, pairs_asked, refusal_json, relevel_asked,
-    sample_asked, set_asked, table_columns_json, table_json, unpivot_asked, unread_columns_json,
-    write_asked, written_json,
+    condition_asked, condition_text_json, distributions_asked, distributions_json, extremes_asked,
+    file_asked, hash_json, names_asked, new_names_asked, order_asked, pairs_asked, recipe_asked,
+    recipe_calls_json, recipe_json, recipe_names_asked, refusal_json, relevel_asked, sample_asked,
+    set_asked, table_columns_json, table_json, unpivot_asked, unread_columns_json, write_asked,
+    written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
-use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file};
+use rtemis_r8_shell::{
+    RecipeArguments, Table, Value, call_fault_text, column_summaries, read_file,
+};
 
 use crate::Host;
 use crate::given::{GiveBytes, column_of, statements};
@@ -66,6 +70,8 @@ enum Refusal {
     Core(Box<Diagnostic>),
     /// The core's refusal of an expression without a value in some rows.
     NoValue(Box<Diagnostic>, RowError),
+    /// The refusal of the entry of a recipe at this position, from 0.
+    Entry(usize, Box<Refusal>),
     /// A sentence of this crate.
     Text(String),
 }
@@ -89,8 +95,13 @@ impl From<Box<Diagnostic>> for Refusal {
 impl Refusal {
     fn json(&self) -> String {
         match self {
-            Refusal::Core(d) => refusal_json(d, None),
-            Refusal::NoValue(d, rows) => refusal_json(d, Some(rows)),
+            Refusal::Core(d) => refusal_json(d, None, None),
+            Refusal::NoValue(d, rows) => refusal_json(d, Some(rows), None),
+            Refusal::Entry(entry, refusal) => match &**refusal {
+                Refusal::Core(d) => refusal_json(d, None, Some(*entry)),
+                Refusal::NoValue(d, rows) => refusal_json(d, Some(rows), Some(*entry)),
+                other => other.json(),
+            },
             Refusal::Text(text) => message_json(text, Severity::Error),
         }
     }
@@ -598,21 +609,23 @@ impl Host {
 
     /// Keeps the table that `call` makes, whose document has its number, or gives the refusal.
     fn keep(&mut self, call: impl FnOnce(&Host) -> Result<(Held, Notes), Refusal>) -> String {
-        self.keep_read(|host| call(host).map(|(held, notes)| (held, notes, None)))
+        self.keep_read(|host| {
+            let (held, notes) = call(host)?;
+            Ok((held, notes.diagnostics(&R8Syntax), None))
+        })
     }
 
     /// [`Host::keep()`], with the form of the text file that the table was read from.
     fn keep_read(
         &mut self,
-        call: impl FnOnce(&Host) -> Result<(Held, Notes, Option<TextForm>), Refusal>,
+        call: impl FnOnce(&Host) -> Result<(Held, Vec<Diagnostic>, Option<TextForm>), Refusal>,
     ) -> String {
         told(|| match call(self) {
             Err(refusal) => refusal.json(),
-            Ok((held, notes, form)) => {
+            Ok((held, messages, form)) => {
                 self.shown += 1;
                 let (rows, columns) = (held.row_count(), held.table.columns().len());
                 self.tables.insert(self.shown, held);
-                let messages = notes.diagnostics(&R8Syntax);
                 table_json(self.shown, rows, columns, &messages, form)
             }
         })
@@ -681,6 +694,7 @@ impl Host {
             }
             let form = read.form();
             let (table, notes) = read.into_table(&Settings::default())?;
+            let notes = notes.diagnostics(&R8Syntax);
             if asked.levels.is_empty() {
                 return Ok((Held::whole(table), notes, form));
             }
@@ -729,6 +743,74 @@ impl Host {
     /// `(order, number) -> document`: the table of the rows in the order of columns.
     pub fn sort(&mut self, asked: &str, number: usize) -> String {
         self.keep_of(number, |x| x.sort(&order_asked(asked)))
+    }
+
+    /// `recipe -> document`: for each entry of the recipe of a view the columns that it reads and
+    /// the form of its condition in a filter panel, or its refusal. No table is read.
+    pub fn recipe_calls(&self, recipe: &str) -> String {
+        told(|| {
+            let entries = recipe_asked(recipe);
+            let read = |(op, r8): &(String, String)| self.session.recipe_arguments(op, r8, None);
+            recipe_calls_json(&entries.iter().map(read).collect::<Vec<_>>())
+        })
+    }
+
+    /// `(recipe, names) -> document`: the recipe with new names of columns, all of them at once,
+    /// and the rest of each entry as it is written.
+    pub fn rename_recipe(&self, asked: &str) -> String {
+        told(|| {
+            let (mut entries, NamesAsked { from, to }) = recipe_names_asked(asked);
+            let to = |name: &str| to.get(from.iter().position(|n| n == name)?).cloned();
+            for (at, (op, r8)) in entries.iter_mut().enumerate() {
+                *r8 = match RecipeCall::parse(op, r8) {
+                    Ok(call) => call.rename(&to),
+                    Err(fault) => {
+                        return refusal_json(&fault.record(&R8Syntax), None, Some(at));
+                    }
+                };
+            }
+            recipe_json(&entries)
+        })
+    }
+
+    /// `(recipe, number) -> document`: the table after each entry of the recipe, in their order,
+    /// which shares the columns, or the refusal of an entry, with its position.
+    pub fn apply_recipe(&mut self, recipe: &str, number: usize) -> String {
+        let entries = recipe_asked(recipe);
+        self.keep_read(|host| {
+            let Some(held) = host.tables.get(&number) else {
+                return Err(Refusal::Text(RELEASED.to_string()));
+            };
+            let mut made = Held {
+                table: held.table.clone(),
+                rows: held.rows.clone(),
+            };
+            let mut messages = Vec::new();
+            for (at, (op, r8)) in entries.iter().enumerate() {
+                let of = host.session.recipe_arguments(op, r8, Some(&made.table));
+                let of = of.map_err(Refusal::from).and_then(|of| match of {
+                    RecipeArguments::Filter(condition) => made.filter(&condition),
+                    RecipeArguments::Sort { by, descending } => {
+                        made.sort(&OrderAsked { by, descending })
+                    }
+                    RecipeArguments::Select { columns, .. } => {
+                        made.with_columns(|t| t.select(&strs(&columns), &Settings::default()))
+                    }
+                });
+                let (next, notes) = of.map_err(|why| Refusal::Entry(at, Box::new(why)))?;
+                messages.extend(notes.diagnostics(&R8Syntax));
+                made = next;
+            }
+            Ok((made, messages, None))
+        })
+    }
+
+    /// `expression -> document`: the text of a condition in r8.
+    pub fn condition_text(&self, asked: &str) -> String {
+        told(|| match condition_asked(asked) {
+            Ok(condition) => condition_text_json(&condition),
+            Err(refused) => refusal_json(&refused, None, None),
+        })
     }
 
     /// `(columns, number, give) -> document`: the table with columns computed from
