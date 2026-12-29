@@ -589,8 +589,8 @@ fn each_code_of_the_shell_is_reached() {
     for e in SHELL_ENTRIES {
         let reached = REFUSED.iter().any(|(_, code, ..)| *code == e.code);
         // The tests of the warnings, and those of what a chart, a rank, and an extreme
-        // refuse, are beside them.
-        let is_of_columns = ["chart_", "extreme_", "rank_"]
+        // refuse, are beside them; the core's tests reach those of an assertion.
+        let is_of_columns = ["assertion_", "chart_", "extreme_", "rank_"]
             .iter()
             .any(|of| e.code.starts_with(of));
         let is_warning = e.severity == Severity::Warning;

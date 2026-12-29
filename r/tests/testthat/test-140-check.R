@@ -190,6 +190,21 @@ test_that("a rule of the row's number or rank is read in each row", {
   expect_identical(none$rules$failed, c(0L, 0L, 0L))
 })
 
+test_that("a rule over whole columns is read once in a table without rows", {
+  x <- data.frame(a = numeric())
+  r <- r8check(x, rules = list(some = rule(n() > 0), low = rule(a < 3)))
+  expect_identical(r$rules$checked, c(1L, 0L))
+  expect_identical(r$rules$failed, c(1L, 0L))
+  expect_identical(r$problems$row, NA_integer_)
+  expect_identical(r$problems$found, "n() = 0")
+  e <- expect_error(
+    r8validate(x, rules = list(some = rule(n() > 0))),
+    class = "r8_error_report_invalid"
+  )
+  expect_match(conditionMessage(e), "some")
+  expect_identical(r8validate(x, rules = list(none = rule(n() == 0))), x)
+})
+
 test_that("a problem shows what its rule read", {
   x <- data.frame(x = c(1, 2, 3, 10), id = c(1L, 2L, 2L, 3L))
   r <- r8check(x, rules = list(s = rule(sum(x) < 10), m = rule(x <= mean(x))))

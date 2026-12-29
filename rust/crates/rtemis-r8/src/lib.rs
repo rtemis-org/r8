@@ -183,6 +183,7 @@
 pub mod abi;
 pub mod access;
 pub mod arguments;
+pub mod assertion;
 pub mod call;
 pub mod callable;
 pub mod canonical;

@@ -274,7 +274,7 @@ impl Problem {
 }
 
 /// The description of the rule `r`; `None` for a rule without one or with an empty one.
-fn description_of(r: &RuleDef) -> Option<&str> {
+pub(crate) fn description_of(r: &RuleDef) -> Option<&str> {
     r.description.as_deref().filter(|d| !d.is_empty())
 }
 
@@ -359,7 +359,7 @@ fn value_message(e: &ValueError, s: &dyn Syntax) -> String {
 }
 
 /// The columns whose cells a report withholds.
-struct Withheld<'a> {
+pub(crate) struct Withheld<'a> {
     /// The declared columns of the type that the table is a value of, none for a table of
     /// no type; `None` where that type's declaration is not found, so that every column is
     /// withheld.
@@ -369,7 +369,7 @@ struct Withheld<'a> {
 }
 
 impl<'a> Withheld<'a> {
-    fn of<A>(
+    pub(crate) fn of<A>(
         own: Option<&'a [ColumnDef]>,
         table: &'a Table<'_, A>,
         meta: &TableMetadata,
@@ -382,7 +382,7 @@ impl<'a> Withheld<'a> {
         }
     }
 
-    fn has(&self, column: &str) -> bool {
+    pub(crate) fn has(&self, column: &str) -> bool {
         self.marked.contains(column)
             || self.own.is_none_or(|own| {
                 own.iter()
@@ -608,6 +608,7 @@ fn rule_line<'a, A: Access<'a>>(
             line.problems = t
                 .found
                 .into_iter()
+                .take(limit)
                 .map(|(row, error, d)| Problem {
                     row: row.map(|r| r as u64),
                     columns: rule.columns().map(str::to_string).collect(),
@@ -811,7 +812,7 @@ pub fn summary_lines(
         }
         // A rule over whole columns, which a table of one row shows by its
         // problem alone.
-        if r.checked == 1 && (rows > 1 || (!at.is_empty() && at.iter().all(|p| p.row.is_none()))) {
+        if r.checked == 1 && (rows != 1 || (!at.is_empty() && at.iter().all(|p| p.row.is_none()))) {
             let status = match r {
                 Count { failed: 1.., .. } => "does not hold",
                 Count { errors: 1.., .. } => "has an error",
