@@ -2134,7 +2134,7 @@ impl Reduce {
 }
 
 /// The middle number of `xs`, or the mean of the two middle ones: their sum,
-/// rounded once, over 2. `xs` is not empty and holds no `NaN`; the selection
+/// rounded once, over 2, also where the sum is beyond the doubles. `xs` is not empty and holds no `NaN`; the selection
 /// reorders it.
 pub(super) fn median(xs: &mut [f64]) -> f64 {
     let n = xs.len();
@@ -2144,7 +2144,7 @@ pub(super) fn median(xs: &mut [f64]) -> f64 {
         return hi;
     }
     let lo = xs[..mid].iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    (lo + hi) / 2.0
+    lo.midpoint(hi)
 }
 
 /// The sample variance of `xs`, over n − 1: the squares of the deviations

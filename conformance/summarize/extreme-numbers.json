@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The standard deviation and the variance of numbers near the greatest and the least double.",
+  "description": "The standard deviation, the variance, and the median of numbers near the greatest and the least double.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -34,7 +34,9 @@
           {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
           {"name": "sd_present", "expr": {"sd": [{"na_rm": [{"val": ["x"]}]}]}},
           {"name": "var", "expr": {"variance": [{"val": ["x"]}]}},
-          {"name": "var_present", "expr": {"variance": [{"na_rm": [{"val": ["x"]}]}]}}
+          {"name": "var_present", "expr": {"variance": [{"na_rm": [{"val": ["x"]}]}]}},
+          {"name": "median", "expr": {"median": [{"val": ["x"]}]}},
+          {"name": "median_present", "expr": {"median": [{"na_rm": [{"val": ["x"]}]}]}}
         ]
       },
       "expect": {
@@ -44,7 +46,9 @@
           "sd": "double or missing",
           "sd_present": "double or missing",
           "var": "double or missing",
-          "var_present": "double or missing"
+          "var_present": "double or missing",
+          "median": "double or missing",
+          "median_present": "double or missing"
         },
         "first": [3, 0, 16, 5, 10, 7, 13],
         "columns": {
@@ -63,7 +67,9 @@
           "var_present": {
             "kind": "double",
             "cells": [0.0, "Infinity", "Infinity", "Infinity", 2.3335e-320, 0.0, 2.3333333333333335]
-          }
+          },
+          "median": {"kind": "double", "cells": [1.7e+308, 3.0, null, 0.0, 2e-160, 2e-300, 2.0]},
+          "median_present": {"kind": "double", "cells": [1.7e+308, 3.0, 3.0, 0.0, 2e-160, 2e-300, 2.0]}
         }
       }
     },
@@ -76,14 +82,16 @@
       "options": {
         "entries": [
           {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
-          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}}
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}},
+          {"name": "median", "expr": {"median": [{"val": ["x"]}]}}
         ]
       },
       "expect": {
-        "types": {"sd": "double or missing", "var": "double or missing"},
+        "types": {"sd": "double or missing", "var": "double or missing", "median": "double or missing"},
         "columns": {
           "sd": {"kind": "double", "cells": [1e+300]},
-          "var": {"kind": "double", "cells": ["Infinity"]}
+          "var": {"kind": "double", "cells": ["Infinity"]},
+          "median": {"kind": "double", "cells": [3.0]}
         }
       }
     },
@@ -96,12 +104,17 @@
       "options": {
         "entries": [
           {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
-          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}}
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}},
+          {"name": "median", "expr": {"median": [{"val": ["x"]}]}}
         ]
       },
       "expect": {
-        "types": {"sd": "double or missing", "var": "double or missing"},
-        "columns": {"sd": {"kind": "double", "cells": [0.0]}, "var": {"kind": "double", "cells": [0.0]}}
+        "types": {"sd": "double or missing", "var": "double or missing", "median": "double or missing"},
+        "columns": {
+          "sd": {"kind": "double", "cells": [0.0]},
+          "var": {"kind": "double", "cells": [0.0]},
+          "median": {"kind": "double", "cells": [1.7e+308]}
+        }
       }
     },
     {
@@ -113,14 +126,16 @@
       "options": {
         "entries": [
           {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
-          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}}
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}},
+          {"name": "median", "expr": {"median": [{"val": ["x"]}]}}
         ]
       },
       "expect": {
-        "types": {"sd": "double or missing", "var": "double or missing"},
+        "types": {"sd": "double or missing", "var": "double or missing", "median": "double or missing"},
         "columns": {
           "sd": {"kind": "double", "cells": [1.5275252316519467e-300]},
-          "var": {"kind": "double", "cells": [0.0]}
+          "var": {"kind": "double", "cells": [0.0]},
+          "median": {"kind": "double", "cells": [2e-300]}
         }
       }
     },
@@ -133,14 +148,16 @@
       "options": {
         "entries": [
           {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
-          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}}
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}},
+          {"name": "median", "expr": {"median": [{"val": ["x"]}]}}
         ]
       },
       "expect": {
-        "types": {"sd": "double or missing", "var": "double or missing"},
+        "types": {"sd": "double or missing", "var": "double or missing", "median": "double or missing"},
         "columns": {
           "sd": {"kind": "double", "cells": [1.5275252316519466e-160]},
-          "var": {"kind": "double", "cells": [2.3335e-320]}
+          "var": {"kind": "double", "cells": [2.3335e-320]},
+          "median": {"kind": "double", "cells": [2e-160]}
         }
       }
     },
@@ -153,13 +170,15 @@
       "options": {
         "entries": [
           {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
-          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}}
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}},
+          {"name": "median", "expr": {"median": [{"val": ["x"]}]}}
         ]
       },
       "expect": {
         "columns": {
           "sd": {"kind": "double", "cells": [1e+300, 1e+300, 1e+300]},
-          "var": {"kind": "double", "cells": ["Infinity", "Infinity", "Infinity"]}
+          "var": {"kind": "double", "cells": ["Infinity", "Infinity", "Infinity"]},
+          "median": {"kind": "double", "cells": [3.0, 3.0, 3.0]}
         }
       }
     }
