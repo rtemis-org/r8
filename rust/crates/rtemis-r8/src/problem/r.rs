@@ -1195,7 +1195,6 @@ impl Syntax for RSyntax {
                 Some(format!("factor(x, levels = c({}))", items.join(", ")))
             }
             A::FactorOfLevels { levels: None } => Some("factor(x, levels = )".to_string()),
-            A::NanToNa => Some("x[is.nan(x)] <- NA".to_string()),
             A::OneZone => Some(".POSIXct(unlist(x), tz = attr(x[[1]], \"tzone\"))".to_string()),
             // R's `round()` rounds half to even, as the permission
             // `round_to_microsecond` and the type's flag do

@@ -15,6 +15,7 @@ use super::{
 use crate::access::MISSING_CODE;
 use crate::ir::FieldType;
 use crate::memory::{MemoryRefusal, try_reserve_text, try_with_capacity, try_zeros};
+use crate::metadata::ColumnKind;
 use crate::record::{Crc32c, FORMAT, R};
 
 /// A source of a file's bytes.
@@ -343,10 +344,22 @@ impl Pass<'_> {
     /// Reads plain cells into `out`, a stage at a time, each stage a step of
     /// [`crate::progress`].
     fn plain<T: Plain>(&mut self, out: &mut [T]) -> Result<(), R8dError> {
-        for chunk in out.chunks_mut(STAGE / T::WIDTH) {
+        self.plain_with(out, |_, _| ())
+    }
+
+    /// [`Pass::plain`], which calls `each` with the position of the first cell of each
+    /// stage and its cells, while the processor's cache holds them.
+    fn plain_with<T: Plain>(
+        &mut self,
+        out: &mut [T],
+        mut each: impl FnMut(usize, &[T]),
+    ) -> Result<(), R8dError> {
+        let step = STAGE / T::WIDTH;
+        for (k, chunk) in out.chunks_mut(step).enumerate() {
             crate::progress::tick_block();
             let bytes = self.take(chunk.len() * T::WIDTH)?;
             T::get_le(bytes, chunk);
+            each(k * step, chunk);
         }
         Ok(())
     }
@@ -585,25 +598,42 @@ impl<'c> Cells<'c> {
     }
 
     /// Reads the cells of [`Buffer::Float64`] into `out`, bit for bit:
-    /// doubles, or dates or date-times held as doubles. Returns the zone of
-    /// an open date-time, `""` for an unset one.
+    /// doubles, or dates or date-times held as doubles, whose `NaN` other than the
+    /// missing cell is refused at its position. Returns the zone of an open
+    /// date-time, `""` for an unset one.
     pub fn f64s(self, out: &mut [f64]) -> Result<Option<String>, R8dError> {
         self.assert(&[Buffer::Float64], out.len());
         let (place, form, zone_prefix) = (self.place, self.form, self.zone_prefix);
-        match self.source {
+        let is_time = matches!(form.kind, ColumnKind::Date | ColumnKind::DateTime);
+        // The first cell that is `NaN` and not `NA`, refused after the checksum.
+        let mut refused = None;
+        let mut find_nan = |start: usize, cells: &[f64]| {
+            // One pass without a branch, which the cells without `NaN` and `NA` end at.
+            if is_time && refused.is_none() && cells.iter().fold(false, |any, x| any | x.is_nan()) {
+                let nan = |x: &f64| x.is_nan() && !crate::access::is_na_real(*x);
+                refused = cells.iter().position(nan).map(|i| start + i);
+            }
+        };
+        let zone = match self.source {
             Source::Buffer { src, stage, slot } => {
                 let (mut pass, prefix, crc) = Self::pass(src, stage, slot, 8 * out.len() as u64)?;
-                pass.plain(out)?;
+                pass.plain_with(out, &mut find_nan)?;
                 pass.finish(crc, place)?;
                 prefix_zone(zone_prefix, form, place, &prefix)
             }
             Source::Cell { bytes, zone } => {
                 out[0] =
                     f64::from_bits(u64::from_le_bytes(bytes[..8].try_into().expect("8 bytes")));
+                find_nan(0, &out[..1]);
                 Ok(zone.map(str::to_string))
             }
             Source::Text(_) | Source::None => Err(not_read_error(place)),
+        }?;
+        if let Some(at) = refused {
+            let why = "holds NaN, which is no date and no missing cell of a file";
+            return Err(cell_error(place, at, why.to_string()));
         }
+        Ok(zone)
     }
 
     /// Reads the cells of a vector of dates into `out`, each its days since
@@ -919,14 +949,25 @@ mod tests {
     /// The cells `x` of a column `at` of the kind `kind`, held in `buffer`, as
     /// `read` reads them.
     fn read_column<const N: usize, T>(
-        kind: crate::metadata::ColumnKind,
+        kind: ColumnKind,
         buffer: Buffer,
         x: &[[u8; N]],
         read: impl FnOnce(Cells<'_>) -> Result<T, R8dError>,
     ) -> Result<T, R8dError> {
-        let bytes = x.as_flattened();
         let mut crc = Crc32c::new();
-        crc.update(bytes);
+        crc.update(x.as_flattened());
+        read_column_of(kind, buffer, x, crc.finish(), read)
+    }
+
+    /// [`read_column`] of a file whose checksum of the column is `crc`.
+    fn read_column_of<const N: usize, T>(
+        kind: ColumnKind,
+        buffer: Buffer,
+        x: &[[u8; N]],
+        crc: u32,
+        read: impl FnOnce(Cells<'_>) -> Result<T, R8dError>,
+    ) -> Result<T, R8dError> {
+        let bytes = x.as_flattened();
         read(Cells {
             ty: &kind.default_type().unwrap(),
             form: Form {
@@ -944,17 +985,48 @@ mod tests {
                 slot: Slot {
                     offset: 0,
                     len: bytes.len() as u64,
-                    crc: crc.finish(),
+                    crc,
                 },
             },
         })
+    }
+
+    /// A `NaN` of a date or a date-time that another writer put in a file is refused at
+    /// its first row, also past the first stage, and a file that does not match its
+    /// checksum is refused as damaged before any cell of it.
+    #[test]
+    fn a_nan_of_a_date_is_refused_after_the_checksum() {
+        let at = STAGE / 8 + 5;
+        let mut x = vec![1.0f64; 3 * STAGE / 8];
+        x[2] = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+        x[at] = f64::NAN;
+        x[at + STAGE / 8] = f64::NAN;
+        let cells: Vec<_> = x.iter().map(|x| x.to_le_bytes()).collect();
+        let mut out = vec![0.0; x.len()];
+        for kind in [ColumnKind::Date, ColumnKind::DateTime] {
+            match read_column(kind, Buffer::Float64, &cells, |c| c.f64s(&mut out)) {
+                Err(R8dError::Cell(c)) => assert_eq!((c.code, c.at), ("r8d_cells", at as u64)),
+                other => panic!("{other:?}"),
+            }
+            let damaged = read_column_of(kind, Buffer::Float64, &cells, 0, |c| c.f64s(&mut out));
+            assert!(
+                matches!(damaged, Err(R8dError::Checksum(Some(_)))),
+                "{damaged:?}"
+            );
+        }
+        // A double holds a `NaN`.
+        let read = read_column(ColumnKind::Double, Buffer::Float64, &cells, |c| {
+            c.f64s(&mut out)
+        });
+        assert_eq!(read, Ok(None));
+        assert!(out[at].is_nan());
     }
 
     /// Dates and date-times read as days and microseconds from either buffer, and
     /// a double that has no whole form is refused at its row, never rounded.
     #[test]
     fn dates_read_as_whole_days_and_microseconds() {
-        use crate::metadata::ColumnKind::{Date, DateTime};
+        use ColumnKind::{Date, DateTime};
         let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
         let days = |x: &[f64]| {
             let mut out = vec![0; x.len()];
@@ -982,6 +1054,16 @@ mod tests {
         }
         for x in [0.000_000_5, f64::NAN, f64::INFINITY, 4.6e9] {
             assert_eq!(row(micros(&[0.0, x]).unwrap_err()), refused, "{x}");
+        }
+        // Read as they are held, a `NaN` other than the missing cell is refused too.
+        for kind in [Date, DateTime] {
+            let mut out = [0.0; 3];
+            let mut read = |x: f64| {
+                let cells = [0.5, na, x].map(f64::to_le_bytes);
+                read_column(kind, Buffer::Float64, &cells, |c| c.f64s(&mut out)).map(|_| ())
+            };
+            assert_eq!(read(1.0), Ok(()));
+            assert_eq!(row(read(f64::NAN).unwrap_err()).1, 2);
         }
         let held = [7i32, i32::MIN].map(i32::to_le_bytes);
         let mut out = [0; 2];

@@ -1137,7 +1137,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
         if !checked.errors.is_empty() {
             return Ok(list!(errors = value_errors(&checked.errors)));
         }
-        let value = crate::construct::assemble(ws, &q, "", lookup)?;
+        let value = crate::construct::assemble(ws, &q, "", false, lookup)?;
         crate::conversion::note(
             crate::conversion::given_values_of_type(type_name, ""),
             checked.changes,

@@ -335,6 +335,9 @@ class Struct(_core.Value, metaclass=StructMeta):
 
     A call that gives a value outside the declaration raises `ValidationError`, which
     names each problem.
+
+    `==` of two values is whether both are of one type and hold equal fields. Two missing
+    values are equal, a `NaN` included, since both read as `r8.missing`.
     """
 
 

@@ -35,7 +35,7 @@ use crate::missing::missing;
 use crate::refused;
 use crate::table::{At, Column, Items, position};
 use crate::types::field_type;
-use crate::value::{invalid, raised};
+use crate::value::{invalid, losses, raised, report};
 
 /// The code of a missing label.
 const MISSING_CODE: i32 = i32::MIN;
@@ -182,11 +182,13 @@ fn constructed(
         }
     })?;
     let (x, cache) = (Arg::new(&node), &mut RuleCache::new());
-    // The call states the levels, so that no message reports their use.
+    // The call states the levels, so that no message reports their use; one reports the
+    // `NaN` that become missing labels.
     let found = check_argument_access(x, "labels", &ty, docs, cache, Options::default());
     if !found.errors.is_empty() {
         return Err(refused_labels(&found.errors));
     }
+    report(py, class, losses(found.changes))?;
     match Cell::of(x, &ty, &Within::session(docs)) {
         Ok(Cell::Column(x)) => Ok(Labels::new(Arc::unwrap_or_clone(x), Objects::new())),
         // The cell of a factor is a column.

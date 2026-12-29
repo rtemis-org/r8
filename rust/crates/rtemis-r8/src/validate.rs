@@ -476,6 +476,13 @@ pub enum Converted {
         /// What the items are.
         of: Items,
     },
+    /// `count` cells of `NaN` given for a type that is no double, stored as missing
+    /// values without the reason "NaN", which its storage does not hold
+    /// (`stored_as_missing`).
+    Missing {
+        /// The number of items.
+        count: u64,
+    },
     /// `count` texts, each the label of a level of the factor's type or a
     /// missing text, stored as the codes of a factor of the declared levels
     /// (`stored_as_factor`), as R's character vector given for a factor.
@@ -561,6 +568,7 @@ impl Converted {
         match self {
             Converted::Integers { count }
             | Converted::Doubles { count, .. }
+            | Converted::Missing { count }
             | Converted::Factor { count }
             | Converted::Map { count, .. }
             | Converted::Rounded { count }
@@ -596,9 +604,10 @@ pub struct Change {
 impl Change {
     /// Whether a permission argument of the call asked for the change
     /// (`reorder_levels`, `round_to_microsecond`, `convert_zones`,
-    /// `remove_attributes`, `drop_members`): a reorder of a factor's levels, a
+    /// `remove_attributes`, `drop_members`), or one that loses a part of the value
+    /// (`stored_as_missing`): a reorder of a factor's levels, a
     /// rounding to the microsecond, another zone, a removal of attributes, or a
-    /// member dropped, which every call reports. A change of storage, which the
+    /// member dropped, and a `NaN` stored without its reason, which every call reports. A change of storage, which the
     /// type determines, a sort of a map's names, which changes only the order
     /// in which they print, and a table stored as a data frame, which keeps
     /// every column and row, are not: a call whose purpose is conversion and
@@ -611,6 +620,7 @@ impl Change {
                 | Converted::Rounded { .. }
                 | Converted::Zone { .. }
                 | Converted::Attributes { .. }
+                | Converted::Missing { .. }
                 | Converted::Member
         )
     }
@@ -1988,7 +1998,9 @@ impl<'l> Validator<'l, '_> {
             // `NaN` is a missing value of a double.
             let is_nan =
                 || matches!(**inner, FieldType::Double(_)) && v.double().is_ok_and(|x| x.is_nan());
-            if !v.is_null_of(inner) && !is_nan() {
+            if v.is_null_of(inner) {
+                self.nan_as_missing(inner, v, 1, path);
+            } else if !is_nan() {
                 self.value(inner, v, path);
             }
             return;
@@ -2832,6 +2844,15 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
+    /// The change of the `NaN` of `n` items of the type `inner` that the host reads as
+    /// missing values, whose reason the storage does not hold (`stored_as_missing`).
+    fn nan_as_missing<'a, A: Access<'a>>(&mut self, inner: &FieldType, v: A, n: usize, path: &P) {
+        let count = v.count_nan_as_missing(inner, n) as u64;
+        if count > 0 {
+            self.change("stored_as_missing", path, Converted::Missing { count });
+        }
+    }
+
     /// The change of storage of `n` items of the scalar type `inner`, or of a
     /// factor, that the host form holds as `held` ([`Access::storage`]): whole
     /// numbers held as doubles for an integer type (`stored_as_integer`),
@@ -2847,6 +2868,7 @@ impl<'l> Validator<'l, '_> {
     /// storage too: `class_dropped` for a subclass, `class_reordered` for the
     /// classes in another order.
     fn storage<'a, A: Access<'a>>(&mut self, inner: &FieldType, v: A, n: usize, path: &P) {
+        self.nan_as_missing(inner, v, n, path);
         let count = n as u64;
         let held = v.storage();
         if let Some(class) = v.held_class(inner) {

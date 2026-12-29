@@ -117,7 +117,9 @@ type_logical <- function(..., allow_missing = FALSE) {
 #' (`stored_as_integer`); a double of another value is refused. `whole_doubles = TRUE` declares the conversion, which
 #' is then made without a message: the type of a count that R code often
 #' writes as `10` rather than `10L`. `-0` is stored as `0L`, and `NA_real_` as
-#' `NA_integer_` where the type admits a missing value.
+#' `NA_integer_` where the type admits a missing value. So is `NaN`, and an
+#' `r8_conversion` message counts the values that are `NaN`
+#' (`stored_as_missing`).
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -164,7 +166,8 @@ type_integer <- function(
 #' every language: R writes `c(1L, 4L, 5L)` as `[0, 3, 4]`. A position from 1
 #' is at least 1; 0, a negative number, and, without `allow_missing = TRUE`, `NA` are
 #' refused. A whole double is stored as an integer, and the change prints an
-#' `r8_conversion` message (`stored_as_integer`).
+#' `r8_conversion` message (`stored_as_integer`). With `allow_missing = TRUE`, a
+#' `NaN` is stored as `NA`, with a message (`stored_as_missing`).
 #'
 #' The type takes no bounds. A rule bounds positions by a count:
 #' `in_bounds(p, n)` holds when each position of `p` names one of `n`
@@ -407,8 +410,8 @@ type_directory <- function(..., must_contain = NULL) {
 #' `type_vec(type_date())` declares a vector of dates. A `Date` of a
 #' subclass, such as `data.table`'s `IDate`, is stored as a `Date`, with a
 #' message that names the classes given (`class_dropped`). `NA` is a missing
-#' value, which `allow_missing = TRUE` admits; any other `NaN`, such as the `mean()` of
-#' no dates, is refused (`nan_value`).
+#' value, which `allow_missing = TRUE` admits; `NaN`, such as the `mean()` of
+#' no dates, is stored as `NA`, with a message (`stored_as_missing`).
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -456,8 +459,8 @@ type_date <- function(..., allow_missing = FALSE) {
 #' A `POSIXct` of a subclass, or of the classes `c("POSIXt", "POSIXct")`, is
 #' stored with the classes `c("POSIXct", "POSIXt")`, with a message that names
 #' the classes given (`class_dropped`, `class_reordered`). `NA` is a missing
-#' value, which `allow_missing = TRUE` admits; any other `NaN` is refused
-#' (`nan_value`).
+#' value, which `allow_missing = TRUE` admits; `NaN` is stored as `NA`, with a
+#' message (`stored_as_missing`).
 #'
 #' A double of seconds that is not a whole number of microseconds, such as
 #' some results of `t + 0.001`, is refused with `not_microsecond`.
@@ -555,7 +558,7 @@ type_posixct_open <- function(
 #' double of whole microseconds from the civil reading 1970-01-01 00:00:00, `NA`
 #' for a missing value, which `allow_missing = TRUE` admits, from 1827-04-16
 #' 00:06:12.629505 to 2112-09-17 23:53:47.370495, the range of [type_posixct()]
-#' read as civil readings; any other `NaN` is refused (`nan_value`). A document
+#' read as civil readings; `NaN` is stored as `NA`, with a message (`stored_as_missing`). A document
 #' writes it as `YYYY-MM-DDTHH:MM:SS.ffffff`, without a zone. An instant reads
 #' as a civil date-time in a zone ([r8as_civil()]), and a civil date-time as an
 #' instant in a zone ([r8as_instant()]); a `POSIXct` given for this type is

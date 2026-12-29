@@ -476,3 +476,24 @@ fn counts_of_microseconds_read_as_the_items_do() {
         assert!(write(&y).is_err());
     }
 }
+
+#[test]
+fn a_nan_equals_a_missing_cell_where_the_reasons_do_not_count() {
+    let na = f64::from_bits(NA_DOUBLE_BITS);
+    let (nan, missing) = ([1.0, f64::NAN], [1.0, na]);
+    let column = |x: [f64; 2]| OwnedColumn::Double(x.to_vec().into());
+    assert!(column(nan) != column(missing));
+    assert!(column(nan).equal_but_reasons(&column(missing)));
+    assert!(!column(nan).equal_but_reasons(&column([1.0, 2.0])));
+    // An integer holds neither the `NaN` nor its reason.
+    let (integers, doubles) = (FieldType::Integer(Default::default()), column(nan));
+    let v = OwnedView::of_column(&doubles);
+    let mut read = Vec::new();
+    v.each_integer(2, |_, x| read.push(x.ok().flatten()));
+    assert_eq!(read, [Some(1), None]);
+    assert_eq!(v.count_nan_as_missing(&integers, 2), 1);
+    assert_eq!(
+        OwnedView::of_column(&column(missing)).count_nan_as_missing(&integers, 2),
+        0
+    );
+}

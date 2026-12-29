@@ -35,7 +35,7 @@ use crate::categorical::column_object;
 use crate::declare::{attributes_of, declined_record, equality, first_bytes, registry};
 use crate::given::{Arg, Columns};
 use crate::operations::{own_type, unknown_column};
-use crate::value::{held_class, invalid, raised, report, undeclared};
+use crate::value::{held_class, invalid, losses, raised, report, undeclared};
 use crate::view::without_kind;
 use crate::{argument_problem, coded, exception};
 
@@ -246,15 +246,22 @@ fn type_of_cells(py: Python<'_>, d: &TableType, name: &str, n: &Node) -> PyResul
 }
 
 /// The cells `n` of the column `name`, which the open type `d` does not declare, stored
-/// as their own class: logicals where no cell states one.
-fn undeclared_column(py: Python<'_>, d: &TableType, name: &str, n: Node) -> PyResult<Node> {
+/// as their own class: logicals where no cell states one; with the changes that lose a
+/// part of the cells ([`losses()`]).
+fn undeclared_column(
+    py: Python<'_>,
+    d: &TableType,
+    name: &str,
+    n: Node,
+) -> PyResult<(Node, Vec<Change>)> {
     if matches!(n, Node::Held(Cell::Column(_) | Cell::List(_))) {
-        return Ok(n);
+        return Ok((n, Vec::new()));
     }
     let rows = length(&n).unwrap_or(0);
     let own = type_of_cells(py, d, name, &n)?;
-    let (made, _) = column_of(py, d, name, &n, own, rows, Options::default())?;
-    Ok(Cell::column(made).map_or(n, Node::Held))
+    let (made, changes) = column_of(py, d, name, &n, own, rows, Options::default())?;
+    let made = Cell::column(made).map_or(n, Node::Held);
+    Ok((made, losses(changes)))
 }
 
 /// The `rows` cells `n` of the column `name` of a table of the type `d`, stored as the
@@ -351,6 +358,7 @@ fn made(
 ) -> PyResult<Table> {
     let defs = d.columns();
     let mut columns = Vec::new();
+    let mut changes = Vec::new();
     for (key, x) in given.into_iter().flatten() {
         let key: String = key.extract()?;
         let attribute = |a: &Py<PyString>| a.bind(py).to_cow().is_ok_and(|a| a == key);
@@ -360,7 +368,9 @@ fn made(
         let name = def.map_or(key, |c| c.name.to_string());
         let mut n = captured(&d.of, &name, &x)?;
         if def.is_none() && d.of.def().open {
-            n = undeclared_column(py, &d.of, &name, n)?;
+            let (made, lost) = undeclared_column(py, &d.of, &name, n)?;
+            n = made;
+            changes.extend(lost);
         }
         columns.push((name, n));
     }
@@ -372,7 +382,8 @@ fn made(
     let name = d.of.name();
     let x = Table::from_access(Arg::Table(&call), name, &d.docs, Options::default());
     let (x, notes) = x.map_err(|e| unmade(py, &d.of, e.why(), &e.diagnostic(&PythonSyntax)))?;
-    report(py, name, notes.changes)?;
+    changes.extend(notes.changes);
+    report(py, name, changes)?;
     Ok(x)
 }
 
@@ -520,7 +531,9 @@ impl TableValue {
 
     /// Another object is not equal to a table, by Python's own `==`.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        equality(other, |o: &Bound<'_, TableValue>| self.0 == o.get().0)
+        equality(other, |o: &Bound<'_, TableValue>| {
+            self.0.equal_but_reasons(&o.get().0)
+        })
     }
 
     /// The table itself, which never changes.

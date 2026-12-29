@@ -23,7 +23,7 @@ an offset. R holds it in R8's class \code{r8_civil_datetime} (\code{\link[=r8as_
 double of whole microseconds from the civil reading 1970-01-01 00:00:00, \code{NA}
 for a missing value, which \code{allow_missing = TRUE} admits, from 1827-04-16
 00:06:12.629505 to 2112-09-17 23:53:47.370495, the range of \code{\link[=type_posixct]{type_posixct()}}
-read as civil readings; any other \code{NaN} is refused (\code{nan_value}). A document
+read as civil readings; \code{NaN} is stored as \code{NA}, with a message (\code{stored_as_missing}). A document
 writes it as \code{YYYY-MM-DDTHH:MM:SS.ffffff}, without a zone. An instant reads
 as a civil date-time in a zone (\code{\link[=r8as_civil]{r8as_civil()}}), and a civil date-time as an
 instant in a zone (\code{\link[=r8as_instant]{r8as_instant()}}); a \code{POSIXct} given for this type is

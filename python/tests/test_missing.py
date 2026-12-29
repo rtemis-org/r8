@@ -1,6 +1,7 @@
 """`r8.missing`, the missing value of a scalar type, and `r8.is_missing()`."""
 
 import copy
+import logging
 import operator
 import pickle
 from collections.abc import Callable
@@ -13,6 +14,7 @@ import numpy as np
 import pytest
 
 from rtemis import r8
+from rtemis.r8 import _core
 
 missing: Any = r8.missing
 AT = datetime(2026, 7, 1, 9, 30, tzinfo=ZoneInfo("Europe/Athens"))
@@ -84,7 +86,9 @@ def test_a_number_and_a_condition_are_refused() -> None:
 def test_is_missing_tests_one_value() -> None:
     assert r8.is_missing(missing)
     x = Visits(age=[1, 2])
-    for other in (None, float("nan"), np.float64(1), "missing", x):
+    for nan in (float("nan"), np.float64("nan"), np.float32("nan")):
+        assert r8.is_missing(nan) is True
+    for other in (None, float("inf"), np.float64(1), "missing", x):
         assert not r8.is_missing(other)
     labels = r8.Categorical(["a"], ["a"])
     for several in ([missing], (missing,), np.array([1]), x["age"], labels):
@@ -167,7 +171,7 @@ def test_a_type_admits_the_missing_value(tmp_path: Path) -> None:
     assert r8.read(tmp_path / "x.r8d") == x
     assert r8.from_json(Dose, r8.to_json(x)) == x
     doses = Doses(mg=[1.0, missing, None, float("nan")])  # ty: ignore
-    assert doses["mg"][1] is missing and doses["mg"][2] is missing
+    assert list(doses["mg"]) == [1, missing, missing, missing]
     r8.write(doses, tmp_path / "doses.r8d")
     assert r8.read(tmp_path / "doses.r8d") == doses
 
@@ -214,3 +218,136 @@ def test_a_function_of_map_returns_a_missing_value() -> None:
     several = r8.type_vec(r8.type_integer(allow_missing=True))
     made = x.map(lambda v: [missing, 1], return_type=several)
     assert list(made["age"]) == [missing, 1]
+
+
+nan: Any = float("nan")
+
+
+@pytest.fixture
+def log(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+    """The messages of the package."""
+    caplog.set_level(logging.INFO, "rtemis.r8")
+    return caplog
+
+
+class Reading(r8.Struct, namespace="missing"):
+    crp: float | r8.Missing = r8.type_double(allow_missing=True)
+    age: int | r8.Missing = r8.type_integer(allow_missing=True)
+    site: str | r8.Missing = r8.type_character(allow_missing=True)
+    day: date | r8.Missing = r8.type_date(allow_missing=True)
+
+
+class Readings(r8.Table, namespace="missing", open=True):
+    crp: r8.Vec[float | r8.Missing] = r8.column(r8.type_double(allow_missing=True))
+    age: r8.Vec[int | r8.Missing] = r8.column(r8.type_integer(allow_missing=True))
+
+
+open_readings: Any = Readings
+
+
+@pytest.mark.parametrize("given", [nan, np.float64("nan")])
+def test_a_field_of_each_type_takes_nan(
+    given: Any, log: pytest.LogCaptureFixture
+) -> None:
+    x = Reading(crp=given, age=1, site="a", day=date(2026, 1, 1))
+    assert x.crp is missing and "crp=missing" in repr(x)
+    # A double holds the reason, so nothing is stated.
+    assert log.text == ""
+    x = Reading(crp=1, age=given, site=given, day=given)
+    assert [x.age, x.site, x.day] == [missing] * 3
+    text = log.text
+    assert "NaN values stored as missing" in text
+    assert "[stored_as_missing]" in text
+
+
+def test_a_field_that_admits_no_missing_value_refuses_nan() -> None:
+    for name in ("age", "site", "at"):
+        text = refused("na_value", Visit, **{name: nan})
+        assert "Received: nan" in text and "`allow_missing=True`" in text
+    assert "`allow_missing=True`" in refused("nan_value", Visit, crp=nan)
+
+
+@pytest.mark.parametrize(
+    "ages",
+    [
+        [1, nan, None, missing],
+        [1.0, np.float64("nan"), None, missing],
+        np.ma.array([1.0, nan, 3.0, 4.0], mask=[0, 0, 1, 1]),
+    ],
+    ids=["ints", "floats", "masked"],
+)
+def test_a_column_of_integers_takes_nan_as_missing(
+    ages: Any, log: pytest.LogCaptureFixture
+) -> None:
+    x = open_readings(crp=[1, nan, None, 4], age=ages)
+    assert list(x["age"]) == [1, missing, missing, missing]
+    assert "a NaN stored as missing" in log.text
+    assert "`allow_missing=True`" in refused("missing_value", Visits, age=[1, nan])
+
+
+def test_a_vec_of_doubles_gives_its_nan_to_integers(
+    log: pytest.LogCaptureFixture,
+) -> None:
+    doubles = open_readings(crp=[1.0, nan], age=[1, 2])["crp"]
+    assert list(open_readings(crp=doubles, age=doubles)["age"]) == [1, missing]
+    assert "[stored_as_missing]" in log.text
+
+
+def test_a_column_that_no_type_declares_takes_nan(
+    log: pytest.LogCaptureFixture,
+) -> None:
+    x = open_readings(crp=[1, 2], age=[1, 2], n=[1, nan], none=[nan, None])
+    assert log.text == ""
+    assert list(x["n"]) == [1.0, missing] and type(x["n"][0]) is float
+    assert list(x["none"]) == [missing, missing]
+    x = open_readings(crp=[1, 2], age=[1, 2], arm=["a", nan], is_in=[nan, True])
+    assert list(x["arm"]) == ["a", missing] and list(x["is_in"]) == [missing, True]
+    assert "`arm` and `is_in`: NaN values stored" in log.text
+
+
+def test_labels_take_nan(log: pytest.LogCaptureFixture) -> None:
+    labels = r8.Categorical(["a", nan], levels=["a", "b"])
+    assert list(labels) == ["a", missing]
+    assert "a NaN stored as missing" in log.text
+    assert list(Dose(mg=1, arms=["b", nan]).arms) == ["b", missing]
+    assert "Received: a `float`" in refused(
+        "type_mismatch", r8.Categorical, ["a", 1.0, nan], levels=["a"]
+    )
+
+
+def test_numpy_reads_nan_and_refuses_another_missing_value() -> None:
+    given = np.array([1.0, nan])
+    x = open_readings(crp=given, age=[1, 2])
+    read = np.asarray(x["crp"])
+    assert np.shares_memory(read, np.asarray(x["crp"]))
+    assert read[0] == 1 and np.isnan(read[1])
+    y = open_readings(crp=[1.0, missing], age=[1, missing])
+    with pytest.raises(BufferError, match="no missing values other than NaN"):
+        np.asarray(y["crp"])
+    with pytest.raises(BufferError, match="no missing values to be read"):
+        np.asarray(y["age"])
+
+
+def test_two_reasons_are_equal_and_have_two_hashes(tmp_path: Path) -> None:
+    x = open_readings(crp=[1.0, nan], age=[1, 2])
+    y = open_readings(crp=[1.0, missing], age=[1, 2])
+    assert x == y and x["crp"] == y["crp"]
+    assert hash(x["crp"]) == hash(y["crp"])
+    assert x["crp"] != open_readings(crp=[1.0, 2.0], age=[1, 2])["crp"]
+    assert _core.content_hash(x) != _core.content_hash(y)
+    of: Any = {"age": 1, "site": "a", "day": date(2026, 1, 1)}
+    a, b = Reading(crp=nan, **of), Reading(crp=missing, **of)
+    assert a == b and b == a and a != Reading(crp=1, **of)
+    assert _core.content_hash(a) != _core.content_hash(b)
+    # A file keeps the reason.
+    r8.write(x, tmp_path / "x.r8d")
+    assert _core.content_hash(r8.read(tmp_path / "x.r8d")) == _core.content_hash(x)
+
+
+def test_a_table_counts_nan_as_missing() -> None:
+    x = open_readings(crp=[1.0, nan, missing, nan], age=[1, 2, 3, 4])
+    assert "3 missing" in repr(x) and "NaN" in repr(x)
+    assert x.filter("is_missing(crp)").rows == 3
+    assert x.deduplicate(by="crp").rows == 2
+    assert "is_missing()" in refused("template_value", x.filter, t"crp > {nan}")
+    assert "is_missing()" in refused("template_value", x.filter, t"crp > {missing}")

@@ -8,18 +8,22 @@ use crate::hash::double_bits;
 use crate::table::owned::OwnedColumn;
 
 /// Whether the cells `a` and `b` are equal, item by item, as the fields of two values
-/// are ([`crate::equal::equal_access()`]): a missing item equals a missing one, a `NaN`
-/// a `NaN`, and `-0.0` `0.0`. Items of two types are unequal, such as `1` of integers
+/// are ([`crate::equal::equal_access_but_reasons()`]): a missing item equals a missing
+/// one, a `NaN` included, and `-0.0` `0.0`. Items of two types are unequal, such as `1` of integers
 /// and `1.0` of doubles.
 pub fn equal_cells(a: &[Cell], b: &[Cell]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| equal(a, b))
 }
 
+/// Whether the cell is missing, for any reason.
+fn is_missing(x: &Cell) -> bool {
+    matches!(x, Cell::Missing) || matches!(x, Cell::Double(x) if x.is_nan())
+}
+
 fn equal(a: &Cell, b: &Cell) -> bool {
     match (a, b) {
-        (Cell::Omitted, Cell::Omitted)
-        | (Cell::Absent, Cell::Absent)
-        | (Cell::Missing, Cell::Missing) => true,
+        (a, b) if is_missing(a) || is_missing(b) => is_missing(a) && is_missing(b),
+        (Cell::Omitted, Cell::Omitted) | (Cell::Absent, Cell::Absent) => true,
         (Cell::Logical(a), Cell::Logical(b)) => a == b,
         (Cell::Integer(a), Cell::Integer(b))
         | (Cell::Position(a), Cell::Position(b))
@@ -29,24 +33,24 @@ fn equal(a: &Cell, b: &Cell) -> bool {
         (Cell::Datetime(a), Cell::Datetime(b)) => a.micros == b.micros,
         (Cell::Text(a), Cell::Text(b)) => a == b,
         (Cell::Raw(a), Cell::Raw(b)) => a == b,
-        (Cell::Column(a), Cell::Column(b)) => a == b,
+        (Cell::Column(a), Cell::Column(b)) => a.equal_but_reasons(b),
         (Cell::List(a), Cell::List(b)) => equal_cells(a.items(), b.items()),
         (Cell::Map(a), Cell::Map(b)) => a.names() == b.names() && equal(a.values(), b.values()),
         (Cell::Dense(a), Cell::Dense(b)) => {
-            a.shape() == b.shape() && a.names() == b.names() && a.data() == b.data()
+            a.shape() == b.shape() && a.names() == b.names() && a.data().equal_but_reasons(b.data())
         }
         (Cell::Sparse(a), Cell::Sparse(b)) => {
             a.shape() == b.shape()
                 && a.offsets() == b.offsets()
                 && a.rows() == b.rows()
                 && a.names() == b.names()
-                && a.data() == b.data()
+                && a.data().equal_but_reasons(b.data())
         }
         (Cell::SemiStructured(a), Cell::SemiStructured(b)) => a.value() == b.value(),
         (Cell::File(a), Cell::File(b)) => a == b,
         (Cell::Directory(a), Cell::Directory(b)) => a == b,
-        (Cell::Table(a), Cell::Table(b)) => a == b,
-        (Cell::Value(a), Cell::Value(b)) => a == b,
+        (Cell::Table(a), Cell::Table(b)) => a.equal_but_reasons(b),
+        (Cell::Value(a), Cell::Value(b)) => a.equal_but_reasons(b),
         _ => false,
     }
 }
@@ -56,6 +60,7 @@ fn equal(a: &Cell, b: &Cell) -> bool {
 pub fn hash_cells(cells: &[Cell], h: &mut impl Hasher) {
     cells.len().hash(h);
     for x in cells {
+        let x = if is_missing(x) { &Cell::Missing } else { x };
         std::mem::discriminant(x).hash(h);
         match x {
             Cell::Logical(x) => x.hash(h),
@@ -90,10 +95,8 @@ pub fn hash_column(x: &OwnedColumn, h: &mut impl Hasher) {
         OwnedColumn::Logical(x) => x.cells()[..].hash(h),
         OwnedColumn::Integer(x) | OwnedColumn::Date(x) => x[..].hash(h),
         OwnedColumn::Double(x) => {
-            for &x in &x[..] {
-                // A missing item is a `NaN` of its own bits.
-                (crate::access::is_na_real(x), double_bits(x)).hash(h);
-            }
+            // A missing item is a `NaN` of its own bits, and enters as every `NaN`.
+            x.iter().for_each(|&x| double_bits(x).hash(h));
         }
         OwnedColumn::Character(text) => (0..text.len()).for_each(|i| text.get(i).hash(h)),
         OwnedColumn::DateTime(x) => x.cells()[..].hash(h),
@@ -127,6 +130,11 @@ mod tests {
         let alike = [
             (Cell::double(0.0), Cell::double(-0.0)),
             (Cell::double(f64::NAN), Cell::double(-f64::NAN)),
+            (Cell::double(f64::NAN), Cell::Missing),
+            (
+                doubles(vec![f64::NAN]),
+                doubles(vec![f64::from_bits(crate::abi::NA_DOUBLE_BITS)]),
+            ),
             (doubles(vec![0.0, 1.0]), doubles(vec![-0.0, 1.0])),
             (zone("Asia/Tokyo"), zone("Europe/Paris")),
             (
