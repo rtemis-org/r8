@@ -58,6 +58,9 @@ impl SyntaxError {
             K::EntryRepeated { .. }
                 | K::ArgumentRepeated { .. }
                 | K::MetadataNotFirst
+                | K::ArgumentsNotFirst
+                | K::ScriptArgumentRepeated { .. }
+                | K::AttributeRepeated { .. }
                 | K::RationaleMisplaced(_)
                 | K::MetadataValue { .. }
                 | K::MetadataInvalid { .. }
@@ -344,6 +347,7 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
             return Some((at.start..name, String::new()));
         }
         // A comment stands above any statement, and after one.
+        K::AttributeUnknown { word, known } => nearest(word, known.iter().copied())?.to_string(),
         K::RationaleMisplaced(AboveUnnamed | AboveClosingBrace) if !held.contains('\n') => {
             held.replacen("///", "#", 1)
         }
@@ -425,6 +429,13 @@ fn rationale_fault(place: RationalePlace) -> Fault {
                 Part::Token("#"),
             ]));
         }
+        RationalePlace::InArgument => {
+            let whole = "on a line of its own, above the name of an argument and its attributes";
+            return must(Part::Token("///"), "must stand", whole).hint(phrase([
+                Part::Words("move the line above the argument, or write a comment there with "),
+                Part::Token("#"),
+            ]));
+        }
         RationalePlace::AboveEmptyLine => (
             "above an empty line",
             "remove the empty line below it, or write a comment with ",
@@ -484,6 +495,12 @@ fn code(kind: &K) -> &'static str {
         K::WorkflowNested => "workflow_nested",
         K::ParameterRepeated { .. } => "parameter_repeated",
         K::MetadataNotFirst => "metadata_not_first",
+        K::ArgumentsNotFirst => "args_not_first",
+        K::ScriptArgumentRepeated { .. } => "script_argument_repeated",
+        K::ScriptArgumentReserved => "script_argument_reserved",
+        K::AttributeUnknown { .. } => "attribute_unknown",
+        K::AttributeRepeated { .. } => "attribute_repeated",
+        K::AttributeValue { .. } => "attribute_value",
         K::MetadataValue { .. } => "metadata_value",
         K::MetadataInvalid { error, .. } => error.code,
         K::PipedNameWithoutCall { .. } => "pipe_without_call",
@@ -534,6 +551,11 @@ fn fault(kind: &K) -> Fault {
             ..
         } => must("a parameter", "must state", "its type")
             .hint(phrase([Words("write "), Token("reads: File")])),
+        K::Unexpected {
+            expected: ExpectedPart::TypeOfArgument,
+            ..
+        } => must("an argument", "must state", "its type")
+            .hint(phrase([Words("write "), Token("min_age: integer")])),
         K::Unexpected {
             expected: ExpectedPart::ValueOfConstant,
             ..
@@ -630,6 +652,58 @@ fn fault(kind: &K) -> Fault {
             "once, at the top of the text",
         )
         .hint("move the block above every other line of code, or join it with the block there"),
+        K::ArgumentsNotFirst => must(
+            phrase([Words("the block "), Token("args")]),
+            "must stand",
+            phrase([
+                Words("once, at the top of the text, or directly below the block "),
+                Token("metadata"),
+                Words(" where the text has one"),
+            ]),
+        )
+        .hint("move the block above every other line of code, or join it with the block there"),
+        K::ScriptArgumentRepeated { name: n } => must(
+            phrase([Words("the argument "), name(n)]),
+            "must be",
+            "declared once",
+        )
+        .hint("give one of the two another name"),
+        K::ScriptArgumentReserved => must(
+            phrase([Words("the argument "), name("help")]),
+            "must have",
+            phrase([
+                Words("another name, since "),
+                Token("r8 study.r8 --help"),
+                Words(" prints the help of the script"),
+            ]),
+        )
+        .hint("choose another name"),
+        K::AttributeUnknown { word, known } => {
+            let known = known.iter().map(|w| Token(w)).collect();
+            must(
+                phrase([Words("the attribute "), name(word)]),
+                "must be",
+                Part::Series(known, "or"),
+            )
+        }
+        K::AttributeRepeated { word } => must(
+            phrase([Words("the attribute "), name(word)]),
+            "must be",
+            "written once above a name",
+        )
+        .hint("keep one of the two"),
+        K::AttributeValue { word } => must(
+            phrase([Words("the attribute "), name(word)]),
+            "must have",
+            "one string of one line in parentheses after it",
+        )
+        .hint(phrase([
+            Words("write "),
+            Token(match &**word {
+                "unit" => "#[unit(\"mg/L\")]",
+                _ => "#[description(\"The age at the first visit.\")]",
+            }),
+        ])),
         K::MetadataValue {
             name: n,
             is_custom,
@@ -755,7 +829,16 @@ fn expectation(e: ExpectedPart) -> Phrase {
             Words("the name and the type of a parameter, such as "),
             Token("reads: File"),
         ]),
+        ExpectedPart::ArgumentName => phrase([
+            Words("the name and the type of an argument, such as "),
+            Token("min_age: integer"),
+        ]),
+        ExpectedPart::AttributeWord => {
+            phrase([Words("an attribute, such as "), Token("unit(\"mg/L\")")])
+        }
+        ExpectedPart::ClosingBracketOfAttribute => Token("]").into(),
         ExpectedPart::TypeOfParameter
+        | ExpectedPart::TypeOfArgument
         | ExpectedPart::TypeOfResult
         | ExpectedPart::ValueOfConstant => {
             unreachable!("a sentence of its own")

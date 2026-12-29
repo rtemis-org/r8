@@ -4,7 +4,7 @@
 //! bound is an identifier, no call repeats an argument's name, no record
 //! repeats an entry's, an argument by position stands before those by name, a constant is
 //! the one definition of its name, and
-//! a namespace is the first statement, but for the block `metadata` before it.
+//! a namespace is the first statement, but for the blocks `metadata` and `args` before it.
 
 use rtemis_r8_parser::{LimitValue, ParsedExpr, ParsedType, ParsedTypeKind, SourceSpan};
 
@@ -67,8 +67,14 @@ impl Statement {
                 },
             ) => n.name == m.name && c == d && a.is_same(b),
             (K::Workflow(a), K::Workflow(b)) => a.is_same(b),
+            (K::Arguments(a), K::Arguments(b)) => are_same(a, b, ScriptArgument::is_same),
             (
-                K::Namespace(_) | K::Metadata(_) | K::Value(_) | K::Binding { .. } | K::Workflow(_),
+                K::Namespace(_)
+                | K::Metadata(_)
+                | K::Arguments(_)
+                | K::Value(_)
+                | K::Binding { .. }
+                | K::Workflow(_),
                 _,
             ) => false,
         }
@@ -128,13 +134,17 @@ fn are_same<T>(a: &[T], b: &[T], is_same: impl Fn(&T, &T) -> bool) -> bool {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum StatementKind {
-    /// `namespace name`, the first statement of a text but for the block `metadata`,
-    /// whose declarations belong to the namespace.
+    /// `namespace name`, the first statement of a text but for the blocks `metadata` and
+    /// `args`, whose declarations belong to the namespace.
     Namespace(Identifier),
     /// `metadata {name: value}`, what a script says of itself: a record of constants that
     /// `R8::ScriptMetadata` admits (`rtemis_r8::script`). It stands once, before every
     /// other statement, and no statement reads it.
     Metadata(Value),
+    /// `args {name: type = value}`, the arguments that a run of the script takes. It stands
+    /// once, before every other statement but the block `metadata`. Each argument is a
+    /// constant of the script: no other statement of the text gives its name a value.
+    Arguments(Box<[ScriptArgument]>),
     /// `name = value`, which binds the name in the session, or `const name = value`.
     Binding {
         /// The name.
@@ -223,6 +233,85 @@ impl Parameter {
             (a, b) => a.is_none() && b.is_none(),
         };
         self.name.name == other.name.name && is_same_type(&self.ty, &other.ty) && is_same_default
+    }
+}
+
+/// An argument of a script, an item of the block `args`: a name, its type, and its default,
+/// below its attributes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScriptArgument {
+    pub(crate) parameter: Parameter,
+    pub(crate) attributes: Box<[Attribute]>,
+    pub(crate) rationale: Option<Rationale>,
+}
+
+impl ScriptArgument {
+    /// The words of the attributes that an argument takes.
+    pub const ATTRIBUTES: [&'static str; 2] = ["description", "unit"];
+
+    /// The name, the type, and the default. An argument without a default is one that every
+    /// run gives.
+    pub fn parameter(&self) -> &Parameter {
+        &self.parameter
+    }
+
+    /// The attributes above the name, no two of one word, in the text's order.
+    pub fn attributes(&self) -> &[Attribute] {
+        &self.attributes
+    }
+
+    /// `#[description("...")]`: what the argument is, for the reader of the script's help.
+    pub fn description(&self) -> Option<&str> {
+        self.attribute("description")
+    }
+
+    /// `#[unit("...")]`: the unit of the value.
+    pub fn unit(&self) -> Option<&str> {
+        self.attribute("unit")
+    }
+
+    fn attribute(&self, word: &str) -> Option<&str> {
+        let mut attributes = self.attributes.iter();
+        attributes
+            .find(|a| a.word.name() == word)
+            .map(Attribute::value)
+    }
+
+    /// The lines of `///` directly above the argument: why the script takes it.
+    pub fn rationale(&self) -> Option<&Rationale> {
+        self.rationale.as_ref()
+    }
+
+    fn is_same(&self, other: &ScriptArgument) -> bool {
+        self.parameter.is_same(&other.parameter)
+            && are_same(&self.attributes, &other.attributes, |a, b| {
+                a.word.name == b.word.name && a.value == b.value
+            })
+    }
+}
+
+/// `#[word("value")]` above a part of a declaration, a fact of it apart from its type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attribute {
+    pub(crate) word: Identifier,
+    pub(crate) value: Box<str>,
+    pub(crate) span: SourceSpan,
+}
+
+impl Attribute {
+    /// The word, one of those that the declaration takes.
+    pub fn word(&self) -> &Identifier {
+        &self.word
+    }
+
+    /// The string in the parentheses, one line with a character that prints.
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+
+    /// The place from `#[` to `]`.
+    pub fn span(&self) -> SourceSpan {
+        self.span
     }
 }
 

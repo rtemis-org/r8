@@ -1000,8 +1000,12 @@ pub static IO_ENTRIES: &[Entry] = &[
 /// refusal of an expression within a statement has the code that the parser
 /// gives the same mistake in a declaration, of the kind `syntax`.
 pub static LANG_ENTRIES: &[Entry] = &[
+    record("args_not_first", Syntax, Severity::Error),
     record("argument_positional_after_named", Syntax, Severity::Error),
     record("argument_repeated", Syntax, Severity::Error),
+    record("attribute_repeated", Syntax, Severity::Error),
+    record("attribute_unknown", Syntax, Severity::Error),
+    record("attribute_value", Syntax, Severity::Error),
     record("binding_arrow", Syntax, Severity::Error),
     record("binding_target", Syntax, Severity::Error),
     record("call_as_operand", Syntax, Severity::Error),
@@ -1019,6 +1023,8 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("parameter_repeated", Syntax, Severity::Error),
     record("pipe_without_call", Syntax, Severity::Error),
     record("pipeline_misplaced", Syntax, Severity::Error),
+    record("script_argument_repeated", Syntax, Severity::Error),
+    record("script_argument_reserved", Syntax, Severity::Error),
     record("token_unexpected", Syntax, Severity::Error),
     record("triple_slash_misplaced", Syntax, Severity::Error),
     record("workflow_nested", Syntax, Severity::Error),

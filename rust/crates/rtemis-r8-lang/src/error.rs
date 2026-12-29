@@ -169,6 +169,32 @@ pub enum SyntaxErrorKind {
     },
     /// The block `metadata` after another statement, or a second one.
     MetadataNotFirst,
+    /// The block `args` after another statement than the block `metadata`, or a second one.
+    ArgumentsNotFirst,
+    /// Two arguments of one name in the block `args`.
+    ScriptArgumentRepeated {
+        /// The name.
+        name: Box<str>,
+    },
+    /// An argument of a script by the name `help`, whose option prints the script's help.
+    ScriptArgumentReserved,
+    /// `#[word]` of a word that the declaration takes as no attribute.
+    AttributeUnknown {
+        /// The word.
+        word: Box<str>,
+        /// The attributes that the declaration takes.
+        known: &'static [&'static str],
+    },
+    /// Two attributes of one word above one part of a declaration.
+    AttributeRepeated {
+        /// The word.
+        word: Box<str>,
+    },
+    /// An attribute without one string of one line in parentheses after its word.
+    AttributeValue {
+        /// The word.
+        word: Box<str>,
+    },
     /// An entry of the block `metadata` that is no constant, or an entry of its `custom`
     /// that is none of the values that `custom` takes.
     MetadataValue {
@@ -243,10 +269,12 @@ pub enum RationalePlace {
     AboveEmptyLine,
     /// Above the end of the text.
     AboveEnd,
-    /// Above the closing brace of a workflow.
+    /// Above the closing brace of a workflow or of the block `args`.
     AboveClosingBrace,
     /// Above a statement that gives no name a value.
     AboveUnnamed,
+    /// In the block `args`, below an attribute or after a part of an argument on its line.
+    InArgument,
 }
 
 /// The form of a value that a text writes.
@@ -307,6 +335,14 @@ pub enum ExpectedPart {
     ParameterName,
     /// `:` and the type after the name of a parameter.
     TypeOfParameter,
+    /// The name of an argument of a script.
+    ArgumentName,
+    /// `:` and the type after the name of an argument of a script.
+    TypeOfArgument,
+    /// The word of an attribute after `#[`.
+    AttributeWord,
+    /// `]` after an attribute.
+    ClosingBracketOfAttribute,
     /// `->` and the type of a workflow's result.
     TypeOfResult,
     /// `{` and the steps of a workflow.
