@@ -13,7 +13,7 @@ import { type Channel, registerChannel } from "./channel.ts";
 import { registerCharts } from "./chart/pane.ts";
 import { type Help, registerHelp } from "./help/view.ts";
 import { LONGEST, Queue } from "./queue.ts";
-import { faultOfVersion, runnable, sent } from "./text.ts";
+import { faultOfVersion, INSERTS, type Insert, insertAt, runnable, sent } from "./text.ts";
 import { registerFiles } from "./table/file.ts";
 import { registerNotebooks } from "./table/notebook.ts";
 import { registerTables } from "./table/tabs.ts";
@@ -68,6 +68,9 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand("r8.runAbove", runPart),
     vscode.commands.registerCommand("r8.runFile", run(runFile)),
+    ...INSERTS.map((what) =>
+      vscode.commands.registerTextEditorCommand(`r8.insert${what}`, (editor) => insert(editor, what)),
+    ),
     vscode.commands.registerCommand("r8.startRepl", startRepl),
     vscode.workspace.onDidGrantWorkspaceTrust(start),
     vscode.workspace.onDidChangeConfiguration(async (e) => {
@@ -247,6 +250,13 @@ async function runStatement(editor: vscode.TextEditor): Promise<void> {
   if (found !== undefined && send(document, found)) {
     await moveTo(editor, found.end.line + 1);
   }
+}
+
+/** Writes a section, a cell, or a pipe at the cursor, in place of the selection. */
+async function insert(editor: vscode.TextEditor, what: Insert): Promise<void> {
+  const { start } = editor.selection;
+  const before = editor.document.lineAt(start.line).text.slice(0, start.character);
+  await editor.insertSnippet(new vscode.SnippetString(insertAt(what, before)));
 }
 
 /** Writes `statement` into the script after the statement at the cursor, or into a new

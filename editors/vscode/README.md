@@ -66,6 +66,9 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Run Statement or Selection | Cmd+Enter, Ctrl+Enter | runs the selection, or the statement at the cursor or after it |
 | Run Cell | Shift+Enter | runs the cell at the cursor, or the whole script where it has no marks |
 | Run File | the play button | runs the saved file, by `r8 <file>`, in a terminal that takes the keys |
+| Insert Section | Cmd+Option+2, Ctrl+Alt+2 | writes `# ----` with the cursor before the line |
+| Insert Cell | Cmd+Option+3, Ctrl+Alt+3 | writes `# %%` for a new cell |
+| Insert Pipe | Cmd+Option+M, Ctrl+Alt+M | writes `\|>` |
 | Start REPL | | opens r8's terminal, or shows the one that is open |
 | Clear Results | | removes the results beside the lines |
 | Open Help | Shift+F1 | opens the help of the function at the cursor |
@@ -78,6 +81,8 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Lock Chart, Unlock Chart | the lock of a pane | keeps the pane's chart when another statement draws |
 | Close Chart Pane | the cross of a pane | closes the pane with its charts |
 | Save Chart | the save button of the view | writes the chart of the active pane as an SVG or a PNG image |
+
+On Windows, a keyboard layout with the key AltGr can type a character by AltGr with 2, 3, or M, such as `²`, `³`, and `µ` of a German one. Where the extension takes that key, remove the binding of `r8.insertSection`, `r8.insertCell`, or `r8.insertPipe` in VS Code's Keyboard Shortcuts.
 
 ## Run a script
 

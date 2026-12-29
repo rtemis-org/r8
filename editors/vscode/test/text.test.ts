@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import { test } from "node:test";
-import { cellsAmong, faultOfVersion, pathInScript, runnable, sent } from "../src/text.ts";
+import { cellsAmong, faultOfVersion, insertAt, pathInScript, runnable, sent } from "../src/text.ts";
 
 test("statements are sent as one paste after the key that clears the line", () => {
   assert.equal(runnable("\n# one\r\na = [\n\t1]\n\n"), "# one\na = [\n\t1]");
@@ -44,4 +44,11 @@ test("a file has the path that a script in the folder writes", () => {
   assert.equal(pathInScript("/b/labs.csv", undefined, posix), "/b/labs.csv");
   assert.equal(pathInScript("C:\\a\\data\\labs.csv", "c:\\a", win32), "data/labs.csv");
   assert.equal(pathInScript("D:\\labs.csv", "C:\\a", win32), "D:/labs.csv");
+});
+
+test("a pipe has one space before it, and a section has the cursor before its line", () => {
+  assert.equal(insertAt("Pipe", "labs"), " |> $0");
+  assert.equal(insertAt("Pipe", "labs "), "|> $0");
+  assert.equal(insertAt("Section", ""), "# $0 ----");
+  assert.equal(insertAt("Cell", ""), "# %% $0");
 });

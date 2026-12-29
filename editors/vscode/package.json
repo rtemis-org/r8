@@ -123,6 +123,21 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "r8.insertSection",
+        "title": "Insert Section",
+        "category": "r8"
+      },
+      {
+        "command": "r8.insertCell",
+        "title": "Insert Cell",
+        "category": "r8"
+      },
+      {
+        "command": "r8.insertPipe",
+        "title": "Insert Pipe",
+        "category": "r8"
+      },
+      {
         "command": "r8.startRepl",
         "title": "Start REPL",
         "category": "r8",
@@ -241,6 +256,24 @@
         "when": "editorTextFocus && editorLangId == r8 && !notebookEditorFocused && isWorkspaceTrusted"
       },
       {
+        "command": "r8.insertSection",
+        "key": "ctrl+alt+2",
+        "mac": "cmd+alt+2",
+        "when": "editorTextFocus && editorLangId == r8 && !editorReadonly"
+      },
+      {
+        "command": "r8.insertCell",
+        "key": "ctrl+alt+3",
+        "mac": "cmd+alt+3",
+        "when": "editorTextFocus && editorLangId == r8 && !editorReadonly"
+      },
+      {
+        "command": "r8.insertPipe",
+        "key": "ctrl+alt+m",
+        "mac": "cmd+alt+m",
+        "when": "editorTextFocus && editorLangId == r8 && !editorReadonly"
+      },
+      {
         "command": "r8.openHelp",
         "key": "shift+f1",
         "when": "editorTextFocus && editorLangId == r8"
@@ -259,6 +292,18 @@
         {
           "command": "r8.runFile",
           "when": "editorLangId == r8"
+        },
+        {
+          "command": "r8.insertSection",
+          "when": "editorLangId == r8 && !editorReadonly"
+        },
+        {
+          "command": "r8.insertCell",
+          "when": "editorLangId == r8 && !editorReadonly"
+        },
+        {
+          "command": "r8.insertPipe",
+          "when": "editorLangId == r8 && !editorReadonly"
         },
         {
           "command": "r8.viewTable",
