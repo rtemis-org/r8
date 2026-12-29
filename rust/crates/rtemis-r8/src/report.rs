@@ -1343,8 +1343,9 @@ mod text_tests {
     /// its own row by itself, and in no row of a table without rows.
     #[test]
     fn a_rule_of_the_row_s_number_or_rank_is_read_in_each_row() {
-        let full = json!({"$length": 5, "a": [1.0, 5.0, 3.0, 2.0, 4.0]});
-        let none = json!({"$length": 0, "a": []});
+        let of_doubles = json!({"a": {"kind": "double"}});
+        let full = json!({"$length": 5, "$columns": of_doubles, "a": [1.0, 5.0, 3.0, 2.0, 4.0]});
+        let none = json!({"$length": 0, "$columns": of_doubles, "a": []});
         let number = json!({"<=": [{"row_number": []}, 3]});
         let rank = json!({"<=": [{"rank": [{"val": ["a"]}]}, 3]});
         let positive = json!({">": [{"val": ["a"]}, 3]});
@@ -1375,5 +1376,21 @@ mod text_tests {
         }
         let both = json!({"invariant": positive, "when": {">": [{"row_number": []}, 3]}});
         assert_eq!(of(&full, both), (5, 1, vec![Some(3)]));
+        // A column without cells has the type that the table states, as one with cells has.
+        for rule in [
+            positive,
+            json!({"<=": [{"val": ["a"]}, {"max": [{"val": ["a"]}]}]}),
+            json!({">=": [{"val": ["a"]}, {"min": [{"val": ["a"]}]}]}),
+            json!({"<": [{"val": ["a"]}, {"sum": [{"val": ["a"]}]}]}),
+        ] {
+            let rule = json!({"invariant": rule});
+            assert_eq!(of(&none, rule.clone()), (0, 0, vec![]), "{rule}");
+        }
+        // A column whose type the table does not state has none, with cells or without.
+        for cells in [json!([]), json!([1.0])] {
+            let table = json!({"$length": cells.as_array().unwrap().len(), "a": cells});
+            let rule = json!({"invariant": rank});
+            assert_eq!(of(&table, rule), (0, 0, vec![None]), "{table}");
+        }
     }
 }
