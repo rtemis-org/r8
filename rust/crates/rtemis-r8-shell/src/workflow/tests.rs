@@ -661,3 +661,53 @@ fn a_refusal_of_a_step_of_tables_stands_at_its_argument() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// A step of several calls has no edit where the edit would lose a comment, where a part of it is
+/// no step, where the edited workflow is refused, and where the step begins no line.
+#[test]
+fn a_step_of_several_calls_without_an_edit() {
+    let session = Session::new();
+    let correction = |steps: &str| {
+        let text = format!("workflow w(a: File) -> File {{{steps}\n}}");
+        let script = rtemis_r8_lang::parse(&text).expect(&text);
+        let StatementKind::Workflow(w) = script.statements()[0].kind() else {
+            panic!("a workflow")
+        };
+        let failure = declare(w, &text, &session).expect_err(&text).failure(&text);
+        failure.correction.map(|c| c.new)
+    };
+    let last = "\n  write_table(high, output_file(\"o.csv\"))";
+    let of = |step: &str| correction(&format!("\n  t = read_table(a)\n  high = {step}{last}"));
+    assert!(of("t |> filter(crp > 1) |> sort(crp)").is_some());
+    // A step of two programs and a step that reads their file.
+    let programs = "program(\"cat\", [a]) |> program(\"sort\", stdout = output_file(\"s.csv\"))";
+    assert_eq!(
+        of(&format!("{programs} |> read_table()")).as_deref(),
+        Some(
+            "high_program = program(\"cat\", [a]) |>\n    \
+             program(\"sort\", stdout = output_file(\"s.csv\"))\n  \
+             high = read_table(high_program)",
+        )
+    );
+    for step in [
+        "t |> # the high ones\n    filter(crp > 1) |> sort(crp)",
+        "t |> inspect() |> sort(crp)",
+        "t |> filter(crp > 1) |> program(\"sort\", stdout = output_file(\"s.csv\"))",
+        "join(t, y = [filter(t, crp > 1)], by = crp)",
+        "t |> filter(crp > 1) |> sort(crp, 1, 2, 3, 4)",
+    ] {
+        assert_eq!(of(step), None, "{step}");
+    }
+    assert_eq!(
+        correction(" read_table(a) |> write_table(output_file(\"o.csv\"))"),
+        None
+    );
+    // Each of two such steps has an edit of its own, the first one first.
+    let two = "\n  b = read_table(a) |> filter(crp > 1)\n  c = b |> sort(crp) |> filter(crp > 2)\n  \
+               write_table(c, output_file(\"o.csv\"))";
+    let first = correction(two).expect("an edit");
+    assert!(
+        first.starts_with("b_read_table = read_table(a)\n"),
+        "{first}"
+    );
+}

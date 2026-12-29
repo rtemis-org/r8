@@ -10,6 +10,7 @@
 
 mod call;
 mod line;
+mod one_call;
 #[cfg(all(unix, feature = "program"))]
 mod run;
 mod tables;
@@ -136,7 +137,8 @@ pub(crate) fn declare(w: &Workflow, text: &str, session: &Session) -> Result<Dec
     let result = TypeSpec::Type(declared_type(w.result(), session)?);
     let spec = specification(name, &params, steps, Some(result));
     let of = |path: &str| place(w, path);
-    let (registry, held) = held_workflow(spec, session, w.name().span(), &of)?;
+    let (registry, held) = held_workflow(spec, session, w.name().span(), &of)
+        .map_err(|refusal| one_call::with_steps(refusal, w, text, session))?;
     Ok(Declared {
         declarations: registry.snapshot(),
         workflow: DeclaredWorkflow {

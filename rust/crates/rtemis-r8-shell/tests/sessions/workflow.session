@@ -47,6 +47,17 @@ r8> workflow high(text: File) -> File {
 `cutoff`, which step `result` reads, must be a parameter or an earlier step, not a value of the session; make `cutoff` a parameter of the workflow. [declaration_failed]
     3 |   program("awk", ["-v", cutoff, sorted], stdout = output_file("high.txt"))
       |                         ^^^^^^
+r8> workflow high(labs: File) -> File {
+  >   rows = read_table(labs)
+  >   high = rows |> filter(crp > 100) |> summarize({n: n()}, by = site)
+  >   write_table(high, output_file("high.csv"))
+  > }
+A step of a workflow must be one call, and step `high` has a call of `filter()` inside it; make that call a step of its own before step `high`, and write the name of the new step in place of the call. [declaration_failed]
+    3 |   high = rows |> filter(crp > 100) |> summarize({n: n()}, by = site)
+      |                  ^^^^^^^^^^^^^^^^^
+  Suggestion: write these steps in its place:
+                high_filter = filter(rows, crp > 100)
+                high = summarize(high_filter, {n: n()}, by = site)
 r8> workflow high(text: Fil) -> File {
   >   program("sort", [text], stdout = output_file("sorted.txt"))
   > }

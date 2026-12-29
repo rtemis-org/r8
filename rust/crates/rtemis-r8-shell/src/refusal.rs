@@ -1170,6 +1170,9 @@ pub(crate) fn no_shell(at: SourceSpan) -> Refusal {
     hinted(refusal, "call it in the r8 that you start in a terminal")
 }
 
+/// What stands before the steps that write each call of a step as a step of its own.
+pub(crate) const STEPS_IN_PLACE: &str = "write these steps in its place:";
+
 /// The suggestion for an `if` without `else` in the body of a workflow.
 pub(crate) const ELSE_OF_STEP: &str =
     "add an `else` that names the step or the parameter for a run in which no condition holds";

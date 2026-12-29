@@ -139,13 +139,16 @@ impl Session {
             })
     }
 
-    /// Whether `v` can be the path of a file: no name, or one of a string.
+    /// Whether `v` can be the path of a file: no name, or one of a string or of a file.
     fn is_path(&self, v: &Written) -> bool {
         match v.kind() {
             ValueKind::Expression(e) => match e.kind() {
                 ParsedExprKind::Path(names) => matches!(
                     &**names,
-                    [(name, _)] if matches!(self.get(name), Some(Value::Constant(Logic::String(_))))
+                    [(name, _)] if matches!(
+                        self.get(name),
+                        Some(Value::Constant(Logic::String(_)) | Value::File(_))
+                    )
                 ),
                 _ => true,
             },
