@@ -1,0 +1,118 @@
+name: Pyodide
+
+# Builds the wheel of rtemis-r8 for Pyodide (wasm32-unknown-emscripten) with
+# maturin, and loads it in Node: a side module can link with a symbol missing or
+# of another type, which its import alone shows. A manual run, or a push to devel
+# that changes this file, the binding, or its build, starts it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [devel]
+    paths:
+      - .github/workflows/pyodide.yml
+      - python/Cargo.lock
+      - python/Cargo.toml
+      - python/pyproject.toml
+      - python/src/**
+      - rust/rust-toolchain.toml
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wheel:
+    name: Build the wheel for Pyodide and load it in Node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: python
+    env:
+      # Pyodide 314.0.0 holds Python 3.14, and its platform `pyemscripten_2026_0`
+      # takes modules of Emscripten 5.0.3 alone: the three versions change together.
+      PYODIDE: 314.0.0
+      EMSCRIPTEN: 5.0.3
+      MATURIN_PYEMSCRIPTEN_PLATFORM_VERSION: 2026_0
+    steps:
+      # The job runs code of npm, so the checkout keeps no token.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6.5.0
+        with:
+          node-version: 24
+      # Its targets hold the one of Emscripten.
+      - name: Install the toolchain of rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          echo "RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
+        working-directory: rust
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 --branch "$EMSCRIPTEN" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSCRIPTEN"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSCRIPTEN"
+          echo "$RUNNER_TEMP/emsdk/upstream/emscripten" >> "$GITHUB_PATH"
+          echo "EM_CONFIG=$RUNNER_TEMP/emsdk/.emscripten" >> "$GITHUB_ENV"
+      # The version of maturin is that of uv.lock.
+      - name: Build the wheel
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/pyodide
+          # The C code of zstd is part of a module that is loaded at any address.
+          CFLAGS_wasm32_unknown_emscripten: -fPIC
+        run: |
+          version=$(grep -A1 '^name = "maturin"$' uv.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          pipx run "maturin==$version" build --release --locked --target wasm32-unknown-emscripten --interpreter python3.14 --out dist
+          ls -l dist
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rtemis-r8-pyodide
+          path: python/dist/*.whl
+      - name: Import the package in Node, and read, filter, write, and refuse
+        timeout-minutes: 10
+        run: |
+          mkdir node && cd node
+          npm install --ignore-scripts --no-audit --no-fund "pyodide@$PYODIDE"
+          cat > check.py <<'PY'
+          import sys
+          from rtemis import r8
+
+          class Patient(r8.Struct, namespace="pyodide"):
+              age: int = r8.field(r8.type_integer(min=0))
+
+          assert Patient(age=5).age == 5
+          try:
+              Patient(age=-5)
+          except r8.ValidationError as e:
+              print("refused:", str(e).splitlines()[0])
+          else:
+              raise AssertionError("a negative age was taken")
+          for codec in ("snappy", "gzip", "zstd"):
+              x = r8.read_table(f"{files}/arrow_{codec}.parquet", verbosity=0)
+              kept = x.filter("i > 1", verbosity=0)
+              assert list(kept["i"]) == [3]
+              r8.write_table(kept, "kept.parquet", overwrite=True, verbosity=0)
+              assert list(r8.read_table("kept.parquet", verbosity=0)["i"]) == [3]
+              print(codec, "read, filtered, and written")
+          print(sys.platform, sys.version)
+          PY
+          cat > load.mjs <<'JS'
+          import { readFileSync, readdirSync } from "node:fs";
+          import { resolve } from "node:path";
+          import { loadPyodide } from "pyodide";
+
+          const python = await loadPyodide();
+          const [wheel] = readdirSync("../dist").filter((name) => name.endsWith(".whl"));
+          await python.loadPackage(resolve("../dist", wheel));
+          python.mountNodeFS("/files", resolve("../../rust/crates/rtemis-r8-io/tests/fixtures"));
+          python.globals.set("files", "/files");
+          python.runPython(readFileSync("check.py", "utf8"));
+          JS
+          node load.mjs
