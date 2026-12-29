@@ -113,6 +113,10 @@ type Fault = { range: Range; severity?: number; message: string };
 type Fix = { title: string; diagnostics?: Fault[]; edit?: { changes?: Record<string, Edit[]> } };
 type Edit = { range: Range; newText: string };
 
+/** The editor whose script the server of a session holds: the one that connected last. An edit of
+ * another script reaches the server after a pause, and would change the text of this one. */
+const connected = new WeakMap<Session, ScriptEditor>();
+
 /** The type that a statement gives, beside its line. */
 class TypeWidget extends WidgetType {
   readonly #hint: Hint;
@@ -238,7 +242,8 @@ export class ScriptEditor {
     return this.#taken(end - text.length, end);
   }
 
-  /** Connects the script to the server of a session that started r8 again. */
+  /** Connects the script to the server of a session that started r8 again, or that holds the
+   * script of another editor. */
   reconnect(): void {
     this.#tables.clear();
     this.#client.disconnect();
@@ -346,8 +351,10 @@ export class ScriptEditor {
   #transport(): Transport {
     this.#handlers = [];
     const handlers = this.#handlers;
+    connected.set(this.#session, this);
     return {
       send: (message) => {
+        if (connected.get(this.#session) !== this) return;
         const answered = this.#session.sendLspMessage(JSON.parse(message) as LspMessage);
         // A session that starts r8 again tells its page, which calls `reconnect()`.
         const take = (given: LspMessage[]) => {
