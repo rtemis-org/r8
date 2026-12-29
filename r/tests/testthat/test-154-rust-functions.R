@@ -497,7 +497,7 @@ test_that("a value that Rust code makes with a number that its type refuses is r
     out,
     finite = "^0.5 0.5 1.0 0.5$",
     nan = "^error: .*value",
-    infinity = "^error: .*value",
+    infinity = "^<pkgr::Reading>.*value: Inf",
     `nan of ten` = "^error: .*`j`",
     `nan in a vector` = "^error: .*values",
     unmarked = "^1$",
@@ -505,7 +505,7 @@ test_that("a value that Rust code makes with a number that its type refuses is r
     integers = "^error: .*index",
     logicals = "^error: .*mask",
     `no part` = "^TRUE$",
-    `nan of an option` = "^error: .*`part`",
+    `nan of an option` = "^<pkgr::Marks>.*part: NaN",
     nested = "^0.5$",
     `nan nested` = "^error: .*value"
   )

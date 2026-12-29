@@ -136,7 +136,6 @@ scenario(
         fields = list(mg = type_double(min = 0, max = 100))
       )
     })
-    other <- "was double \\[0, Inf\\), and is double \\[0, 100\\]"
     expect_error(out$give(2, d), class = "r8_error_value_problems_argument")
     expect_error(out$size(d), class = "r8_error_declaration_changed_dispatch")
     expect_error(summary(d), class = "r8_error_declaration_changed")

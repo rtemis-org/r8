@@ -170,8 +170,8 @@ scenario(
       load = "^loaded$",
       new = "^error: .*a number at least 5 +Received: +3",
       document = "^error: .*a number at least 5 +Received: +3",
-      validate = "^error: .*\\[0, Inf\\), and is double \\[5, Inf\\)",
-      field = "^error: .*\\[0, Inf\\), and is double \\[5, Inf\\)",
+      validate = "^error: .*\\[0, Inf\\], and is double \\[5, Inf\\]",
+      field = "^error: .*\\[0, Inf\\], and is double \\[5, Inf\\]",
       update = "^error: .*a number at least 5 +Received: +3"
     )
   }
@@ -197,8 +197,8 @@ scenario(
       out,
       load = "^loaded$",
       document = "^error: .*`x`.*type_mismatch",
-      validate = "^error: .*`x` was double \\[0, Inf\\), and is character",
-      update = "^error: .*`x` was double \\[0, Inf\\), and is character"
+      validate = "^error: .*`x` was double \\[0, Inf\\], and is character",
+      update = "^error: .*`x` was double \\[0, Inf\\], and is character"
     )
   }
 )

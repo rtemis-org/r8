@@ -178,7 +178,7 @@ scenario(
     pa <- pa_rust_library(pa_rust("pub x: f64, pub y: f64"))
     expect_said(
       rust_session(pa$lib),
-      load = "^warning: .*'pb' 1.0.0 was compiled against another declaration of `pa::Point` of 'pa' 1.0.0.*`x` is compiled as double \\[0, Inf\\), and declared as double",
+      load = "^warning: .*'pb' 1.0.0 was compiled against another declaration of `pa::Point` of 'pa' 1.0.0.*`x` is compiled as double \\[0, Inf\\], and declared as double",
       own = "^6$",
       argument = "^error: .*declaration_changed",
       field = "^error: .*declaration_changed",
@@ -392,7 +392,7 @@ scenario(
     expect_true("body added read " %in% out, info = info)
     expect_true(
       any(grepl(
-        "^body loosened .*`side` is compiled as double \\[0, Inf\\), and declared as double",
+        "^body loosened .*`side` is compiled as double \\[0, Inf\\], and declared as double",
         out
       )),
       info = info
