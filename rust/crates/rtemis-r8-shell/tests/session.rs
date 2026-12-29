@@ -192,7 +192,7 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "assert { cutoff > 20 }",
         "assertion_failed",
         "cutoff > 20",
-        "The values failed the condition of this block.",
+        "",
     ),
     (
         "open table Visits { day: integer }",

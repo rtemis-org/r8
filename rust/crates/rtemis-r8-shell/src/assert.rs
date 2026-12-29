@@ -563,7 +563,7 @@ fn within(refused: Refusal, before: &str, at: SourceSpan, text: &str) -> Refusal
             correction: Correction { at: of, new, .. },
         } => {
             let is_within = at.start <= of.start && of.end <= at.end;
-            let edit = is_within.then(|| of.start as usize..of.end as usize);
+            let edit = is_within.then_some(of.start as usize..of.end as usize);
             let correction = edit.and_then(|of| corrected(text, of, &new));
             within(*refusal, before, at, text).corrected_by(correction)
         }

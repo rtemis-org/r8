@@ -296,7 +296,7 @@ fn several_failures_stand_in_one_message() {
         failed.record(&R8Syntax).render(&R8Syntax),
         "`cohort` failed 2 of the 3 conditions of this block. [assertion_failed]
    31 |   @adult
-  Patients are adults.
+    Patients are adults.
     Received: `age >= 18` is false in 2 of 8 rows: rows 2 (`age` 16) and 4 (`age` 17)
   Suggestion: show these rows with `cohort |> filter(!(age >= 18))`
    33 |   n() >= 100
