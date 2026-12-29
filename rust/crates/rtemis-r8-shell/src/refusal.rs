@@ -527,6 +527,25 @@ pub(crate) fn no_column(
     }
 }
 
+/// The brackets after `table`, which hold a condition in place of the call of `filter()`:
+/// `condition` as that call takes it, or an example with the column `column`.
+pub(crate) fn rows_in_brackets(
+    table: &str,
+    condition: Option<&str>,
+    column: &str,
+    at: SourceSpan,
+) -> Refusal {
+    let refusal = no_column(table, "a condition", None, at);
+    match condition {
+        Some(condition) => hinted(refusal, write(&format!("filter({table}, {condition})"))),
+        None => {
+            let example = format!("filter({table}, !is_missing({column}))");
+            let lead = "take rows by a condition on the columns, as in ";
+            hinted(refusal, write_as_in(lead, &example))
+        }
+    }
+}
+
 /// `name`, a value of the session that holds the name of a column, without its mark in
 /// the brackets after `table`.
 pub(crate) fn unmarked_column(name: &str, table: &str, hint: &str, at: SourceSpan) -> Refusal {

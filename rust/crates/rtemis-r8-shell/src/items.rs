@@ -14,7 +14,8 @@ use rtemis_r8::rules::{Phrase, SessionValue, item_name};
 use rtemis_r8::table::facts::unknown_column_refusal;
 use rtemis_r8::table::owned::{ArrayValue, OwnedColumn, Table};
 use rtemis_r8_lang::{ParsedExpr, SourceSpan, Value as Written, marked};
-use rtemis_r8_parser::ParsedExprKind;
+use rtemis_r8_parser::{Operator, ParsedExprKind};
+use rtemis_r8_run::tables::is_summary;
 
 use crate::calculation::{bare_names, is_held, needless_mark, typed, with_names};
 use crate::complete::bare;
@@ -89,7 +90,7 @@ impl Session {
             && is_comparison(*op)
         {
             let mut names = Vec::new();
-            bare_names(index, &mut names);
+            names_by_item(index, &mut names);
             names.retain(|(n, _)| n == name);
             names.iter_mut().for_each(|(n, _)| *n = ".x".into());
             if !names.is_empty() {
@@ -114,6 +115,35 @@ impl Session {
             .ok_or_else(|| refuse::past_the_end(name, place, count, index.span()))
     }
 
+    /// `(table, x, condition, text) -> condition`: the condition in the brackets after
+    /// `table`, which holds `x`, as `filter()` takes it: `labs[crp]` and `labs["crp"]` as the
+    /// column `crp`, and a value of the session with its mark. `None` where the condition
+    /// reads another element or an unknown name.
+    fn rows_condition(&self, table: &str, x: &Table, e: &ParsedExpr, text: &str) -> Option<String> {
+        let has = |n: &String| x.names().iter().any(|c| c == n);
+        let mut names = Vec::new();
+        let mut open = vec![e];
+        while let Some(e) = open.pop() {
+            match e.kind() {
+                ParsedExprKind::Item { of, index } => {
+                    let of = &text[of.span().start as usize..of.span().end as usize];
+                    let name = column(index).filter(|n| of == table && has(n))?;
+                    names.push((bare(&name), e.span()));
+                }
+                ParsedExprKind::Path(_) => {
+                    let name = column(e)?;
+                    if !has(&name) {
+                        self.get(&name)?;
+                        names.push((["@", &*bare(&name)].concat(), e.span()));
+                    }
+                }
+                _ => open.extend(e.operands()),
+            }
+        }
+        names.sort_by_key(|(_, at)| at.start);
+        Some(with_names(e.span(), &names, text))
+    }
+
     /// The column of the table `x` that the brackets of `e` name, as an array.
     fn column(&self, x: &Table, e: &ParsedExpr, run: &Run<'_>) -> Result<ArrayValue, Refusal> {
         let ParsedExprKind::Item { of, index } = e.kind() else {
@@ -122,6 +152,7 @@ impl Session {
         let written = |at: SourceSpan| &run.text[at.start as usize..at.end as usize];
         let (table, at) = (written(of.span()), index.span());
         let has = |n: &str| x.names().iter().any(|c| c == n);
+        let first = x.names().iter().next().unwrap_or_default();
         let element = |column: &str| format!("{table}[{}]", bare(column));
         let refused =
             |found: &'static str, hint: Option<String>| refuse::no_column(table, found, hint, at);
@@ -153,6 +184,8 @@ impl Session {
                     ParsedExprKind::String(name) => Some(bare(name)),
                     _ => None,
                 };
+                let is_column = |e: &ParsedExpr| self::column(e).is_some_and(|n| has(&n));
+                let name = |e: &ParsedExpr| name(e).filter(|_| is_column(e));
                 let names: Option<Vec<_>> = items.iter().map(name).collect();
                 let hint = names.filter(|n| !n.is_empty()).map(|n| match &n[..] {
                     [one] => format!("{table}[{one}]"),
@@ -160,9 +193,14 @@ impl Session {
                 });
                 return Err(refused("an array", hint));
             }
-            ParsedExprKind::Call { .. } => {
-                let hint = format!("filter({table}, {})", written(at));
-                return Err(refused("a condition", Some(hint)));
+            ParsedExprKind::Call { op, .. } if is_condition(*op) => {
+                let condition = self.rows_condition(table, x, index, run.text);
+                return Err(refuse::rows_in_brackets(
+                    table,
+                    condition.as_deref(),
+                    &bare(first),
+                    at,
+                ));
             }
             _ => return Err(refused("another expression", None)),
         };
@@ -208,6 +246,47 @@ impl Session {
         }
         Ok(ArrayValue::array(cells.clone()).with_sensitive(sensitive))
     }
+}
+
+/// The names that `e` reads item by item, each at its place: `mean(x)` reads the whole of
+/// `x` for each.
+fn names_by_item(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
+    match e.kind() {
+        ParsedExprKind::Call { op, .. } if is_summary(*op) => {}
+        ParsedExprKind::Call { args, .. } => {
+            args.iter().for_each(|x| names_by_item(x, out));
+        }
+        _ => bare_names(e, out),
+    }
+}
+
+/// The column that `e` names by its name or by a string.
+fn column(e: &ParsedExpr) -> Option<String> {
+    match e.kind() {
+        ParsedExprKind::Path(names) => {
+            let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
+            Some(names.join("."))
+        }
+        ParsedExprKind::String(name) => Some(name.to_string()),
+        _ => None,
+    }
+}
+
+/// Whether `op` gives a logical value for each row.
+fn is_condition(op: Operator) -> bool {
+    use Operator as O;
+    let tests = matches!(
+        op,
+        O::IsNa
+            | O::IsNan
+            | O::IsFinite
+            | O::In
+            | O::Contains
+            | O::StartsWith
+            | O::EndsWith
+            | O::Matches
+    );
+    is_comparison(op) || tests || matches!(op, O::And | O::Or | O::Not)
 }
 
 /// The message on a sensitive value that a statement gives and the print hides.
