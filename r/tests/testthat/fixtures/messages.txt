@@ -1119,35 +1119,35 @@ class: r8_error_expression_no_value r8_value_error r8_error error condition
 kind: value
 `bmi` has no value in 1 row. [expression_no_value]
     Expected: a value in every row
-    Received: division by zero in row 2
+    Received: division of 0 by 0 in row 2
 
 ## expression_no_value (error)
 class: r8_error_expression_no_value r8_value_error r8_error error condition
 kind: value
 `r` has no value in 1 group. [expression_no_value]
     Expected: a value in every group
-    Received: division by zero in the group `sex` = "m"
+    Received: division of 0 by 0 in the group `sex` = "m"
 
 ## expression_no_value (error)
 class: r8_error_expression_no_value r8_value_error r8_error error condition
 kind: value
 `l` has no value in 4 rows. [expression_no_value]
     Expected: a value in every row
-    Received: a logarithm of a number that is not positive in row 2, and in 3 other rows
+    Received: the logarithm of a negative number in row 2, and in 3 other rows
 
 ## expression_no_value (error)
 class: r8_error_expression_no_value r8_value_error r8_error error condition
 kind: value
 `d` has no value in 8 rows. [expression_no_value]
     Expected: a value in every row
-    Received: division by zero in row 1, and in 7 other rows
+    Received: division of 0 by 0 in row 1, and in 7 other rows
 
 ## expression_no_value (error)
 class: r8_error_expression_no_value r8_value_error r8_error error condition
 kind: value
 `r` has no value in 8 rows. [expression_no_value]
     Expected: a value in every row
-    Received: a negative number to a power that is not a whole number in row 1, and in 7 other rows
+    Received: a negative number to a fractional power in row 1, and in 7 other rows
 
 ## expression_no_value (error)
 class: r8_error_expression_no_value r8_value_error r8_error error condition
@@ -1170,14 +1170,14 @@ class: r8_error_expression_no_value r8_value_error r8_error error condition
 kind: value
 `w` has no value in 5 rows. [expression_no_value]
     Expected: a value in every row
-    Received: division by zero in row 1, and in 4 other rows
+    Received: division of 0 by 0 in row 1, and in 4 other rows
 
 ## expression_no_value (error)
 class: r8_error_expression_no_value r8_value_error r8_error error condition
 kind: value
 `r` has no value over no rows. [expression_no_value]
     Expected: a value over no rows, for the cells that no row gives
-    Received: division by zero over no rows
+    Received: division of 0 by 0 over no rows
   Suggestion: give `fill`, the value of the cells that no row gives, in place of the computation over no rows
 
 ## expression_no_value (error)
@@ -1185,7 +1185,7 @@ class: r8_error_expression_no_value r8_value_error r8_error error condition
 kind: value
 `r` has no value in 3 groups. [expression_no_value]
     Expected: a value in every group
-    Received: division by zero in the group `id` = 1, `k` = "a", and in 2 other groups
+    Received: division of 0 by 0 in the group `id` = 1, `k` = "a", and in 2 other groups
 
 ## extends_invalid (error)
 class: r8_error_extends_invalid r8_declaration_error r8_error error condition

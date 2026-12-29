@@ -32,8 +32,9 @@ with its body in R runs on R's thread.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message, and 1 the start and
 the end of a map that takes longer than 0.2 s and, for a table, the
-message of the calls of typed functions whose body is R code
-(\code{calls_in_host}).}
+messages of the calls of typed functions whose body is R code
+(\code{calls_in_host}) and of each column whose calculation is \code{NaN}
+(\code{calculation_nan}).}
 }
 \value{
 Of a table, a \link{Raven} of the key columns and one column for each column

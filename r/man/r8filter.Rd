@@ -96,9 +96,12 @@ the greatest cell of the row.
 
 \section{Errors}{
 
-A division by zero, \code{sqrt()} of a negative number, and \code{log()} of a number that is
-not positive are errors, unless another part decides the row: \code{x > 0 && log(x) > 1}
-is false where \code{x} is 0.
+A calculation without a value, such as a division of 0 by 0 or \code{sqrt(-1)}, is \code{NaN},
+and a comparison with it is missing, so the row is left out; the message of the rows
+left out counts it and names the cause. A division of another number by 0 is
+infinite, and \code{log(0)} is \code{-Inf}, as in R. An integer divided by \code{0L} with \code{\%/\%}, and
+a result outside R's integers, are errors, unless another part decides the row:
+\code{n != 0L && 12L \%/\% n > 4L} is false where \code{n} is 0.
 }
 
 \section{Names of columns}{

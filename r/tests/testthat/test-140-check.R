@@ -36,7 +36,7 @@ visits_type <- function(ns, open = TRUE) {
 rules <- list(
   pressures = rule(dbp < sbp),
   adult = rule(age >= 18, description = "Patients are adults."),
-  ratio = rule(sbp / dbp > 1),
+  ratio = rule(sbp * dbp / dbp > dbp),
   mean_age = rule(mean(dbp) > 10),
   typo = rule(agee > 1),
   kind = rule(ward > 1)
@@ -75,7 +75,7 @@ test_that("r8check() counts what each rule is in each row, and refuses nothing",
     )
   )
   expect_identical(p$message[1:2], c("dbp < sbp", "Patients are adults."))
-  expect_identical(p$message[[4L]], "sbp / dbp > 1: division by zero")
+  expect_identical(p$message[[4L]], "sbp * dbp / dbp > dbp: division of 0 by 0")
   expect_match(p$message[[5L]], "the nearest column is `age`")
   expect_match(
     p$message[[6L]],

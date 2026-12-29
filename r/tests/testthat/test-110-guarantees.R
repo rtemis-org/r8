@@ -149,7 +149,7 @@ test_that("a guarantee that no value can meet is refused before the body runs", 
         seen[["ran"]] <- TRUE
         sum(x) / n
       },
-      ensures = list(rule(.result <= sum(x) / n)),
+      ensures = list(rule(.result >= log(n - 1L))),
       return_type = type_double()
     )
   })
@@ -162,7 +162,11 @@ test_that("a guarantee that no value can meet is refused before the body runs", 
     "A guarantee of `mean_of()` cannot be evaluated over its arguments.",
     fixed = TRUE
   )
-  expect_match(conditionMessage(e), "division by zero", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "logarithm of a negative number",
+    fixed = TRUE
+  )
   expect_null(seen[["ran"]])
   expect_identical(mean_of(c(1, 2, 3), 3L), 2)
   expect_true(seen[["ran"]])
@@ -267,13 +271,17 @@ test_that("a test of each position of an empty value reads no argument", {
       function(x = arg(type_vec(type_double())), n = arg(type_integer())) {
         seq_len(length(x) %/% max(n, 1L))
       },
-      ensures = list(rule(in_bounds(.result, length(x) / n))),
+      ensures = list(rule(in_bounds(.result, length(x) * sqrt(n)))),
       return_type = type_vec(type_position())
     )
   })
-  expect_identical(at(double(), 0L), integer())
+  expect_identical(at(double(), -1L), integer())
   expect_identical(at(c(1, 2), 1L), 1:2)
-  expect_error(at(c(1, 2), 0L), "division by zero", fixed = TRUE)
+  expect_error(
+    at(c(1, 2), -1L),
+    "square root of a negative number",
+    fixed = TRUE
+  )
 })
 
 test_that("every return() of the body passes the check, however it is written", {

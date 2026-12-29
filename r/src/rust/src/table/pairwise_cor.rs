@@ -130,5 +130,12 @@ fn correlated(
     let facts = RESULT.iter().map(|name| name.to_string());
     let facts = facts.zip(result_facts(&keys)).collect();
     let given = HashMap::new();
-    computed_table(named_list(&made, &RESULT), facts, given, &|m| m, &|_| {})
+    computed_table(
+        named_list(&made, &RESULT),
+        facts,
+        given,
+        &|m| m,
+        &|_| {},
+        &[],
+    )
 }

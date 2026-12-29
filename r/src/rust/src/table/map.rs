@@ -280,7 +280,7 @@ impl Call {
         };
         let vectors = out.columns.iter().map(|c| unsafe { c.get() }).collect();
         let summary = summary_of(self.x, &self.h, &keys, &computed, out.types, true);
-        let table = summary_table(&self.h, &summary, out.first.as_deref(), vectors)?;
+        let table = summary_table(&self.h, &summary, out.first.as_deref(), vectors, &out.nan)?;
         self.ended(progress.as_ref(), frame, kept, table)
     }
 
@@ -530,6 +530,7 @@ fn r8_map_table(x: Robj, values: Robj, name: &str) -> Result<Robj> {
         Default::default(),
         &|m| m,
         &|_| {},
+        &[],
     )?;
     Ok(made.unwrap_or_else(|refused| refused))
 }

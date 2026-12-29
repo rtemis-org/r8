@@ -44,7 +44,7 @@ converted or cleaned. \code{\link[=r8validate]{r8validate()}} requires, and rais
 The report is an R8 value of two tables. \code{rules} has a row for each rule, or each
 declared column: the rows that were checked, those that failed, those where a rule
 has no answer since a cell is missing, and those where it is an error, such as a
-division by zero. The counts are exact. \code{problems} has a row for each rule and row
+division of 0 by 0. The counts are exact. \code{problems} has a row for each rule and row
 that failed, with the columns, the values found in them, and the explanation, for at
 most \code{limit} rows of each rule. A rule that names a column that the table does not
 have is not checked: its \code{checked} is 0, and \code{problems} says why.

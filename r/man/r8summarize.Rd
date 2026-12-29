@@ -26,8 +26,8 @@ of threads.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
 the message of the calls of typed functions whose body is R code
-(\code{calls_in_host}) and of the changes that typed functions make to the
-values given.}
+(\code{calls_in_host}), of the changes that typed functions make to the
+values given, and of each column whose calculation is \code{NaN} (\code{calculation_nan}).}
 }
 \value{
 A \link{Raven} of the key columns and the columns of the entries, with the

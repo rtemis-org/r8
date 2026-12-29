@@ -211,10 +211,12 @@ without it. Two date-times must state one time zone, whose calendar it reads.
 Rules follow the strict semantics of R8's rule language, which is the
 same in every host: \code{==} is strict equality, so an integer never equals a
 string; strings do not order; a string compared with a date or a date-time is
-one, \code{"2020-01-31"} or \code{"2020-01-31T12:00:00Z"}; a division by zero, \code{sqrt()} of
-a negative number, \code{log()}, \code{log10()}, and \code{log2()} of a number that is not
-positive, \code{log1p()} of a number at most -1, and a negative number to a power
-that is not a whole number are errors; numbers follow R's arithmetic: \code{\%/\%}
+one, \code{"2020-01-31"} or \code{"2020-01-31T12:00:00Z"}; a calculation
+without a value is an error: a division of 0 by 0, \code{sqrt()}, \code{log()}, \code{log10()},
+and \code{log2()} of a negative number, \code{log1p()} of a number below -1, and a negative
+number to a power that is not a whole number, each of which gives \code{NaN} in a
+\code{\link[=calc]{calc()}}; a division of another number by 0 is infinite and compares as in R, so
+that a divisor that must not be 0 has a rule of its own, \code{n != 0}; numbers follow R's arithmetic: \code{\%/\%}
 is floored division and \code{\%\%} its remainder, of the sign of the divisor, so
 that \code{-1 \%/\% 7} is -1 and \code{-1 \%\% 7} is 6; a sum, difference, product,
 floored quotient, or remainder of integers is an integer, a result

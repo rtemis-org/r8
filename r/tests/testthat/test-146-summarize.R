@@ -83,6 +83,7 @@ test_that("R summarizes and maps the tables of the corpus as the crate does", {
           expect_identical(headline, sub(";.*", ".", want[["key_error"]]))
           next
         }
+        expect_corpus_nan(call, want[["nan"]], id)
         # The result's columns in order, their cells, units, and types, and
         # the facts of its keys; a column's kind and zone are in its type.
         cols <- r8columns(got)
@@ -481,10 +482,12 @@ test_that("the element-wise words agree with R", {
   expect_identical(y$fin, is.finite(sbp))
   expect_identical(y$co, ifelse(is.na(sbp), 120, sbp))
   expect_identical(units_of(y)[["co"]], "mmHg")
-  refuses(
-    r8set(x, list(l = calc(log2(age - 60L)))),
-    "expression_no_value"
+  expect_message(
+    y <- r8set(x, list(l = calc(log2(age - 60L)))),
+    "logarithm of a negative number",
+    class = "r8_info_calculation_nan"
   )
+  expect_identical(y$l, suppressWarnings(log2(age - 60)))
 })
 
 test_that("quantile() takes one probability, and na_count() no na.rm", {
@@ -554,14 +557,15 @@ test_that("r8set() stores the columns that calc() computes, over groups with `by
   # Without `by`, an aggregate is over all rows.
   z <- r8set(x, list(share = calc(weight / sum(weight))))
   expect_equal(sum(z$share), 1)
-  refuses(
-    r8set(x, list(d = calc(weight / (age - age)))),
-    "expression_no_value"
+  # A division by 0 is infinite, as in R, and a power without a value is NaN.
+  expect_no_message(d <- r8set(x, list(d = calc(weight / (age - age))))$d)
+  expect_identical(d, x$weight / 0)
+  expect_message(
+    r <- r8set(x, list(r = calc((-weight)^0.5)))$r,
+    "`r` is NaN in 8 of 8 rows",
+    class = "r8_info_calculation_nan"
   )
-  refuses(
-    r8set(x, list(r = calc((-weight)^0.5))),
-    "expression_no_value"
-  )
+  expect_identical(is.nan(r), rep(TRUE, 8L))
   refuses(calc(sbp == NA), "rule_compares_na")
   refuses(
     r8set(x, list(a = x$age), by = "ward"),
@@ -1631,9 +1635,14 @@ test_that("a long table's column of doubles is the column that base R computes",
   expect_equal(grouped$r, w / ave(w, x$k), tolerance = 1e-14)
   s <- r8summarize(x, list(q = calc(sum(w) / n())), by = "k")
   expect_equal(s$q, as.vector(tapply(w, x$k, mean)), tolerance = 1e-14)
-  # A zero divisor is an error at its row.
-  z <- Raven(w = w, d = c(rep(1, n - 1L), 0))
-  refuses(r8set(z, list(q = calc(w / d))), "expression_no_value")
+  # A division of 0 by 0 is NaN at its row.
+  z <- Raven(w = c(w[-n], 0), d = c(rep(1, n - 1L), 0))
+  expect_message(
+    q <- r8set(z, list(q = calc(w / d)))$q,
+    "in 1 of 70,000 rows, in row 70,000: division of 0 by 0",
+    class = "r8_info_calculation_nan"
+  )
+  expect_identical(q, z$w / z$d)
 })
 
 test_that("a column of numbers computed on several threads is the column of one thread", {
@@ -1653,20 +1662,39 @@ test_that("a column of numbers computed on several threads is the column of one 
   four <- r8set(x, calcs, n_threads = 4L)
   expect_identical(four, one)
   expect_identical(four$bmi, w / (h * h))
-  # The first row without a value, and the number of such rows.
+  # The first row that is NaN, and the number of such rows.
   d <- rep(1, n)
   d[c(70000L, 250000L)] <- 0
-  z <- Raven(w = w, d = d)
-  e1 <- expect_error(
-    r8set(z, list(q = calc(w / d)), n_threads = 1L),
-    class = "r8_error_expression_no_value"
+  z <- Raven(w = w * d, d = d)
+  m1 <- expect_message(
+    q1 <- r8set(z, list(q = calc(w / d)), n_threads = 1L),
+    class = "r8_info_calculation_nan"
   )
-  e4 <- expect_error(
-    r8set(z, list(q = calc(w / d)), n_threads = 4L),
-    class = "r8_error_expression_no_value"
+  m4 <- expect_message(
+    q4 <- r8set(z, list(q = calc(w / d)), n_threads = 4L),
+    class = "r8_info_calculation_nan"
   )
-  expect_identical(conditionMessage(e4), conditionMessage(e1))
-  expect_match(conditionMessage(e4), "70000", fixed = TRUE)
+  expect_identical(q4, q1)
+  expect_identical(conditionMessage(m4), conditionMessage(m1))
+  expect_match(
+    conditionMessage(m4),
+    "in 2 of 300,000 rows, first in row 70,000",
+    fixed = TRUE
+  )
+  # A column whose type admits no missing value refuses the NaN by its cause.
+  e <- refuses(
+    r8set(z, list(q = calc(w / d, type = type_double()))),
+    "expression_no_value"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`q` must have a value in every row, and it is NaN in 2 of 300,000 rows",
+    fixed = TRUE
+  )
+  y <- expect_message(
+    r8set(z, list(q = calc(w / d, type = type_double(allow_missing = TRUE)))),
+    class = "r8_info_calculation_nan"
+  )
   # Infinities, which a computed column admits, found by any thread.
   e4 <- r8set(x, list(e = calc(exp(w * 10))), n_threads = 4L)
   expect_identical(e4, r8set(x, list(e = calc(exp(w * 10))), n_threads = 1L))
@@ -1690,7 +1718,8 @@ test_that("a computed column of numbers is R's arithmetic, its missing cells, Na
   i[seq(3L, n, by = 5000L)] <- NA
   x <- Raven(a = a, b = b, i = i)
   for (threads in 1:2) {
-    out <- r8set(
+    # `q` divides `-Inf` by `Inf` where `b` is infinite.
+    out <- computed_nan(r8set(
       x,
       calcs(
         p = a * a + 1,
@@ -1703,7 +1732,7 @@ test_that("a computed column of numbers is R's arithmetic, its missing cells, Na
         w = 2 * a - b / 4 - i * i
       ),
       n_threads = threads
-    )
+    ))
     expect_identical(out$p, a * a + 1)
     expect_identical(out$q, (a - b) / (b + a))
     expect_identical(out$r, -b)
@@ -1781,7 +1810,7 @@ scenario(
   "the floored quotient and the remainder of negative numbers are R's",
   situation = "A user computes the week of each day relative to a start, days %/% 7L, and the day within the week, days %% 7L, where days before the start are negative, and checks in a rule that a count is even.",
   risk = "A remainder of the sign of the dividend, as in C and JavaScript, gives -1 for the day before the start where R gives 6, so a week's grouping or a check of parity differs from the same code run by R.",
-  result = "%/% is floored division and %% its remainder, of the sign of the divisor, as in R and in Python's // and %: each cell equals R's. Both of integers are integers, of doubles doubles, and a divisor of 0 is refused. A rule's document writes %% as floor_mod, which no JSONLogic engine reads as its truncated %.",
+  result = "%/% is floored division and %% its remainder, of the sign of the divisor, as in R and in Python's // and %: each cell equals R's. Both of integers are integers, of doubles doubles, and an integer divisor of 0 is refused. A rule's document writes %% as floor_mod, which no JSONLogic engine reads as its truncated %.",
   code = {
     x <- Raven(
       days = c(-8L, -1L, 0L, 6L, 13L),

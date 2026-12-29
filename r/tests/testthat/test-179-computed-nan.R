@@ -25,7 +25,7 @@ test_that("a computed column keeps NaN apart from the missing value", {
   t <- nan_table()
   x <- t$x
   y <- t$y
-  r <- r8set(
+  r <- computed_nan(r8set(
     t,
     list(
       plus = calc(x + 1),
@@ -38,7 +38,7 @@ test_that("a computed column keeps NaN apart from the missing value", {
       pow = calc(x^3),
       chosen = calc(if (y > 2) x else 0)
     )
-  )
+  ))
   expect_identical(kinds(r$plus), kinds(x + 1))
   expect_identical(r$plus[c(2L, 5L, 6L)], c(2, 3, 4))
   expect_identical(kinds(r$nested), kinds((x + 1) * 2))
@@ -76,10 +76,15 @@ test_that("a column whose type admits no missing value refuses a computed NaN", 
   t <- nan_table()
   e <- expect_error(
     r8set(t, list(z = calc(y - y, type = type_double()))),
-    class = "r8_error_value_problems"
+    class = "r8_error_expression_no_value"
   )
-  expect_match(conditionMessage(e), "rows 2, 3, 5 [nan_value]", fixed = TRUE)
-  r <- r8set(
+  # Row 3, whose `y` is NaN, has no calculation that gives NaN.
+  expect_match(
+    conditionMessage(e),
+    "`z` must have a value in every row, and it is NaN in 2 of 6 rows, first in row 2",
+    fixed = TRUE
+  )
+  r <- computed_nan(r8set(
     t,
     list(
       z = calc(
@@ -87,7 +92,7 @@ test_that("a column whose type admits no missing value refuses a computed NaN", 
         type = type_double(allow_missing = TRUE)
       )
     )
-  )
+  ))
   expect_identical(
     kinds(r$z),
     c("value", "NaN", "NaN", "value", "NaN", "value")
@@ -149,7 +154,8 @@ test_that("an aggregate of a whole column, and of an expression, keeps NaN", {
   expect_identical(kinds(e$max), c("value", "NaN", "value"))
   # Inf and -Inf sum to NaN, as in R.
   inf <- r8to_raven(data.frame(v = c(Inf, -Inf)))
-  expect_identical(kinds(r8summarize(inf, calcs(s = sum(v)))$s), "NaN")
+  s <- computed_nan(r8summarize(inf, calcs(s = sum(v))))
+  expect_identical(kinds(s$s), "NaN")
   # A group of integers with a missing cell is missing.
   ints <- r8to_raven(data.frame(g = c(1L, 1L, 2L), v = c(1L, NA, 2L)))
   expect_identical(
@@ -212,7 +218,7 @@ scenario(
       p = c(Inf, 1, NA, 2),
       q = c(Inf, 2, 1, 1)
     ))
-    r <- r8set(t, list(d = calc(p - q)))
+    r <- computed_nan(r8set(t, list(d = calc(p - q))))
     expect_identical(kinds(r$d), c("NaN", "value", "NA", "value"))
     s <- r8summarize(r, calcs(m = mean(d)), by = "g")
     expect_identical(kinds(s$m), c("NaN", "NA"))

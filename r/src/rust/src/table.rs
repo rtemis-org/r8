@@ -2,6 +2,7 @@
 //! operations on its columns and its rows that keep a valid value valid.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use crate::checks::{check_access, check_table_access};
@@ -16,6 +17,7 @@ use extendr_ffi::{
 };
 use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::calculation_nan::{CalculationNan, NanPlaces};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
@@ -4154,13 +4156,15 @@ struct CalcTrace {
 
 /// The columns that a computation gives: by column, its vector, its type, its
 /// unit, and whether it is sensitive (`rules::calc::ComputedType`), and whether its
-/// vector of doubles holds only finite numbers and missing cells; and the
-/// first row of each group, from 1, `None` without keys.
+/// vector of doubles holds only finite numbers and missing cells; the
+/// first row of each group, from 1, `None` without keys; and where the computation gives
+/// `NaN`, which its message states.
 struct Computed {
     columns: Vec<Robj>,
     types: Vec<ComputedType>,
     finite: Vec<bool>,
     first: Option<Vec<i32>>,
+    nan: Vec<CalculationNan>,
 }
 
 /// How a computation ended: a jump of R that a compiled body or R code
@@ -4325,6 +4329,7 @@ fn summary_table(
     summary: &Summary<'_>,
     first: Option<&[i32]>,
     computed: Vec<SEXP>,
+    nan: &[CalculationNan],
 ) -> Result<std::result::Result<Robj, Robj>> {
     let keys = summary.key_columns();
     let from = keys
@@ -4371,7 +4376,14 @@ fn summary_table(
         .filter(|c| matches!(c.origin, TypeOrigin::Kept | TypeOrigin::Stated))
         .filter_map(|c| Some((c.name.to_string(), c.ty.clone()?)))
         .collect();
-    computed_table(columns, facts, given, &|meta| summary.marked(meta), &|_| {})
+    computed_table(
+        columns,
+        facts,
+        given,
+        &|meta| summary.marked(meta),
+        &|_| {},
+        nan,
+    )
 }
 
 /// The raven of `columns`, the columns by name of a call that computes some of
@@ -4383,14 +4395,21 @@ fn summary_table(
 /// `r8_problems` with the `context` that [`summary_table()`] states, each
 /// error where `place` puts it: a pivot's cell in its new column. `marked` gives the
 /// metadata the marks `unique` of the result, whose cells the caller knows to be
-/// distinct.
+/// distinct. A first problem that is a missing value where one of `nan` states a `NaN` is
+/// refused by its calculation.
 fn computed_table(
     columns: Robj,
     facts: HashMap<String, ColumnFacts>,
     given: HashMap<String, FieldType>,
     marked: &dyn Fn(TableMetadata) -> TableMetadata,
     place: &dyn Fn(&mut [ValueError]),
+    nan: &[CalculationNan],
 ) -> Result<std::result::Result<Robj, Robj>> {
+    let without_value = Cell::new(None);
+    let placed = |errors: &mut [ValueError]| {
+        without_value.set(CalculationNan::of_problem(errors.first(), nan));
+        place(errors);
+    };
     let v = table_new(
         unsafe { columns.get() },
         &raven(),
@@ -4400,10 +4419,13 @@ fn computed_table(
         unsafe { R_NilValue },
         unsafe { R_NilValue },
         marked,
-        place,
+        &placed,
     )?;
     if !v.inherits("r8_problems") {
         return Ok(Ok(v));
+    }
+    if let Some(n) = without_value.get() {
+        return Ok(Err(refusal(&n.refusal(&RSyntax))));
     }
     let context = list!(
         inputs = columns,
@@ -4563,6 +4585,14 @@ fn calc_run(
         .iter()
         .map(|col| col.non_finite == Some(rtemis_r8::rules::calc::NonFinite::default()))
         .collect();
+    let places = match (c.summary, c.keys) {
+        (false, _) => NanPlaces::Rows,
+        (true, []) => NanPlaces::One,
+        (true, _) => NanPlaces::Groups(None),
+    };
+    let of = (RView::Whole(c.x), h.def(), c.keys);
+    let nan = CalculationNan::of_columns(&out.columns, names, of, &places);
+    crate::conversion::note_nan(c.qname, nan.clone());
     // The calls of bodies in R state their cost once the call's work is
     // done.
     crate::conversion::note_host_calls(rtemis_r8::diagnostic::host_calls::HostCalls {
@@ -4577,6 +4607,7 @@ fn calc_run(
             types,
             finite,
             first,
+            nan,
         }),
         plan,
     )

@@ -21,6 +21,7 @@ use extendr_api::{Error, Result};
 use extendr_ffi::{R_NamesSymbol, R_NilValue, R_xlen_t, Rf_getAttrib, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::calculation_nan::CalculationNan;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind, entry_of};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::ir::notation::notation;
@@ -458,7 +459,7 @@ impl Call {
         if let Some(refused) = self.stated_refusal(Some(&columns)) {
             return Ok(Err(refused));
         }
-        let mut out = None;
+        let mut out: Option<crate::table::Computed> = None;
         if let Some(computed) = &computed {
             let callers = crate::typed_calls::callers();
             match calc_run_recorded(&CalcCall {
@@ -565,6 +566,11 @@ impl Call {
             &self.stated,
             &converts,
         )?;
+        if let (Err(NotAssigned::Problems(errors)), Some(o)) = (&made, &out)
+            && let Some(n) = CalculationNan::of_problem(errors.first(), &o.nan)
+        {
+            return Ok(Err(refusal(&n.refusal(&RSyntax))));
+        }
         self.outcome(made, &names, &vectors)
     }
 

@@ -180,10 +180,12 @@
 #' Rules follow the strict semantics of R8's rule language, which is the
 #' same in every host: `==` is strict equality, so an integer never equals a
 #' string; strings do not order; a string compared with a date or a date-time is
-#' one, `"2020-01-31"` or `"2020-01-31T12:00:00Z"`; a division by zero, `sqrt()` of
-#' a negative number, `log()`, `log10()`, and `log2()` of a number that is not
-#' positive, `log1p()` of a number at most -1, and a negative number to a power
-#' that is not a whole number are errors; numbers follow R's arithmetic: `%/%`
+#' one, `"2020-01-31"` or `"2020-01-31T12:00:00Z"`; a calculation
+#' without a value is an error: a division of 0 by 0, `sqrt()`, `log()`, `log10()`,
+#' and `log2()` of a negative number, `log1p()` of a number below -1, and a negative
+#' number to a power that is not a whole number, each of which gives `NaN` in a
+#' [calc()]; a division of another number by 0 is infinite and compares as in R, so
+#' that a divisor that must not be 0 has a rule of its own, `n != 0`; numbers follow R's arithmetic: `%/%`
 #' is floored division and `%%` its remainder, of the sign of the divisor, so
 #' that `-1 %/% 7` is -1 and `-1 %% 7` is 6; a sum, difference, product,
 #' floored quotient, or remainder of integers is an integer, a result
@@ -993,8 +995,13 @@ each_call <- function(s) {
 #'   of a factor is its label.
 #' * A missing operand gives a missing cell, and `NA` is a missing constant:
 #'   `if (d == 0) NA else n / d`.
-#' * An error in a row, such as a division by zero, is an `r8_value_error` that
-#'   counts the rows.
+#' * A calculation without a value, such as a division of 0 by 0 or `log(-1)`, gives
+#'   `NaN`, and a division of another number by 0 gives `Inf` or `-Inf`, as in R. One
+#'   message for each column counts the rows that are `NaN` and names the cause in the
+#'   first (`calculation_nan`, of the condition class `r8_cost`). A column whose type
+#'   admits no missing value refuses the `NaN`.
+#' * An error in a row, such as an integer divided by `0L` with `%/%`, or a result
+#'   outside R's integers, is an `r8_value_error` that counts the rows.
 #'
 #' The unit of a result is the one the compiler infers:
 #'
