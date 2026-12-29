@@ -48,6 +48,7 @@ const REFUSED: &[&str] = &[
     "a = 1\nargs {}",
     "args { a: string, a: string }",
     "args { help: string }",
+    "args { optional by: string }",
     "args { #[unt(\"mg\")] a: double }",
     "args { #[unit(\"mg\")] #[unit(\"mg\")] a: double }",
     "args { #[unit] a: double }",

@@ -498,6 +498,7 @@ fn code(kind: &K) -> &'static str {
         K::ArgumentsNotFirst => "args_not_first",
         K::ScriptArgumentRepeated { .. } => "script_argument_repeated",
         K::ScriptArgumentReserved => "script_argument_reserved",
+        K::ScriptArgumentOptional { .. } => "script_argument_optional",
         K::AttributeUnknown { .. } => "attribute_unknown",
         K::AttributeRepeated { .. } => "attribute_repeated",
         K::AttributeValue { .. } => "attribute_value",
@@ -678,6 +679,18 @@ fn fault(kind: &K) -> Fault {
             ]),
         )
         .hint("choose another name"),
+        K::ScriptArgumentOptional { name: n } => must(
+            phrase([Words("the argument "), name(n)]),
+            "must have",
+            phrase([
+                Words("a default in place of the word "),
+                Token("optional"),
+            ]),
+        )
+        .hint(phrase([
+            Words("write the value that a run without this argument takes after its type, as in "),
+            Token("cutoff: double = 0.5"),
+        ])),
         K::AttributeUnknown { word, known } => {
             let known = known.iter().map(|w| Token(w)).collect();
             must(

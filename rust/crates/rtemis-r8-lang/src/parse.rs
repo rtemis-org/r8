@@ -427,6 +427,12 @@ impl Parser {
         }
         let attributes = self.attributes(&ScriptArgument::ATTRIBUTES)?;
         let (token, at) = self.tokens.peek();
+        if token.is("optional")
+            && let Token::Name(n) | Token::QuotedName(n) = self.tokens.peek_nth(1).0
+        {
+            let name = n.as_str().into();
+            return Err(refuse(K::ScriptArgumentOptional { name }, at));
+        }
         if let Token::Name(n) = token {
             if arguments.iter().any(|a| *a.parameter.name.name == **n) {
                 let name = n.as_str().into();
