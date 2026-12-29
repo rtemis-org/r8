@@ -34,6 +34,14 @@ impl ParseError {
     pub fn span(&self) -> SourceSpan {
         self.span
     }
+
+    /// The refusal with the lines that it names counted from `lines` lines before the text.
+    pub fn after_lines(mut self, lines: u32) -> ParseError {
+        if let ParseErrorKind::PassageOpen { lines: marks, .. } = &mut *self.kind {
+            marks.iter_mut().for_each(|n| *n += lines);
+        }
+        self
+    }
 }
 
 /// Writes the code and the byte range, `rule_syntax at bytes 4..5`.
@@ -171,6 +179,15 @@ pub enum ParseErrorKind {
     },
     /// A string or a name in backticks has no closing quote.
     QuoteUnclosed,
+    /// A passage of prose without the mark that ends it.
+    PassageOpen {
+        /// The count of the quotes of its first mark, `"""`.
+        quotes: u32,
+        /// The lines of the text that hold the mark of a passage, from 1.
+        lines: Vec<u32>,
+    },
+    /// `"""` elsewhere than alone on a line between two statements.
+    PassageMisplaced,
     /// A token other than the one the grammar takes.
     Unexpected {
         /// What the grammar takes.
@@ -460,6 +477,8 @@ impl ParseErrorKind {
             | K::UnicodeEscapeInvalid
             | K::ControlCharacterUnescaped { .. }
             | K::QuoteUnclosed
+            | K::PassageOpen { .. }
+            | K::PassageMisplaced
             | K::Unexpected { .. }
             | K::IfOperandUnparenthesized { .. }
             | K::PrefixPlus

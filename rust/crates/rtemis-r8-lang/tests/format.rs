@@ -73,6 +73,23 @@ const LAID_OUT: &[(&str, &str)] = &[
         "a = 1 +  # b\n  # c\n  2  # d\n# e\n",
     ),
     ("f( # a\n)", "f(  # a\n)\n"),
+    // A passage of prose has its lines as written.
+    (
+        "a=1\n\n\n\"\"\"\n* The  b's:\n\n\n  a=1 # x  \n\"\"\"\nb=2 # c\n\"\"\"\"\n\"\"\"\n\"\"\"\"",
+        "a = 1\n\n\"\"\"\n* The  b's:\n\n\n  a=1 # x  \n\"\"\"\nb = 2  # c\n\"\"\"\"\n\"\"\"\n\"\"\"\"\n",
+    ),
+    (
+        "\"\"\"\r\na  \r\n\"\"\"\r\n\r\nb=1",
+        "\"\"\"\r\na  \r\n\"\"\"\r\n\r\nb = 1\r\n",
+    ),
+    (
+        "\"\"\"\na\r\n\"\"\"\nb=1",
+        "\"\"\"\r\na\r\n\"\"\"\r\nb = 1\r\n",
+    ),
+    (
+        "workflow f()->File{\n\"\"\"\n a\n\"\"\"\ng()}",
+        "workflow f() -> File {\n  \"\"\"\n a\n\"\"\"\n  g()\n}\n",
+    ),
 ];
 
 #[test]

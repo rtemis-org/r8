@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_parser::{Mode, Token, Tokens};
+use rtemis_r8_parser::{Aside, Mode, Token, Tokens, asides};
 
 /// A statement that ran whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     text: Box<str>,
+    /// The passages of prose that stood before it, each with its marks and a line's end.
+    prose: Box<str>,
     name: Option<Box<str>>,
     reads: Vec<usize>,
     files: Vec<FileUse>,
@@ -22,6 +24,12 @@ impl Entry {
     /// The statement as it was written.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The passages of prose between the statement before it and this one, each with its
+    /// marks on lines of their own; empty where there is none.
+    pub fn prose(&self) -> &str {
+        &self.prose
     }
 
     /// The name that the statement bound; `None` where it bound none.
@@ -71,13 +79,29 @@ pub(crate) fn place_of(path: impl AsRef<Path>) -> PathBuf {
 
 /// The statements of a session that ran whole, in their order. A statement that failed or
 /// was interrupted has changed nothing, and has no entry. A copy shares its entries.
+/// Beside them stand the passages of prose after the last statement.
 #[derive(Debug, Clone, Default)]
-pub struct Log(Arc<Vec<Entry>>);
+pub struct Log(Arc<Vec<Entry>>, String);
 
 impl Log {
     /// The entries, in the order in which they ran.
     pub fn entries(&self) -> &[Entry] {
         &self.0
+    }
+
+    /// The passages of prose after the last statement, as [`Entry::prose()`] gives them.
+    pub(crate) fn last_prose(&self) -> &str {
+        &self.1
+    }
+
+    /// Adds the passages of prose of `gap`, the text between two statements.
+    pub(crate) fn add_prose(&mut self, gap: &str) {
+        for (aside, place) in asides(gap) {
+            if aside == Aside::Passage {
+                self.1 += &gap[place];
+                self.1.push('\n');
+            }
+        }
     }
 
     /// Adds the statement `text`, which bound `name`, read the bare names `names`, and used
@@ -100,6 +124,7 @@ impl Log {
         reads.dedup();
         Arc::make_mut(&mut self.0).push(Entry {
             text: text.into(),
+            prose: std::mem::take(&mut self.1).into(),
             name: name.map(Into::into),
             reads,
             files,
@@ -112,6 +137,9 @@ impl Log {
         let before = self.0.len();
         for (i, e) in other.0.iter().enumerate() {
             let mut e = e.clone();
+            if !self.1.is_empty() {
+                e.prose = (std::mem::take(&mut self.1) + &e.prose).into();
+            }
             e.reads.iter_mut().for_each(|r| *r += before);
             for f in e.files.iter().filter(|f| !f.is_written) {
                 if !other.0[..i].iter().any(|o| o.writes(&f.place)) {
@@ -123,6 +151,7 @@ impl Log {
             e.reads.sort_unstable();
             Arc::make_mut(&mut self.0).push(e);
         }
+        self.1 += &other.1;
     }
 
     /// The position of the last entry that bound `name`.

@@ -309,6 +309,37 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             "must end with",
             "the mark that it starts with",
         ),
+        K::PassageOpen { quotes, lines } => {
+            let mark = code(&"\"".repeat(*quotes as usize));
+            let ends = phrase!["a line that holds ", mark.clone(), " alone"];
+            let fault = must("a passage of prose", "must end with", ends);
+            let hint = phrase!["write ", mark, " on a line of its own after the passage"];
+            fault.hint(match &**lines {
+                [_] | [] => hint,
+                lines => {
+                    let lines = lines.iter().map(|n| Part::Integer(i128::from(*n)));
+                    let marks = Part::Series(lines.collect(), "and");
+                    phrase![
+                        Part::Group(hint.0),
+                        "; marks stand on the lines ",
+                        marks,
+                        ", and each passage needs two of them"
+                    ]
+                }
+            })
+        }
+        K::PassageMisplaced => must(
+            code("\"\"\""),
+            "must stand",
+            "alone on its line, between two statements, before and after a passage of prose",
+        )
+        .hint(phrase![
+            "write a string between two ",
+            code("\""),
+            ", and ",
+            Part::Token("\\n"),
+            " for a line break in it"
+        ]),
         K::Unexpected {
             expected: Expected::EndOfType,
             found: f,

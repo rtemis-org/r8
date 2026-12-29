@@ -1,6 +1,6 @@
 //! The sections and the cells into which comments divide a text of statements.
 
-use rtemis_r8_parser::SourceSpan;
+use rtemis_r8_parser::{Aside, SourceSpan, asides};
 
 use crate::split::StatementText;
 
@@ -40,14 +40,35 @@ impl Section {
     }
 }
 
+/// `text, statements -> passages`: the place of each passage of prose of `text`, its marks
+/// included, in order, where `statements` are those that [`crate::statements()`] gives of it.
+pub fn passages(text: &str, statements: &[StatementText]) -> Vec<SourceSpan> {
+    let mut found = Vec::new();
+    let mut start = 0;
+    let ends = statements.iter().map(|s| (s.span().start, s.span().end));
+    for (before, after) in ends.chain([(text.len() as u32, 0)]) {
+        for (aside, place) in asides(&text[start as usize..before as usize]) {
+            if aside == Aside::Passage {
+                found.push(SourceSpan {
+                    start: start + place.start as u32,
+                    end: start + place.end as u32,
+                });
+            }
+        }
+        start = after;
+    }
+    found
+}
+
 /// `text, statements -> sections`: the sections of `text`, in order, where
 /// `statements` are those that [`crate::statements()`] gives of it.
 ///
 /// A section ends where the next begins, whatever their kinds, and the last at the
 /// end of the text. Statements before the first mark are a cell without a title, so
 /// a text without marks is one cell. A mark stands on a line of its own; inside a
-/// statement it is a comment like any other.
+/// statement it is a comment like any other, and inside a passage of prose it is prose.
 pub fn sections(text: &str, statements: &[StatementText]) -> Vec<Section> {
+    let prose = passages(text, statements);
     let mut found: Vec<Section> = Vec::new();
     let mut add = |kind, title: &str, start: usize| {
         if let Some(before) = found.last_mut() {
@@ -68,6 +89,10 @@ pub fn sections(text: &str, statements: &[StatementText]) -> Vec<Section> {
         let Some((kind, title)) = mark(line.trim()) else {
             continue;
         };
+        let is_prose = |p: &SourceSpan| (p.start as usize..p.end as usize).contains(&place);
+        if prose.iter().any(is_prose) {
+            continue;
+        }
         let before = statements.partition_point(|s| (s.span().start as usize) < place);
         if before > 0 {
             if statements[before - 1].span().end as usize > place {

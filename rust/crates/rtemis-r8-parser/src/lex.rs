@@ -4,8 +4,8 @@
 //!
 //! [`Mode::Expression`] reads the text of one expression, where a line's end
 //! is a space. [`Mode::Statements`] reads statements and declarations: it adds
-//! `|>`, `:`, `#[`, a comment from `#` to the line's end, the description of a
-//! declaration after `///`, and the end of a line, which it gives outside
+//! `|>`, `:`, `#[`, a comment from `#` to the line's end, a passage of prose between two
+//! lines of `"""`, the description of a declaration after `///`, and the end of a line, which it gives outside
 //! brackets alone, and between the statements in the braces of a `workflow`. An operator at the end of a line does not join the next
 //! line here, since the `>` of `vec<double>` ends one: the parser of
 //! expressions passes over a line's end where an operand must follow.
@@ -62,8 +62,8 @@ pub enum Token {
     /// without the one space after the slashes.
     Description(String),
     /// The end of a line outside brackets, or directly within the braces of a
-    /// `workflow`, which hold statements. A line that holds a comment alone or
-    /// a description has none, and an empty line has its own.
+    /// `workflow`, which hold statements. A line that holds a comment alone, a line of
+    /// a passage of prose, or a description has none, and an empty line has its own.
     LineEnd,
     /// The end of the text.
     End,
@@ -148,6 +148,14 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
             let line_start = text[..i].rfind('\n').map_or(0, |n| n + 1);
             comment_alone = text[line_start..i].trim().is_empty();
             i = line_end(i);
+            continue;
+        }
+        if statements && text[i..].starts_with(FENCE) {
+            let line_start = text[..i].rfind('\n').map_or(0, |n| n + 1);
+            let is_between = open.last().is_none_or(|holds_statements| *holds_statements)
+                && text[line_start..i].trim().is_empty();
+            i = passage(text, i, is_between)?;
+            comment_alone = true;
             continue;
         }
         let tok = if statements && text[i..].starts_with("///") {
@@ -251,6 +259,81 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
     }
     out.push((Token::End, span(b.len(), b.len())));
     Ok(out)
+}
+
+/// The least mark of a passage of prose, which stands alone on the line before it and on the
+/// line after it. More quotes make a mark too, so that a passage can hold a line of three.
+const FENCE: &str = "\"\"\"";
+
+/// The count of the quotes of `line` where it is the mark of a passage, `None` for another.
+fn fence(line: &str) -> Option<usize> {
+    let line = line.trim();
+    let is_mark = line.starts_with(FENCE) && line.bytes().all(|c| c == b'"');
+    is_mark.then_some(line.len())
+}
+
+/// The offset after the mark that ends the passage of prose whose first mark is at `start`.
+/// `is_between` states that the line stands between two statements.
+fn passage(text: &str, start: usize, is_between: bool) -> Parse<usize> {
+    let first = text[start..]
+        .split_inclusive('\n')
+        .next()
+        .unwrap_or_default();
+    let Some(quotes) = fence(first).filter(|_| is_between) else {
+        let end = start + first.trim_end().len();
+        return Err(refusal(ParseErrorKind::PassageMisplaced, start, end));
+    };
+    if let Some(length) = passage_length(&text[start..]) {
+        return Ok(start + length);
+    }
+    let marks = text.lines().enumerate().filter(|(_, l)| fence(l).is_some());
+    let lines = marks.map(|(n, _)| n as u32 + 1).collect();
+    let quotes = quotes as u32;
+    let kind = ParseErrorKind::PassageOpen { quotes, lines };
+    Err(refusal(kind, start, text.len()))
+}
+
+/// The length of the passage of prose at the start of `text`, its marks included; `None` where
+/// no passage begins there, or it has no end.
+pub fn passage_length(text: &str) -> Option<usize> {
+    let mut lines = text.split_inclusive('\n');
+    let first = lines.next()?;
+    let quotes = fence(first).filter(|_| first.starts_with('"'))?;
+    let mut at = first.len();
+    for line in lines {
+        if fence(line) == Some(quotes) {
+            return Some(at + line.trim_end().len());
+        }
+        at += line.len();
+    }
+    None
+}
+
+/// What stands between two tokens of statements beside spaces and the ends of lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aside {
+    /// A comment, from its `#` to the end of its line.
+    Comment,
+    /// A passage of prose with the marks around it.
+    Passage,
+}
+
+/// `text between two tokens -> asides`: each comment and each passage of prose of `gap`, in
+/// order, with its place there. No other text stands between two tokens.
+pub fn asides(gap: &str) -> Vec<(Aside, std::ops::Range<usize>)> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(n) = gap[at..].find(['#', '"']) {
+        let start = at + n;
+        let line = gap[start..].lines().next().unwrap_or_default().trim_end();
+        let (aside, length) = match passage_length(&gap[start..]) {
+            Some(length) => (Aside::Passage, length),
+            None => (Aside::Comment, line.len()),
+        };
+        at = start + length;
+        found.push((aside, start..at));
+    }
+    found
 }
 
 /// The text of the string or the name in backticks at `start`, and the offset
@@ -440,6 +523,50 @@ mod tests {
 
     fn name(n: &str) -> Token {
         Token::Name(n.into())
+    }
+
+    /// A passage of prose is no token and ends no line, and its mark has as many quotes at
+    /// its end as at its start.
+    #[test]
+    fn a_passage_of_prose_stands_between_statements() {
+        let one = || vec![name("a"), Token::LineEnd, name("b"), Token::End];
+        for text in [
+            "a\n\"\"\"\nThe b's, it says \"x\" # y.\n\"\"\"\nb",
+            "a\n  \"\"\"  \r\nb = (\r\n  \"\"\"\r\nb",
+            "a\n\"\"\"\"\n\"\"\"\n\"\"\"\"\nb",
+            "a\n\"\"\"\n\"\"\"\nb",
+        ] {
+            assert_eq!(statements(text), one(), "{text}");
+        }
+        let refused = |text: &str| {
+            let e = lex(text, Mode::Statements).expect_err(text);
+            (e.kind().clone(), e.span())
+        };
+        let open = |quotes, lines: &[u32]| ParseErrorKind::PassageOpen {
+            quotes,
+            lines: lines.to_vec(),
+        };
+        let text = "a\n\"\"\"\nb\n\"\"\"\nc\n\"\"\"\nd";
+        assert_eq!(refused(text), (open(3, &[2, 4, 6]), span(14, 19)));
+        let text = "\"\"\"\"\na\n\"\"\"";
+        assert_eq!(refused(text), (open(4, &[1, 3]), span(0, 10)));
+        for (text, start, end) in [
+            ("\"\"\"md\na\n\"\"\"", 0, 5),
+            ("a = \"\"\"\nb\n\"\"\"", 4, 7),
+            ("f(\n\"\"\"\nb\n\"\"\"\n)", 3, 6),
+            ("\"\"\"a\"\"\"", 0, 7),
+        ] {
+            let kind = ParseErrorKind::PassageMisplaced;
+            assert_eq!(refused(text), (kind, span(start, end)), "{text}");
+        }
+        assert_eq!(
+            asides("  # a \n\"\"\"\n# b\n\"\"\"\n\n # \"\"\"\n"),
+            [
+                (Aside::Comment, 2..5),
+                (Aside::Passage, 7..18),
+                (Aside::Comment, 21..26)
+            ]
+        );
     }
 
     /// Statements add the pipe, the colon, and the opening of an attribute,

@@ -20,7 +20,8 @@ const KINDS: [SemanticTokenTypes; 8] = [
 ];
 
 /// The kind of `part`, and whether it is read-only, the one modifier; `None` for a part
-/// that takes no color, such as an operator or a name.
+/// that takes no color, such as an operator or a name, and for prose, whose Markdown the
+/// grammar of the editor colors.
 fn kind(part: Highlight) -> Option<(SemanticTokenTypes, bool)> {
     use SemanticTokenTypes as T;
     match part {

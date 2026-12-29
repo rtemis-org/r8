@@ -356,6 +356,8 @@ impl Session {
 
     fn statements(&mut self, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
         let script = parse(text).map_err(|e| Box::new(self.syntax_failure(&e, text)))?;
+        // The end of the statement before, after which its passages of prose begin.
+        let mut end = 0;
         for s in script.statements() {
             let at = s.span();
             sink.started(at);
@@ -369,6 +371,8 @@ impl Session {
                 let block = Block::new(record, has_comments);
                 self.title = block.title().map(Into::into);
                 self.block = Some(block);
+                self.log.add_prose(&text[end..at.start as usize]);
+                end = at.end as usize;
                 sink.ended(self, at);
                 continue;
             }
@@ -382,9 +386,12 @@ impl Session {
                 (f.at.start, f.at.end) = (f.at.start - at.start, f.at.end - at.start);
             }
             let reads = run.reads;
+            self.log.add_prose(&text[end..at.start as usize]);
+            end = at.end as usize;
             self.log.add(written, name, &reads, files);
             sink.ended(self, at);
         }
+        self.log.add_prose(&text[end..]);
         Ok(())
     }
 

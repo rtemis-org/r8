@@ -8,7 +8,7 @@ use rtemis_r8::diagnostic::Severity;
 use rtemis_r8::file::WriteError;
 use rtemis_r8::message::pluralize;
 use rtemis_r8_lang::{SourceSpan, marked, statements};
-use rtemis_r8_shell::{Session, message_text, write_whole};
+use rtemis_r8_shell::{Failure, Session, message_text, statements_in_prose, write_whole};
 
 use crate::interrupt::{Ended, guarded};
 use crate::{fault_text, print_line, print_message};
@@ -45,13 +45,14 @@ pub fn format(arguments: &[OsString]) -> u8 {
 }
 
 /// Prints the errors and the warnings of `files`, as far as their texts tell. The status
-/// is 0; 1 where there is one; and 2 where a file is not read.
+/// is 0; 1 where there is one; and 2 where a file is not read. The warning of a statement in
+/// prose alone leaves it 0, since the line may be an example.
 pub fn lint(files: &[OsString]) -> u8 {
     each(files, |file| {
         let text = read(file)?;
         let text = text.strip_prefix(MARK).unwrap_or(&text);
         match guarded(|| findings(text)) {
-            Ended::Whole(told) => Ok((u8::from(told != NO_FINDING), told)),
+            Ended::Whole((is_wrong, told)) => Ok((u8::from(is_wrong), told)),
             Ended::Fault(place) => Err(fault_text(&place, false)),
             Ended::Signal(_) => Err(format!("{} was not checked.", file.display())),
         }
@@ -84,16 +85,28 @@ fn read(file: &Path) -> Result<String, String> {
 
 const NO_FINDING: &str = "no warning";
 
-/// The count of the errors and the warnings of `text`, and each of them below it.
-fn findings(text: &str) -> String {
+/// The count of the errors and the warnings of `text`, and each of them below it, after
+/// whether one of them is more than a statement in prose.
+fn findings(text: &str) -> (bool, String) {
     let mut session = Session::following();
     let mut counts = [0, 0];
     let mut told = String::new();
-    for s in statements(text) {
+    let of_text = statements(text);
+    let prose = statements_in_prose(text, &of_text);
+    let in_prose = prose.len() as u64;
+    let mut prose = prose.into_iter().peekable();
+    let mut tell = |f: &Failure| {
+        counts[usize::from(f.error.severity == Severity::Warning)] += 1;
+        told += "\n";
+        told += &message_text(&f.error);
+    };
+    for s in &of_text {
         let start = s.span().start;
-        let followed = session.follow(&s, text);
+        while let Some(f) = prose.next_if(|f| f.at.start < start) {
+            tell(&f);
+        }
+        let followed = session.follow(s, text);
         for mut f in followed.failure.into_iter().chain(followed.warnings) {
-            counts[usize::from(f.error.severity == Severity::Warning)] += 1;
             // The lines of the file, not those of the statement.
             let own = SourceSpan {
                 start: f.at.start - start,
@@ -103,17 +116,17 @@ fn findings(text: &str) -> String {
             let detail = f.error.detail.take().unwrap_or_default();
             let place = marked(text, f.at);
             f.error.detail = Some(detail.replacen(&marked(statement, own), &place, 1));
-            told += "\n";
-            told += &message_text(&f.error);
+            tell(&f);
         }
     }
+    prose.for_each(|f| tell(&f));
     let of = |n, one, many| (n > 0).then(|| pluralize(n, one, many));
     let [errors, warnings] = counts;
     let counts = [
         of(errors, "error", "errors"),
         of(warnings, "warning", "warnings"),
     ];
-    match counts.iter().flatten().count() {
+    let told = match counts.iter().flatten().count() {
         0 => NO_FINDING.to_string(),
         _ => {
             counts
@@ -123,7 +136,8 @@ fn findings(text: &str) -> String {
                 .join(" and ")
                 + &told
         }
-    }
+    };
+    (errors + warnings > in_prose, told)
 }
 
 /// Formats `file`, or with `is_check` reads it alone, and gives what changes, or why the

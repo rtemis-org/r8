@@ -35,8 +35,8 @@ impl SyntaxError {
     }
 
     /// Whether another line can complete the statement, so that a prompt reads
-    /// one: the text ends inside a bracket, or after an operator, a `|>`, or a
-    /// `=`. A string without its closing quote is no such text, since a string
+    /// one: the text ends inside a bracket, in a passage of prose, or after an operator,
+    /// a `|>`, or a `=`. A string without its closing quote is no such text, since a string
     /// holds no line's end, and neither is `io::`, whose function stands on
     /// the same line.
     pub fn is_incomplete(&self) -> bool {
@@ -57,6 +57,22 @@ impl SyntaxError {
         self.span.start -= start;
         self.span.end -= start;
         self
+    }
+
+    /// The refusal of a statement of a longer text, which stands after `lines` lines of it.
+    pub(crate) fn after_lines(mut self, lines: u32) -> SyntaxError {
+        if let SyntaxErrorKind::Expression(e) = &mut *self.kind {
+            *e = e.clone().after_lines(lines);
+        }
+        self
+    }
+
+    /// Whether a passage of prose lacks the mark that ends it.
+    pub(crate) fn is_open_passage(&self) -> bool {
+        let SyntaxErrorKind::Expression(e) = &*self.kind else {
+            return false;
+        };
+        matches!(e.kind(), ParseErrorKind::PassageOpen { .. })
     }
 
     /// Whether the token refused is the end of the text.

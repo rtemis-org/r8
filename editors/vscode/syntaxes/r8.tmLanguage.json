@@ -3,6 +3,21 @@
   "scopeName": "source.r8",
   "patterns": [
     {
+      "comment": "A passage of prose. The inner rule ends the Markdown at each line of quotes.",
+      "name": "meta.prose.r8",
+      "begin": "^\\s*(\"{3,})\\s*$",
+      "beginCaptures": { "1": { "name": "comment.block.prose.r8" } },
+      "end": "^\\s*(\\1)\\s*$",
+      "endCaptures": { "1": { "name": "comment.block.prose.r8" } },
+      "patterns": [
+        {
+          "begin": "^",
+          "while": "^(?!\\s*\"{3,}\\s*$)",
+          "patterns": [{ "include": "text.html.markdown" }]
+        }
+      ]
+    },
+    {
       "name": "comment.line.documentation.r8",
       "match": "///.*$"
     },

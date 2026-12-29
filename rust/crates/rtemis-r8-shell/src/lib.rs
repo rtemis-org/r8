@@ -81,6 +81,7 @@ pub use help::{ArgumentBlock, ArgumentHelp, FunctionHelp, HelpPart, HelpText, co
 pub use hidden::{HiddenFault, HiddenScript, restore};
 pub use highlight::{Highlight, highlight_code, highlight_tokens, page_colors, theme_color};
 pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
+pub use lint::statements_in_prose;
 pub use log::{Entry, Log};
 pub use output::{
     ChangeAnswer, Output, Sink, Transcript, fault_text, message_text, restarted_text, stopped_text,

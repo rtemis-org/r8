@@ -1042,6 +1042,7 @@ pub static SHELL_ENTRIES: &[Entry] = &[
     record("item_repeated", Syntax, Severity::Warning),
     record("operands_equal", Syntax, Severity::Warning),
     record("rank_column_type", Argument, Severity::Error),
+    record("statement_in_prose", Syntax, Severity::Warning),
     record("statement_unsupported", Syntax, Severity::Error),
     record("value_bound", Progress, Severity::Info),
     record("value_over_column", Syntax, Severity::Warning),

@@ -73,7 +73,7 @@ pub(crate) const FORMS: [Syntax; 10] = [
     ),
     syntax(
         "# %%",
-        "starts a cell of a script, whose statements run together; a line after `#` is a comment",
+        "starts a cell of a script; `#` starts a comment, and prose stands between two lines of `\"\"\"`",
         "# %% Patients with a high CRP",
     ),
 ];

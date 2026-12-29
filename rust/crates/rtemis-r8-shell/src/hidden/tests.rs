@@ -115,6 +115,17 @@ fn a_malformed_text_is_hidden() {
         ("x = 1 // Ada L", "x = \"<hidden 1>\" // <hidden 2>"),
         ("# Ada L\n\n#Ada L", "# <hidden 1>\n\n# <hidden 2>"),
         ("t |> filter(`Ada L` > 1)", "t |> filter(`Ada L` > 1)"),
+        // A passage of prose keeps its marks and its count of lines, also without its end.
+        (
+            "a\n\"\"\"\nAda L, id 4417:\n\"HIV\" # b\n\"\"\"\nx = \"b\"",
+            "a\n\"\"\"\n<hidden 1>\n\n\"\"\"\nx = \"<hidden 2>\"",
+        ),
+        (
+            "\"\"\"\"\nAda L\n\"\"\"\n\"\"\"\"",
+            "\"\"\"\"\n<hidden 1>\n\n\"\"\"\"",
+        ),
+        ("\"\"\"\n\"\"\"\nx = 1", "\"\"\"\n\"\"\"\nx = 1"),
+        ("a\n\"\"\"\nAda L\nx = 1", "a\n\"\"\"\n<hidden 1>\n"),
     ] {
         assert_eq!(hidden(text).0.text, expected, "{text}");
     }
