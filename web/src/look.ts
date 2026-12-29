@@ -178,7 +178,9 @@ export const look = EditorView.theme({
     font: "var(--r8-tip-font-size, 12px) / 1.5 var(--r8-tip-font, system-ui, sans-serif)",
     cursor: "pointer",
   },
-  ".r8-type": { marginLeft: "1.5em", ...color("muted", "#8a8a8a", "#7a7a7a") },
+  // The space is a part of the element: the editor draws the cursor at the end of the text at the
+  // left edge of the element after it.
+  ".r8-type": { paddingLeft: "1.5em", ...color("muted", "#8a8a8a", "#7a7a7a") },
   ".r8-code-comment": color("muted", "#767676", "#8f8f8f"),
   // The gray of a comment has a contrast below 4.5 to 1 with the selection.
   ".r8-code-comment::selection": { color: "light-dark(#000, #FFF)" },

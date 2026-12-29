@@ -103,6 +103,8 @@ Comments and layout are no difference. Run Statement and Run Cell ask nothing. A
 
 VS Code's commands Format Document and Format Selection lay a script out in r8's one style, which has no settings: each step after `|>` and each entry of braces, `{n: n()}`, has its own line. A call or a list that fits in 80 characters stands on one line, and a longer one takes a line for each part. Values, names, and the text of comments stay as they are. A selection formats the statements that it touches. A script with an error keeps its layout until the error is corrected. In a terminal, `r8 format clean.r8` does the same to a file, and `r8 format --check clean.r8` says whether it would change.
 
+Enter gives the next line the indentation of that layout, after `|>` and within brackets, and a closing bracket that begins its line goes back to the line of the opening one. The setting `editor.formatOnType`, on for r8 alone, turns this off.
+
 ## Errors and warnings
 
 An error, underlined in red, stops a script. A warning, in yellow, marks code that runs and is a mistake: a column that is compared with itself, `filter(age > age)`; a value that a list holds more than once, `site in ["A", "A"]`; a condition that no row can match, `filter(age > 65 && age < 18)`; and a branch of an `if` that no row reaches, since an earlier one takes each row that matches it. A statement within a passage of prose has a warning too, since r8 does not run it. Where one edit corrects it, the light bulb offers the edit. In a terminal, `r8 lint clean.r8` prints both, and runs nothing.

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use rtemis_r8_lang::{format, parse};
+use rtemis_r8_lang::{format, indentation, parse};
 
 /// Texts as typed, each with its layout.
 const LAID_OUT: &[(&str, &str)] = &[
@@ -108,6 +108,7 @@ fn a_text_takes_the_one_layout() {
     for (text, expected) in LAID_OUT {
         let new = format(text).unwrap_or_else(|e| panic!("{text:?}: {e}"));
         assert_eq!(&new, expected, "{text:?}");
+        is_indented_as_written(&new);
     }
 }
 
@@ -159,6 +160,7 @@ labs |>
   )
 ";
     assert_eq!(format(laid_out).as_deref(), Ok(laid_out));
+    is_indented_as_written(laid_out);
     // Each statement on one line, but for the comments.
     let mut typed = String::new();
     for line in laid_out.lines() {
@@ -209,6 +211,7 @@ set(labs,{})
     for text in [laid_out, on_one_line] {
         assert_eq!(format(text).as_deref(), Ok(laid_out));
     }
+    is_indented_as_written(laid_out);
 }
 
 /// The width counts characters, and leaves a comment out.
@@ -227,6 +230,7 @@ fn the_parameters_of_a_long_workflow_take_a_line_each() {
 }
 "#;
     assert_eq!(format(typed).as_deref(), Ok(laid_out));
+    is_indented_as_written(laid_out);
     // A type takes several lines within parentheses alone: `->` stands outside them.
     let long = "IndexMap<string, File(format = \"bam\", secondary_files = [\".bai\", \".csi\", \".md5\"])>";
     let typed = format!("workflow f(x: {long}) -> {long} {{ g(x) }}");
@@ -243,6 +247,7 @@ fn the_parameters_of_a_long_workflow_take_a_line_each() {
 }
 "#;
     assert_eq!(format(&typed).as_deref(), Ok(laid_out));
+    is_indented_as_written(laid_out);
 }
 
 #[test]
@@ -259,6 +264,31 @@ fn a_text_with_an_error_has_no_layout() {
         format("a = 1\nb = = 2"),
         Err(parse("a = 1\nb = = 2").unwrap_err())
     );
+}
+
+/// Each line of `text` that is not empty and in no passage has its own indentation, whether an
+/// editor writes it after the lines before it or among all.
+fn is_indented_as_written(text: &str) -> usize {
+    let (mut start, mut count) = (0, 0);
+    for line in text.split_inclusive('\n') {
+        let spaces = line.len() - line.trim_start_matches(' ').len();
+        if !line.trim().is_empty()
+            && let Some(given) = indentation(text, start)
+        {
+            assert_eq!(given, spaces, "{line:?} in {text}");
+            // An editor asks before the line has a text, but for a closing bracket.
+            if !line.trim_start().starts_with([')', ']', '}', '>']) {
+                assert_eq!(
+                    indentation(&text[..start], start),
+                    Some(spaces),
+                    "{line:?} in {text}"
+                );
+            }
+            count += 1;
+        }
+        start += line.len();
+    }
+    count
 }
 
 /// The formatter itself checks that a text keeps its tokens and comments, and that its
@@ -283,14 +313,68 @@ fn the_statements_of_the_sessions_keep_their_content() {
         }
     }
     let (mut plain, mut commented) = (0, 0);
+    let mut lines = 0;
     for text in &texts {
-        plain += usize::from(format(text).is_ok());
+        if let Ok(new) = format(text) {
+            plain += 1;
+            lines += is_indented_as_written(&new);
+        }
         for comment in [" # c\n", "\n# c\n", "\n\n  # c\n\n # d\n"] {
             for (i, _) in text.char_indices() {
                 let new = [&text[..i], comment, &text[i..]].concat();
+                // An open text of any form has an answer.
+                indentation(&new, i + comment.len());
                 commented += usize::from(format(&new).is_ok());
             }
         }
     }
     assert!(plain > 300 && commented > 5000, "{plain} and {commented}");
+    assert!(lines > 1000, "{lines}");
+}
+
+/// The place of the next line in a text that is still being written, which `|` marks.
+#[test]
+fn a_line_that_is_written_has_its_place() {
+    for (text, spaces) in [
+        ("", 0),
+        ("a = 1\n", 0),
+        ("a =\n", 2),
+        ("labs |>\n", 2),
+        ("labs |>  # a pipe\n", 2),
+        ("labs |>\n  filter(\n", 4),
+        ("labs |>\n  filter(age >= 18 &&\n", 4),
+        ("labs |>\n  filter(age >= 18)\n", 0),
+        ("labs |>\n  filter(age >= 18) |>\n", 2),
+        // An empty line ends a pipeline, and none within brackets.
+        ("labs |>\n\n", 0),
+        ("f(\n\n", 2),
+        ("f(a,\n", 2),
+        ("f(\n  a\n", 2),
+        ("f(\n  a, b,\n", 2),
+        ("map(x, |v|\n", 2),
+        ("workflow f() -> File {\n", 2),
+        ("workflow f() -> File {\n  a = g()\n", 2),
+        ("workflow f() -> File {\n  a = g() |>\n", 4),
+        ("workflow f() -> File {\n  g()\n}\n", 0),
+        ("struct Patient {\n  /// Why.\n", 2),
+        ("struct Patient {\n  #[unit(\"kg\")]\n", 2),
+        ("struct Patient {\n  weight: double,\n", 2),
+        // The steps count from the lines as they stand.
+        ("f(\n    a,\n", 4),
+        ("  labs |>\n", 4),
+        // A mistake before the line changes nothing.
+        ("a = = 1\nlabs |>\n", 2),
+        ("a = read(\"labs.csv\nlabs |>\n", 2),
+        ("a = 1 // two\nlabs |>\n", 2),
+        (")\nlabs |>\n", 2),
+        ("f(é, 😀,\n", 2),
+    ] {
+        assert_eq!(indentation(text, text.len()), Some(spaces), "{text:?}");
+    }
+    let closing = "f(\n  g(\n    a\n    )";
+    assert_eq!(indentation(closing, 14), Some(2));
+    let prose = "\"\"\"\n- a\n";
+    assert_eq!(indentation(prose, prose.len()), None);
+    let after = "\"\"\"\n- a\n\"\"\"\nlabs |>\n";
+    assert_eq!(indentation(after, after.len()), Some(2));
 }

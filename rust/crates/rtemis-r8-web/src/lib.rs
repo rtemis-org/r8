@@ -230,11 +230,11 @@ impl Host {
 
     /// `text -> document`: whether `text` is a command, or statements that no further line
     /// continues. A text with a mistake is complete, since its run states the mistake, and so
-    /// is one at which r8 itself fails.
+    /// is one at which r8 itself fails. The document gives the indentation of a further line too.
     pub fn is_complete(&self, text: &str) -> String {
         let goes_on = || rtemis_r8_lang::parse(text).is_err_and(|e| e.is_incomplete());
         let goes_on = Command::of(text).is_none() && matches!(guarded(goes_on), Ended::Whole(true));
-        is_complete_json(!goes_on)
+        is_complete_json(!goes_on, text)
     }
 
     /// `host -> document`: the names of the session, each with its value in a line.

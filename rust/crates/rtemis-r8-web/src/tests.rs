@@ -603,6 +603,10 @@ fn a_text_is_complete_where_no_line_continues_it() {
     ] {
         assert!(!of(text), "{text}");
     }
+    let spaces = |text: &str| read(&host.is_complete(text))["indentation"].clone();
+    assert_eq!(spaces("labs |>\n  filter("), json!(4));
+    assert_eq!(spaces("a = 1"), json!(0));
+    assert_eq!(spaces("\"\"\"\n  a"), json!(null));
 }
 
 /// The descriptor that the module writes gives a file of texts its factors, with their

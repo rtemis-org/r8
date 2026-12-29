@@ -217,7 +217,7 @@ fn pass_statement(tokens: &mut Tokens) -> u32 {
 /// `text` with `@` at each byte of a malformed token, so that every other token
 /// keeps its place and the lexer reads them all. `@` is a token of its own beside
 /// any other, and no statement holds one that no name follows.
-fn readable(text: &str) -> String {
+pub(crate) fn readable(text: &str) -> String {
     let mut text = text.to_string();
     let mut from = 0;
     while let Err(e) = Tokens::new(&text[from..], Mode::Statements) {

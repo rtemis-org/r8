@@ -28,6 +28,7 @@ import {
 } from "@codemirror/view";
 import type { OutputDocument, Range } from "./documents.ts";
 import { codeSpans, tokensOf } from "./code.ts";
+import { indentAsTyped, type TypedLine } from "./indent.ts";
 import { insertKeys } from "./insert.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { LspMessage, Session } from "./session.ts";
@@ -215,6 +216,7 @@ export class ScriptEditor {
           bracketMatching(),
           closeBrackets(),
           indentUnit.of("  "),
+          indentAsTyped((line) => this.#indentation(line)),
           marks,
           steadyCursor,
           suggestions,
@@ -380,6 +382,18 @@ export class ScriptEditor {
       subscribe: (handler) => void handlers.push(handler),
       unsubscribe: (handler) => void handlers.splice(handlers.indexOf(handler) >>> 0, 1),
     };
+  }
+
+  /** The spaces that the server gives a line that the user began, or a closing bracket on it. */
+  async #indentation({ line, character, typed }: TypedLine): Promise<number | null> {
+    this.#client.sync();
+    const edits = await this.#ask<Edit[] | null>("textDocument/onTypeFormatting", {
+      textDocument: { uri: this.#uri },
+      position: { line, character },
+      ch: typed,
+      options: { tabSize: 2, insertSpaces: true },
+    });
+    return edits?.[0]?.newText.length ?? null;
   }
 
   #ask<Answer>(method: string, params: object): Promise<Answer> {

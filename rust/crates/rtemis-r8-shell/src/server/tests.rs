@@ -1101,6 +1101,42 @@ fn a_document_is_formatted_whole_or_at_a_selection() {
     assert_eq!(at("x", "a="), None);
 }
 
+/// Enter and a closing bracket that begins its line give the line the indentation of the layout.
+#[test]
+fn a_line_is_indented_as_it_is_typed() {
+    let of = |marked: &str, typed: &str| {
+        let place = marked.find('|').expect("a mark");
+        let text = marked.replacen('|', "", 1);
+        let d = Document::new(text.clone(), 1, Session::following());
+        let edits = format::typed(&d, d.position(place), typed)?;
+        let [edit] = &edits[..] else {
+            return Some(text);
+        };
+        let at = d.offset(edit.range.start) as usize..d.offset(edit.range.end) as usize;
+        Some([&text[..at.start], &edit.new_text, &text[at.end..]].concat())
+    };
+    let is = |marked: &str, typed: &str, new: &str| {
+        assert_eq!(of(marked, typed).as_deref(), Some(new), "{marked}");
+    };
+    is("f(\n|\n)\nb = 1", "\n", "f(\n  \n)\nb = 1");
+    is("f(\n    |a)", "\n", "f(\n  a)");
+    is("f(é,\n  )|", ")", "f(é,\n)");
+    is("f(\n  g()|", ")", "f(\n  g()");
+    is("f(1)\n|", "\n", "f(1)\n");
+    assert_eq!(of("\"\"\"\n  a\n|", "\n"), None);
+    let params = DocumentOnTypeFormattingParams {
+        text_document: document(),
+        position: Position::new(1, 0),
+        ch: "\n".into(),
+        options: Default::default(),
+    };
+    let edit = r#"[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":0}},"newText":"  "}]"#;
+    assert_eq!(
+        asked::<DocumentOnTypeFormattingRequest>("f(\n", params),
+        edit
+    );
+}
+
 /// A warning stands beside its place in its own color, with its correction.
 #[test]
 fn a_mistake_that_runs_is_a_warning() {

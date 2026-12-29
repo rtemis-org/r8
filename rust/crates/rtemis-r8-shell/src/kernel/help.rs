@@ -45,7 +45,11 @@ pub fn answer(session: &Session, kind: &str, content: &Json) -> Option<Json> {
         "is_complete_request" => match rtemis_r8_lang::parse(code) {
             _ if Command::of(code).is_some() => json!({"status": "complete"}),
             Ok(_) => json!({"status": "complete"}),
-            Err(e) if e.is_incomplete() => json!({"status": "incomplete", "indent": "  "}),
+            Err(e) if e.is_incomplete() => {
+                let next = [code, "\n"].concat();
+                let spaces = rtemis_r8_lang::indentation(&next, next.len()).unwrap_or(0);
+                json!({"status": "incomplete", "indent": " ".repeat(spaces)})
+            }
             // The kernel's message says what is wrong once the cell runs.
             Err(_) => json!({"status": "invalid"}),
         },
@@ -232,6 +236,9 @@ mod tests {
                 "{code}"
             );
         }
+        let indent = |code| asked("is_complete_request", code, 0)["indent"].clone();
+        assert_eq!(indent("labs |>\n  filter("), "    ");
+        assert_eq!(indent("labs |>"), "  ");
         assert!(answer(&session(), "comm_open", &json!({})).is_none());
     }
 }

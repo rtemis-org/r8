@@ -155,6 +155,8 @@ export type CallHelpDocument = {
 export type IsCompleteDocument = {
   kind: "is_complete";
   is_complete: boolean;
+  /** The spaces that a line after the text begins with, `null` within a passage of prose. */
+  indentation: number | null;
 };
 
 export type ValuesDocument = {
