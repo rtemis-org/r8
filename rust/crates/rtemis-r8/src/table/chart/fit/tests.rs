@@ -280,3 +280,25 @@ fn a_likelihood_or_a_bound_without_a_limit_gives_no_curve_or_no_band() {
     );
     assert!(made.band.is_none() && made.fitted[0] == 1.0);
 }
+
+/// The curve of values of any magnitude is that of the same values times a power of 2, bit
+/// for bit.
+#[test]
+fn a_curve_of_values_of_any_magnitude() {
+    let x: Vec<f64> = (0..24).map(f64::from).collect();
+    let y: Vec<f64> = x.iter().map(|x| (x / 4.0).sin() + x / 7.0).collect();
+    for fit in [linear, smooth] {
+        let of = fit(&x, &y, Family::Gaussian, 5).unwrap();
+        for power in [560, 1_020, -560] {
+            let by = 2f64.powi(power);
+            let times = |of: &[f64]| of.iter().map(|y| y * by).collect::<Vec<_>>();
+            let made = fit(&x, &times(&y), Family::Gaussian, 5).unwrap();
+            let band = of
+                .band
+                .as_ref()
+                .map(|(low, high)| (times(low), times(high)));
+            assert_eq!(made.fitted, times(&of.fitted), "{power}");
+            assert_eq!((made.band, made.rsq), (band, of.rsq), "{power}");
+        }
+    }
+}

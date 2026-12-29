@@ -178,10 +178,40 @@ fn explained(y: &[f64], residual: f64) -> Option<f64> {
     (total > 0.0).then(|| 1.0 - residual / total)
 }
 
+/// The power of 2 that brings Gaussian values whose squares leave the normal doubles, or lose
+/// digits there, to where they keep them; `None` for values that need none.
+fn power(y: &[f64], family: Family) -> Option<f64> {
+    let (low, high) = range(y);
+    let most = high.max(-low);
+    match family {
+        Family::Gaussian if most > 2f64.powi(400) => Some(2f64.powi(-800)),
+        Family::Gaussian if most > 0.0 && most < 2f64.powi(-400) => Some(2f64.powi(800)),
+        _ => None,
+    }
+}
+
+/// The curve of values from `of`, that of the values times `by`. A band with a bound beyond
+/// the doubles is `None`.
+fn unscaled(of: Fit, by: f64) -> Fit {
+    let over = |of: Vec<f64>| of.into_iter().map(|y| y / by).collect::<Vec<_>>();
+    let is_finite = |of: &[f64]| of.iter().all(|y| y.is_finite());
+    Fit {
+        fitted: over(of.fitted),
+        band: (of.band)
+            .map(|(lower, upper)| (over(lower), over(upper)))
+            .filter(|(lower, upper)| is_finite(lower) && is_finite(upper)),
+        ..of
+    }
+}
+
 /// `(x, y) -> curve`: the straight line of the predictor of `family` through the points, at
 /// `count` places over the range of `x`. The numbers are finite, the outcomes of a binomial
 /// fit 0 or 1, and those of a Poisson fit whole and not negative.
 pub(crate) fn linear(x: &[f64], y: &[f64], family: Family, count: usize) -> Result<Fit, NoFit> {
+    if let Some(by) = power(y, family) {
+        let y: Vec<f64> = y.iter().map(|y| y * by).collect();
+        return Ok(unscaled(linear(x, &y, family, count)?, by));
+    }
     let n = x.len();
     if n < FEWEST_POINTS {
         return Err(NoFit::Rows(n as u64));
@@ -352,6 +382,10 @@ impl Line {
 /// `(x, y) -> curve`: the smooth curve of the predictor of `family` through the points, at
 /// `count` places over the range of `x`. It takes the numbers that [`linear`] takes.
 pub(crate) fn smooth(x: &[f64], y: &[f64], family: Family, count: usize) -> Result<Fit, NoFit> {
+    if let Some(by) = power(y, family) {
+        let y: Vec<f64> = y.iter().map(|y| y * by).collect();
+        return Ok(unscaled(smooth(x, &y, family, count)?, by));
+    }
     let n = x.len();
     if n < FEWEST_POINTS {
         return Err(NoFit::Rows(n as u64));
