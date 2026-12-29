@@ -216,10 +216,10 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
-        "cutoff |> set({a: 1}, types = 1)",
+        "cutoff |> set({a: 1}, round_to_microsecond = true)",
         "statement_unsupported",
-        "1",
-        "`types` must be left out, since this version of r8 does not read it.",
+        "true",
+        "`round_to_microsecond` must be left out, since this version of r8 does not read it.",
     ),
     (
         "cutoff |> filter(crp > 1, x = cutoff)",

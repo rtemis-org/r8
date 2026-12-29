@@ -115,7 +115,7 @@ r8> labs |> set(double = crp * 2)
 `double` is not a parameter of `set()`. [call_arguments_unmatched]
     labs |> set(double = crp * 2)
                 ^^^^^^^^^^^^^^^^
-    Expected: arguments of `x` and `values` by position or by name, and of `by`, `unit`, `description`, `of`, `sensitive`, `unique`, `n_threads`, and `verbosity` by their full names
+    Expected: arguments of `x` and `values` by position or by name, and of `by`, `unit`, `description`, `of`, `sensitive`, `unique`, `types`, `n_threads`, `reorder_levels`, `convert_zones`, and `verbosity` by their full names
     Received: the argument `double = crp * 2`
   Suggestion: write `set({double: crp * 2})`
 r8> labs |> arrange(crp)
@@ -764,3 +764,15 @@ r8> eggs |> filter(max(`Date Egg`))
 The rule max(`Date Egg`) must be a logical condition, not a date. [expression_problems]
     eggs |> filter(max(`Date Egg`))
                    ^^^^^^^^^^^^^^^
+r8> labs[2:3]
+The brackets after a name must hold one place, not a range with `:`. [rule_syntax]
+    labs[2:3]
+          ^
+  Suggestion: write `labs |> filter(row_number() >= 2 && row_number() <= 3)` for these rows of a table, or `[labs[crp][1], labs[crp][2]]` for some of the items of an array
+r8> x = [4, 5, 6]
+x: 3 values, in place of its earlier value
+r8> x[1:2]
+The brackets after a name must hold one place, not a range with `:`. [rule_syntax]
+    x[1:2]
+       ^
+  Suggestion: write `labs |> filter(row_number() <= 2)` for these rows of a table, or `[labs[crp][1], labs[crp][2]]` for some of the items of an array

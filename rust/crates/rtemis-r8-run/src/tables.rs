@@ -8,11 +8,13 @@ use std::borrow::Cow;
 
 use rtemis_r8::Error;
 use rtemis_r8::access::is_na_real;
-use rtemis_r8::ir::{Double, Literal, Logic, Operator};
+use rtemis_r8::ir::{Double, FieldType, Literal, Logic, Operator};
 use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::facts::{Fact, MARKED, Statement};
 use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
-use rtemis_r8::table::owned::{Assignment, Notes, OwnedColumn, Settings, Table, Values};
+use rtemis_r8::table::owned::{
+    Assignment, ConvertOptions, Notes, OwnedColumn, Settings, Table, Values,
+};
 use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8_io::arguments::InferTypes;
 use rtemis_r8_io::format::Format;
@@ -74,6 +76,12 @@ pub trait TableArguments {
 
     /// The entries of the parameter `name`, none where the call leaves it out.
     fn entries(&self, name: &str) -> &Entries;
+
+    /// The type of each column that the parameter `name` states, none where the call leaves
+    /// it out or its host reads no types.
+    fn types(&self, _name: &str) -> &[(Box<str>, FieldType)] {
+        &[]
+    }
 
     /// Whether the parameter `name` is `true`.
     fn flag(&self, name: &str) -> bool {
@@ -212,17 +220,24 @@ pub fn settings(a: &dyn TableArguments) -> Settings {
     }
 }
 
-/// `x` with the columns of the call's record, and the facts that the call states.
+/// `x` with the columns of the call's record, those of the table that the call converts to
+/// a type, and the facts that it states.
 fn set(x: &Table, a: &dyn TableArguments) -> MadeTable {
     let columns = named(x, a, "values", "R8::set")?;
-    let columns: Vec<_> = columns
-        .iter()
-        .map(|(column, expr)| Assignment {
-            column,
-            values: Values::Expr(expr),
-            ty: None,
-        })
-        .collect();
+    let computed = columns.iter().map(|(column, expr)| Assignment {
+        column,
+        values: Values::Expr(expr),
+        ty: None,
+    });
+    let converted = a.types("types").iter().map(|(column, ty)| Assignment {
+        column,
+        values: Values::Held,
+        ty: Some(ty),
+    });
+    let columns: Vec<_> = computed.chain(converted).collect();
+    let options = ConvertOptions::default()
+        .with_reorder_levels(a.flag("reorder_levels"))
+        .with_convert_zones(a.flag("convert_zones"));
     let facts = [
         Fact::Unit,
         Fact::Description,
@@ -245,7 +260,8 @@ fn set(x: &Table, a: &dyn TableArguments) -> MadeTable {
         })
     });
     let statements: Vec<_> = statements.collect();
-    x.assign_with_facts(&columns, &statements, &a.strings("by"), &settings(a))
+    let by = a.strings("by");
+    x.assign_with_options(&columns, &statements, &by, &options, &settings(a))
 }
 
 /// The calculations of the parameter `parameter`, each with the name that the call

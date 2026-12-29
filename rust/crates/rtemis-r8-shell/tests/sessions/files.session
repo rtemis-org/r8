@@ -271,10 +271,10 @@ r8> read_table()
     Expected: the path of a file, in double quotes
     Received: none
   Suggestion: write it as in `read_table("labs.csv")`
-r8> labs |> set({crp: crp * 2}, convert_zones = true)
-`convert_zones` must be left out, since this version of r8 does not read it. [statement_unsupported]
-    labs |> set({crp: crp * 2}, convert_zones = true)
-                                                ^^^^
+r8> labs |> set({crp: crp * 2}, round_to_microsecond = true)
+`round_to_microsecond` must be left out, since this version of r8 does not read it. [statement_unsupported]
+    labs |> set({crp: crp * 2}, round_to_microsecond = true)
+                                                       ^^^^
 r8> read_table(labs.csv)
 `file` must be the path of a file, in double quotes. [argument_form]
     read_table(labs.csv)

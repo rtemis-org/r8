@@ -529,7 +529,7 @@ fn a_column_declared_without_the_mark_takes_no_sensitive_cells() {
         "The expression of `dose` reads a sensitive column, and `t::Labs` does not declare `dose` as sensitive. [sensitive_undeclared]\n    \
          Expected: an expression that reads no sensitive column\n    \
          Received: an expression that reads a sensitive column\n  \
-         Suggestion: declare `dose` in `t::Labs` as `field(double(), sensitive = true)`;\n              \
+         Suggestion: declare `dose` in `t::Labs` as `field(double, sensitive = true)`;\n              \
          convert(set(y, sensitive = {dose: false}), type = Labs) gives a `t::Labs` that shows the values of `dose`, where `y` is what this call gives for `to_raven(x)` in place of `x`"
     );
     let text = e.diagnostic(&RSyntax).render(&RSyntax);
@@ -957,7 +957,7 @@ fn a_conversion_refuses_a_sensitive_column_declared_without_the_mark() {
         "`crp` is sensitive, and `t::Labs` does not declare it as sensitive. [sensitive_undeclared]\n    \
          Expected: a column that is not sensitive\n    \
          Received: a sensitive column\n  \
-         Suggestion: declare `crp` in `t::Labs` as `field(double(), sensitive = true)`;\n              \
+         Suggestion: declare `crp` in `t::Labs` as `field(double, sensitive = true)`;\n              \
          convert(set(x, sensitive = {crp: false}), type = Labs) gives a `t::Labs` that shows the values of `crp`"
     );
     let text = e.diagnostic(&RSyntax).render(&RSyntax);

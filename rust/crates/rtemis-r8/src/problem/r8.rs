@@ -73,6 +73,7 @@ impl Syntax for R8Syntax {
                 format!("a list whose name {} is missing", p + self.base() as i64)
             }
             Shown::ColumnType(t) => crate::ir::notation::column_notation(&t.0, t.1, self),
+            Shown::Values(x) => x.0.column_in(self).to_string(),
             Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) => found_phrase(x, self),
             _ => Neutral.shown(x),
         }
@@ -160,12 +161,21 @@ impl Syntax for R8Syntax {
 
 /// `e` with each function that holds expressions in a host's own code in the
 /// form of r8's text: `val(x)` as `@x`, `calc(e)` without a type as `e`, and
-/// `calcs()` and `list()` of named entries as a record.
+/// `calcs()` and `list()` of named entries as a record; and the call of a type as the type,
+/// `R8::double()` as `double`.
 fn translated(e: &CallExpr) -> CallExpr {
     let named = |items: &[(String, CallExpr)]| -> Vec<(String, CallExpr)> {
         let of = |(k, v): &(String, CallExpr)| (k.clone(), translated(v));
         items.iter().map(of).collect()
     };
+    if let CallExpr::Call {
+        function,
+        arguments,
+    } = e
+        && let Some(ty) = type_of(function, arguments)
+    {
+        return ty;
+    }
     match e {
         CallExpr::Call {
             function,
@@ -202,6 +212,31 @@ fn translated(e: &CallExpr) -> CallExpr {
         },
         e => e.clone(),
     }
+}
+
+/// The type of a column in r8's text whose constructor `function` takes `arguments`;
+/// `None` for another function.
+fn type_of(function: &str, arguments: &[(String, CallExpr)]) -> Option<CallExpr> {
+    let is_ordered = arguments.iter().any(|(k, _)| k == "ordered");
+    let name = match function {
+        "R8::logical" => "logical",
+        "R8::integer" => "integer",
+        "R8::double" => "double",
+        "R8::character" => "string",
+        "R8::date" => "date",
+        "R8::factor" | "R8::factor_open" if is_ordered => "ordinal",
+        "R8::factor" | "R8::factor_open" => "categorical",
+        _ => return None,
+    };
+    let limits = arguments.iter().filter(|(k, _)| k != "ordered");
+    let limits: Vec<_> = limits.cloned().collect();
+    Some(match limits.is_empty() {
+        true => CallExpr::Source(name.to_string()),
+        false => CallExpr::Call {
+            function: name.to_string(),
+            arguments: limits,
+        },
+    })
 }
 
 /// The parameters of R8's functions on tables that take names of columns, which r8's text
@@ -481,6 +516,6 @@ mod tests {
             "R8::calc",
             &[("", mean()), ("type", call("R8::double", &[]))],
         );
-        assert_eq!(R8Syntax.call(&typed), "calc(mean(crp), type = double())");
+        assert_eq!(R8Syntax.call(&typed), "calc(mean(crp), type = double)");
     }
 }

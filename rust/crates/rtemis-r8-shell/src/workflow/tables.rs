@@ -82,6 +82,9 @@ impl<'a> Walk<'a, '_> {
         if matches!(takes, Takes::Unread) || !files::is_carried(function, p) {
             return Err(refuse::unread(name, v.span()));
         }
+        if matches!(takes, Takes::Types) && !matches!(v.kind(), ValueKind::Nothing) {
+            return Err(refuse::types_in_a_step(v.span()));
+        }
         let v = match takes {
             Takes::Entries => entries_of_calcs(v).unwrap_or(v),
             _ => v,

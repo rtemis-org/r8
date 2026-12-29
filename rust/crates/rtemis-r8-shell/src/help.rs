@@ -239,10 +239,11 @@ const HELP: [About; 35] = [
         "A table with the same rows. A new column stands after the others, and one that is replaced keeps its place.",
     )
     .more(
-        "A calculation without a name gives `crp_log`, and `missing` removes a unit:",
+        "A calculation without a name gives `crp_log`, `missing` removes a unit, and `types` changes the type of a column:",
         &[
             "labs |> set({log(crp)})",
             "labs |> set(unit = {crp: \"mg/L\", age: missing})",
+            "labs |> set(types = {age: double(allow_missing = true)})",
         ],
     ),
     about(
@@ -1518,6 +1519,7 @@ fn takes_of(function: &str, name: &str, takes: &Takes, ty: Option<&FieldType>) -
             Takes::Facts if name == "of" => "column for each column",
             Takes::Facts => "string for each column",
             Takes::Marks => "logical for each column",
+            Takes::Types => "type for each column",
             Takes::Column { many: true } => "column or list of columns",
             Takes::Column { many: false } => "column",
             Takes::Program => "call of `program()`",
@@ -1585,7 +1587,7 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
         ("deduplicate", "by") => "every column is compared",
         ("sort", "descending") => "every column is ordered from low to high",
         ("set", "values") => "no column is added",
-        ("set", "unit" | "description" | "of" | "sensitive" | "unique") => {
+        ("set", "types" | "unit" | "description" | "of" | "sensitive" | "unique") => {
             "each column keeps what it has"
         }
         ("read_table", "categorical_text_max_levels" | "categorical_integer_max_levels") => {
@@ -1659,6 +1661,11 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("rename_levels", "to") => "their new names, in the same order",
         ("set", "values") => "the columns to add or to replace, in braces: `{log_crp: log(crp)}`",
         ("set" | "summarize", "by") => "the groups",
+        ("set", "types") => "the new type of columns of the table: `{age: double}`",
+        ("set", "reorder_levels") => {
+            "whether a type in `types` may put the levels of a column in another order"
+        }
+        ("set", "convert_zones") => "whether a type in `types` may show times in another time zone",
         ("set", "unit" | "description") => "a string for each column; `{crp: missing}` removes it",
         ("set", "of") => {
             "the column whose original strings a column holds, as in `{crp_text: crp}`"
@@ -2067,7 +2074,7 @@ mod tests {
                 "differences" => 72,
                 "read_table" => 86,
                 "join" => 46,
-                "set" => 53,
+                "set" => 64,
                 "draw_scatter" => 152,
                 "draw_bar" => 87,
                 "draw_boxplot" => 92,
@@ -2223,7 +2230,7 @@ mod tests {
     }
 
     /// What stands beside an argument where no type of r8 states what it takes.
-    const PHRASES: [&str; 18] = [
+    const PHRASES: [&str; 19] = [
         "table",
         "table or array",
         "table, chart, file, or directory",
@@ -2239,6 +2246,7 @@ mod tests {
         "strings for each column",
         "column for each column",
         "logical for each column",
+        "type for each column",
         "two numbers",
         "two numbers or two dates",
         "call of `program()`",

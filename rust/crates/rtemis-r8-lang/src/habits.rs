@@ -325,6 +325,11 @@ pub(crate) fn habit(text: &str, at: usize) -> Option<Habit> {
     let before = text[..at].trim_end();
     let follows = |f: fn(char) -> bool| before.ends_with(f);
     if rest.starts_with(':') && follows(|c| c.is_ascii_digit()) {
+        let open = before.rfind('[').filter(|i| !before[*i..].contains(']'));
+        let of_name = |c: char| c.is_alphanumeric() || "_`]".contains(c);
+        if open.is_some_and(|i| before[..i].ends_with(of_name)) {
+            return of(at..at + 1, places(before, &rest[1..]), None);
+        }
         let fault = must(
             "a list",
             "must hold",
@@ -341,6 +346,31 @@ pub(crate) fn habit(text: &str, at: usize) -> Option<Habit> {
         return of(at..at + 1, fault.hint(phrase(hint)), None);
     }
     None
+}
+
+/// The fault of a range in the brackets after a name, `labs[2:3]`, with the numbers that end
+/// `before` and begin `after` as the rows of its example.
+fn places(before: &str, after: &str) -> Fault {
+    let first = &before[before.trim_end_matches(|c: char| c.is_ascii_digit()).len()..];
+    let after = after.trim_start();
+    let last = &after[..after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len()];
+    let rows = match (first, last) {
+        (_, "") => format!("row_number() >= {first}"),
+        ("1", last) => format!("row_number() <= {last}"),
+        _ => format!("row_number() >= {first} && row_number() <= {last}"),
+    };
+    let one = [
+        Part::Words("one place, not a range with "),
+        Part::Token(":"),
+    ];
+    let fault = must("the brackets after a name", "must hold", phrase(one));
+    fault.hint(phrase([
+        Part::Words("write "),
+        code(&format!("labs |> filter({rows})")),
+        Part::Words(" for these rows of a table, or "),
+        code("[labs[crp][1], labs[crp][2]]"),
+        Part::Words(" for some of the items of an array"),
+    ]))
 }
 
 /// Whether no letter, digit, or underscore continues the part `at` of `text` on a

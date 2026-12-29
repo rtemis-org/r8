@@ -589,6 +589,19 @@ def test_the_calls_that_a_refused_bind_suggests_give_tables_that_bind() -> None:
     assert "Suggestion" not in text
 
 
+def test_a_refused_type_names_the_call_that_gives_it() -> None:
+    x = labs()
+    number = {"bmi": r8.type_double()}
+    text = raised(r8.ValidationError, x.set, types=number)
+    assert 'x.set(types={"bmi": r8.type_double(allow_missing=True)})' in text
+    assert suggested(text, x).rows == 3
+    x = x.set({"g": '"lo"'}, types={"g": r8.type_factor(["lo", "hi"], ordered=True)})
+    other = {"g": r8.type_factor(["hi", "lo"], ordered=True)}
+    text = raised(r8.ValidationError, x.set, types=other)
+    assert "reorder_levels=True" in text
+    assert suggested(text, x).rows == 3
+
+
 def test_texts_for_an_open_factor_name_the_call_that_states_the_levels() -> None:
     x = labs().set({"site": '"a"'})
     for ordered in (False, True):

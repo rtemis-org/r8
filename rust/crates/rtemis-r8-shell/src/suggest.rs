@@ -94,7 +94,7 @@ impl Session {
             _ => false,
         };
         let takes = |p: &ParamDef, v: &Written| match (Takes::of(p), v.kind()) {
-            (Takes::Entries | Takes::Texts | Takes::Facts | Takes::Marks, kind) => {
+            (Takes::Entries | Takes::Texts | Takes::Facts | Takes::Marks | Takes::Types, kind) => {
                 matches!(kind, ValueKind::Record(_))
             }
             (Takes::Strings, ValueKind::Expression(e)) => matches!(
@@ -112,7 +112,8 @@ impl Session {
         };
         placed.is_complete
             && placed.given.iter().all(|(p, v)| match Takes::of(p) {
-                Takes::Column { .. } => takes(p, v),
+                // A type is no value that the session holds.
+                Takes::Column { .. } | Takes::Types => takes(p, v),
                 _ => self.reads(v) && takes(p, v),
             })
     }
@@ -277,6 +278,12 @@ mod tests {
                 "@cutoff does it",
                 "use `crp`"
             ]
+        );
+        let types = CallExpr::record([("age", call("R8::double", &[]))]);
+        let typed = call("R8::set", &[("x", reference("x")), ("types", types)]);
+        assert_eq!(
+            kept(vec![typed], true),
+            ["set(labs, types = {age: double}) does it", "use `crp`"]
         );
         assert_eq!(
             kept(vec![drop()], false),

@@ -220,6 +220,14 @@ pub enum ParseErrorKind {
         /// What the brackets hold, without the empty parts.
         items: Vec<ParsedExpr>,
     },
+    /// The levels of `categorical` or `ordinal` without the name `levels`:
+    /// `categorical("south", "north")`.
+    LevelsUnnamed {
+        /// The name of the type.
+        ty: &'static str,
+        /// The levels.
+        levels: Vec<Box<str>>,
+    },
     /// A prefix `+`: `+1`.
     PrefixPlus,
     /// A comparison as the left operand of another, `a < b < c`.
@@ -515,6 +523,7 @@ impl ParseErrorKind {
             | K::EachNamesByKey { .. }
             | K::EachValueNotStrings { .. }
             | K::NothingAsOperand
+            | K::LevelsUnnamed { .. }
             | K::MissingWordForeign { .. }
             | K::NameBackticksUnnecessary { .. }
             | K::NameBackticksRequired { .. } => "rule_syntax",

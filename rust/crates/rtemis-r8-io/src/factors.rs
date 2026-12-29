@@ -200,9 +200,17 @@ fn conversion(column: &str, is_ordered: bool, it: &str, s: &dyn Syntax) -> Strin
     let set = match is_ordered {
         true => {
             let ordered = ("ordered", CallExpr::Logical(true));
-            let factor = call("R8::factor", &[("", reference("levels")), ordered]);
+            let levels = match s.has_type_text() {
+                true => ("levels", CallExpr::Vector(vec![CallExpr::Elided])),
+                false => ("", reference("levels")),
+            };
+            let factor = call("R8::factor", &[levels, ordered]);
             let types = call("list", &[(column, factor)]);
-            call("R8::set_types", &[("x", reference("x")), ("types", types)])
+            let function = match s.has_type_text() {
+                true => "R8::set",
+                false => "R8::set_types",
+            };
+            call(function, &[("x", reference("x")), ("types", types)])
         }
         false => set_levels(column),
     };

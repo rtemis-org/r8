@@ -85,10 +85,12 @@ pub(super) struct Swap {
 }
 
 /// A name that `x` does not have for each computed column of `errors` whose type is
-/// another than that of the column of `x` which it replaces ([`free_name()`]).
+/// another than that of the column of `x` which it replaces ([`free_name()`]), but for one
+/// whose problem suggests a call.
 fn new_names(errors: &[ValueError], x: &Table) -> Vec<String> {
     let replaced = errors
         .iter()
+        .filter(|e| e.suggestion.is_none())
         .filter_map(|e| match (&e.problem, &*e.segments) {
             (Some(Problem::ColumnType { .. }), [Segment::Column(name)]) => Some(name),
             _ => None,
@@ -109,6 +111,12 @@ impl Error {
         let r = &*self.0;
         let of = r.of.as_ref();
         let mut d = (r.why).record(r.function, &r.name, of, r.rows, r.group.as_deref(), s);
+        if let (TableError::Invalid(errors), Some(super::assign::FUNCTION)) = (&r.why, r.function) {
+            // The calls that change the type of a column otherwise.
+            let of_type = ["missing_value", "levels_order", "column_type_changed"];
+            let errors = errors.iter().filter(|e| of_type.contains(&e.code));
+            (d.suggestions).extend(errors.filter_map(|e| e.suggestion.clone()));
+        }
         // A host with `calc()` states a type there.
         if !s.has("R8::calc") {
             d.suggestions.extend(r.new_names.iter().map(|name| {

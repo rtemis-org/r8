@@ -139,19 +139,8 @@ impl ArrayValue {
         settings: &Settings,
     ) -> Result<(ArrayValue, Vec<ItemsMissing>), Error> {
         let sensitive = names.iter().any(|(_, x)| x.is_sensitive());
-        // The names of one value, the usual case, take no list of their own on the heap.
-        let (one, more);
-        let items: &[(&str, &Items)] = match names {
-            [(name, x)] => {
-                one = [(*name, &x.items)];
-                &one
-            }
-            _ => {
-                more = items_of(names);
-                &more
-            }
-        };
-        let (made, left_out) = Items::calculated(e, items, sensitive, settings)?;
+        let items = items_of(names);
+        let (made, left_out) = Items::calculated(e, &items, sensitive, settings)?;
         Ok((ArrayValue::from(made).with_sensitive(sensitive), left_out))
     }
 

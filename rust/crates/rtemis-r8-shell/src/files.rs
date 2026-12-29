@@ -214,7 +214,8 @@ pub(crate) fn advise(error: &mut Diagnostic) {
 /// that gives another one is refused.
 pub(crate) fn is_carried(function: &str, p: &ParamDef) -> bool {
     let left: &[&str] = match function {
-        "set" => &["reorder_levels", "round_to_microsecond", "convert_zones"],
+        // No column of the session holds a time finer than a microsecond.
+        "set" => &["round_to_microsecond"],
         _ => &[],
     };
     !left.contains(&p.name())

@@ -530,7 +530,7 @@ fn no_message_suggests_an_argument_that_the_shell_refuses() {
             |p: &&ParamDef| is_carried(function, p) && !matches!(Takes::of(p), Takes::Unread);
         refused.extend(params.iter().filter(|p| !is_read(p)).map(|p| p.name()));
     }
-    assert!(refused.contains(&"recode_in") && refused.contains(&"reorder_levels"));
+    assert!(refused.contains(&"recode_in") && refused.contains(&"round_to_microsecond"));
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sessions");
     for entry in std::fs::read_dir(directory).expect("the directory") {
         let path = entry.expect("an entry").path();
