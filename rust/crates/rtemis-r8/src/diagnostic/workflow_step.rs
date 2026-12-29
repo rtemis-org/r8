@@ -465,6 +465,9 @@ pub enum StepEnd<'a> {
     Skipped,
     /// It calls a function whose value no step that ran reads.
     NotComputed,
+    /// It calls a function whose value no step reads, which the run of this name computed from
+    /// the same inputs.
+    ComputedBefore(&'a str),
 }
 
 /// `(step, end, number, steps) -> message`: how the step `number` of `steps`, from 1, ended:
@@ -494,6 +497,12 @@ pub fn step_ended(step: &str, end: StepEnd<'_>, number: usize, steps: usize) -> 
         }
         StepEnd::Skipped => "skipped, since its condition does not hold".into(),
         StepEnd::NotComputed => "not computed, since no other step that ran uses it".into(),
+        StepEnd::ComputedBefore(run) => {
+            let run = escape_controls(run);
+            format!(
+                "not computed again, since no other step uses it and the earlier run `{run}` computed it from the same inputs"
+            )
+        }
     };
     let text = format!("{}: {end}.", step_text(step, number, steps));
     told("step_ended", text)
@@ -700,6 +709,10 @@ mod tests {
             (
                 StepEnd::NotComputed,
                 "not computed, since no other step that ran uses it",
+            ),
+            (
+                StepEnd::ComputedBefore("r-1"),
+                "not computed again, since no other step uses it and the earlier run `r-1` computed it from the same inputs",
             ),
         ] {
             assert_eq!(text(end), says(words));

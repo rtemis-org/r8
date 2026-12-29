@@ -526,7 +526,8 @@ choice! {
         Aborted,
         /// A condition left the step out.
         Skipped,
-        /// The step calls a function whose value no step that ran reads.
+        /// The step calls a function whose value no step that ran reads, or whose value no step
+        /// reads at all and an earlier run computed.
         NotComputed,
     }
 }
@@ -745,11 +746,13 @@ structure! {
 
 structure! {
     /// The place of the complete record of a step, by which a later run finds its results.
+    /// It holds no cell of a table, so that a table with a sensitive column has one too.
     StepPointer {
         /// The name of the run.
         run: String,
-        /// The name of the step's folder in the folder of the run.
-        folder: String,
+        /// The name of the step's folder in the folder of the run; absent for a step that
+        /// computed a table, which has none.
+        folder: Option<String>,
     }
 }
 
@@ -792,7 +795,8 @@ structure! {
         /// The key by which a later run finds the results, which a table has as its origin;
         /// absent where the step reads a sensitive value.
         key: Option<String>,
-        /// The name of the run whose results the step took.
+        /// The name of the run whose results the step took, or that computed the table of a step
+        /// whose state is `NotComputed`.
         reused_from: Option<String>,
         /// When the step started.
         started: Option<Moment>,
@@ -833,7 +837,8 @@ impl StepRecord {
                 programs: self.changed_programs.iter().map(|p| &*p.name).collect(),
             }),
             (StepStatus::Skipped, _) => Some(StepEnd::Skipped),
-            (StepStatus::NotComputed, _) => Some(StepEnd::NotComputed),
+            (StepStatus::NotComputed, Some(run)) => Some(StepEnd::ComputedBefore(run)),
+            (StepStatus::NotComputed, None) => Some(StepEnd::NotComputed),
             _ => None,
         }
     }

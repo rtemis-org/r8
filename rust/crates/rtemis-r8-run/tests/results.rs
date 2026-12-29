@@ -164,7 +164,7 @@ fn a_pointer_names_the_newest_step_of_its_key_and_its_programs() {
         step.complete(&record, &docs).unwrap();
         run.point_to(&step, "ab", "cd", &docs).unwrap();
         let found: StepPointer = read(&pointer(&runs, "ab", "cd"));
-        let expected = (run.name(), "01-called".to_string());
+        let expected = (run.name(), Some("01-called".to_string()));
         assert_eq!((found.run, found.folder), expected);
     }
 }

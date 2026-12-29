@@ -20,6 +20,7 @@ use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::consent::OnCodeChange;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::hash::SensitiveMode;
+use rtemis_r8::identity::step::programs_hash;
 use rtemis_r8::identity::{workflow_digest, workflow_hash, workflow_preimage};
 use rtemis_r8::ir::{Action, Branch, Step, StepCall, StepValue, WorkflowDef};
 use rtemis_r8::name::Name;
@@ -40,7 +41,7 @@ use crate::calls::{
     WRITE_TABLE, action_reads, is_write, output_of, sources, table_function, table_of,
 };
 use crate::environment::Environment;
-use crate::folder::RunFolder;
+use crate::folder::{RunFolder, computed_in};
 use crate::prepare::{
     ChangedStep, FoundProgram, PrepareError, PreparedRun, PreparedStep, Preparing, StepFault,
     StepPlan, WorkflowCall,
@@ -533,22 +534,53 @@ impl Work {
                 end?;
             }
             // The value of the run, and each table that no step reads, whose call may be
-            // refused.
+            // refused, unless an earlier run computed it.
             let read: HashSet<String> = steps
                 .iter()
                 .flat_map(|s| declared_reads(&s.value))
                 .collect();
-            let last = steps.last().map(|s| s.name.to_string());
-            let unread = names.iter().filter(|n| !read.contains(**n));
-            let wanted = unread.map(ToString::to_string).chain(last).collect();
-            plan.compute_steps(&runner, steps, &names, wanted, &mut records, &tell)
+            let mut wanted: HashSet<String> = steps
+                .last()
+                .map(|s| s.name.to_string())
+                .into_iter()
+                .collect();
+            let programs = programs_hash(&[], &[]).hex();
+            let mut unread = Vec::new();
+            for (step, record) in steps.iter().zip(&mut records) {
+                let name = step.name.as_str();
+                let is_due = record.status == StepStatus::NotComputed;
+                if !is_due || read.contains(name) || wanted.contains(name) {
+                    continue;
+                }
+                let key = record
+                    .key
+                    .as_ref()
+                    .filter(|_| !call.rerun_all && !call.hash_tables);
+                record.reused_from =
+                    key.and_then(|key| computed_in(call.runs, key, &programs, &call.docs));
+                if record.reused_from.is_none() {
+                    unread.push(name);
+                }
+            }
+            wanted.extend(unread.iter().map(ToString::to_string));
+            plan.compute_steps(&runner, steps, &names, wanted, &mut records, &tell)?;
+            for record in records.iter().filter(|r| unread.contains(&&*r.step)) {
+                if let Some(key) = &record.key {
+                    // Without it, the next run computes the table again.
+                    let _ = self.folder.point_to_table(key, &programs, &self.docs);
+                }
+            }
+            Ok(())
         };
         let end = run();
         for record in &mut records {
             if record.status == StepStatus::NotComputed {
                 match end.is_ok() {
                     true => tell(Event::StepEnded(Box::new(record.clone()))),
-                    false => record.status = StepStatus::Pending,
+                    false => {
+                        record.status = StepStatus::Pending;
+                        record.reused_from = None;
+                    }
                 }
             }
         }
