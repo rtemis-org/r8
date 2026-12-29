@@ -273,3 +273,118 @@ r8> doses |> type_of()
 Array<integer>
 r8> doses[1]
 1
+r8> labs |> set(types = {age: double})
+The table has 1 invalid value in 1 column. [value_problems]
+    labs |> set(types = {age: double})
+            ^^^
+  `age`: 1 missing value at row 5 [missing_value]
+    Expected: a number in every row, as double requires
+    Received: missing
+r8> labs |> set(types = {site: categorical(levels = ["south", "north", "east"])}) |> inspect(head = 0)
+<raven table> 8 rows × 5 columns
+  id     string
+  site   categorical (3 levels)
+  visit  date
+  crp    double
+  age    integer
+r8> labs |> set(types = {site: categorical(levels = ["south", "north"])})
+The table has 2 invalid values in 1 column. [value_problems]
+    labs |> set(types = {site: categorical(levels = ["south", "north"])})
+            ^^^
+  `site`: 2 values at rows 4, 7 [not_a_level]
+    Expected: one of the levels "south" or "north"
+    Received: "east" (2)
+r8> ordered = labs |> set(types = {site: ordinal(levels = ["south", "north", "east"])})
+ordered: 8 rows × 5 columns
+r8> ordered |> set(types = {site: ordinal(levels = ["north", "south", "east"])})
+The table has 1 invalid column. [value_problems]
+    ordered |> set(types = {site: ordinal(levels = ["north", "south", "east"])})
+               ^^^
+  `site` [levels_order]
+    Expected: an ordered factor of the levels "north" < "south" < "east"
+    Received: the levels "south" < "north" < "east"
+r8> ordered |> set(types = {site: ordinal(levels = ["north", "south", "east"])}, reorder_levels = true) |> inspect(head = 0)
+Converted 1 column of the table.
+  `site`: levels "south" < "north" < "east" reordered to "north" < "south" < "east" [levels_reordered]
+<raven table> 8 rows × 5 columns
+  id     string
+  site   ordinal (3 levels)
+  visit  date
+  crp    double
+  age    integer
+r8> labs |> set(types = {site: double})
+The table has 1 invalid column. [value_problems]
+    labs |> set(types = {site: double})
+            ^^^
+  `site` [type_mismatch]
+    Expected: a double vector
+    Received: a character vector
+r8> labs |> set(types = {crp: integer(allow_missing = true)})
+The table has 6 invalid values in 1 column. [value_problems]
+    labs |> set(types = {crp: integer(allow_missing = true)})
+            ^^^
+  `crp`: 6 values at rows 1, 2, 4, 5, 6, … (6 in total) [not_integer]
+    Expected: a whole number
+    Received: 4.2, 18.5, 27.1, 9.8, 33.4, … (6 distinct)
+r8> labs |> set({twice: age * 2}, types = {age: double(allow_missing = true)}) |> inspect(head = 0)
+<raven table> 8 rows × 6 columns
+  id     string
+  site   string
+  visit  date
+  crp    double
+  age    double
+  twice  integer
+r8> labs |> set({twice: age * 2}, types = {twice: double})
+`twice` must be left out of `types`, since this call calculates it. [argument_form]
+    labs |> set({twice: age * 2}, types = {twice: double})
+                                           ^^^^^
+  Suggestion: change its type afterwards, in a second call of `set()`
+r8> labs |> set(types = {age: double, age: integer})
+The name `age` must be given once between the braces. [entry_repeated]
+    labs |> set(types = {age: double, age: integer})
+                                      ^^^
+r8> labs |> set(types = {weight: double})
+`weight` is not a column of the table. [unknown_column]
+    labs |> set(types = {weight: double})
+            ^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "weight"
+r8> labs |> set(types = {age: File})
+`age` must be a type that a column of a table can have. [argument_form]
+    labs |> set(types = {age: File})
+                              ^^^^
+  Suggestion: write it as in `labs |> set(types = {crp: double(allow_missing = true)})`
+r8> labs |> set(types = {age: float})
+A type must be one of r8's types or a declared one, not `float`. [type_unknown]
+    labs |> set(types = {age: float})
+                              ^^^^^
+  Suggestion: write `double`
+r8> labs |> set(types = {age: "double"})
+A type must go on with the name of a type, such as `double` or `Array<double>`, not a string. [rule_syntax]
+    labs |> set(types = {age: "double"})
+                              ^^^^^^^^
+r8> labs |> set(types = {double})
+`types` must be names of columns, each with a type, in braces. [argument_form]
+    labs |> set(types = {double})
+                        ^^^^^^^^
+  Suggestion: write it as in `labs |> set(types = {crp: double(allow_missing = true)})`
+r8> labs |> set(types = double)
+`types` must be names of columns, each with a type, in braces. [argument_form]
+    labs |> set(types = double)
+                        ^^^^^^
+  Suggestion: write it as in `labs |> set(types = {crp: double(allow_missing = true)})`
+r8> labs |> set(types = {age: double(allow_missing = true)}, unit = {age: "years"}) |> inspect(head = 0)
+<raven table> 8 rows × 5 columns
+  id     string
+  site   string
+  visit  date
+  crp    double
+  age    double (years)
+r8> workflow w(x: File) -> Directory { y = read_table(x) |> set(types = {age: double}) }
+`types` must be left out in a workflow, whose steps cannot change the type of a column. [statement_unsupported]
+    workflow w(x: File) -> Directory { y = read_table(x) |> set(types = {age: double}) }
+                                                                        ^^^^^^^^^^^^^
+r8> labs |> set(types = {site: categorical("south", "north")})
+A type must go on with the name of a limit, such as `min` in `double(min = 0.0)`, not a string. [rule_syntax]
+    labs |> set(types = {site: categorical("south", "north")})
+                                           ^^^^^^^

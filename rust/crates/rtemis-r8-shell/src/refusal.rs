@@ -640,6 +640,48 @@ pub(crate) fn argument(
     hinted(refusal, with_descending(hint, example))
 }
 
+/// The entry `column` of `types`, whose type is that of no column of a table, such as
+/// `Array<double>`.
+pub(crate) fn not_a_column_type(column: &str, at: SourceSpan) -> Refusal {
+    argument(
+        column,
+        at,
+        "a type that a column of a table can have",
+        "labs |> set(types = {crp: double(allow_missing = true)})",
+    )
+}
+
+/// The entry `column` of `types`, a column that `values` of the same call calculates.
+pub(crate) fn type_of_a_calculation(column: &str, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        Part::Name(column.to_string()),
+        "must be",
+        phrase([
+            Part::Words("left out of "),
+            code("types"),
+            Part::Words(", since this call calculates it"),
+        ]),
+    );
+    let hint = [
+        Part::Words("change its type afterwards, in a second call of "),
+        code("set()"),
+    ];
+    hinted(refusal, phrase(hint))
+}
+
+/// The argument `types` of a step of a workflow, whose saved form holds no type of a column.
+pub(crate) fn types_in_a_step(at: SourceSpan) -> Refusal {
+    must(
+        UNSUPPORTED,
+        at,
+        Part::Name("types".to_string()),
+        "must be",
+        "left out in a workflow, whose steps cannot change the type of a column",
+    )
+}
+
 /// `nothing` as the calculation of the column `name`, which the table has where
 /// `held`.
 pub(crate) fn no_calculation(name: &str, at: SourceSpan, held: bool) -> Refusal {

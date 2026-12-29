@@ -14,9 +14,10 @@ use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Object, Suggestion};
 use rtemis_r8::ir::build::{self, integer};
+use rtemis_r8::ir::type_text::{self, TypeFault};
 use rtemis_r8::ir::{
     CharacterType, Double, FieldPath, FieldType, Literal, LiteralRef, Logic, Operator, Param,
-    ParamDef,
+    ParamDef, is_column_type,
 };
 use rtemis_r8::name::{
     Name, QualifiedName, is_identifier, is_one_edit, nearest, nearest_column, sharing_word,
@@ -59,7 +60,7 @@ use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
 use crate::value::{Table, Value, literal, type_of};
 use crate::workflow::DeclaredWorkflow;
-use crate::workflow::{FORMAT_SHELL, is_of_program};
+use crate::workflow::{FORMAT_SHELL, declared_type, is_of_program};
 
 /// Whether `error` states nothing but a column that a table lacks. The columns of a file
 /// are known before a run, and their types, which the first cells of a file can give, are
@@ -402,6 +403,8 @@ pub(crate) enum Given {
     /// The entries of a record: the name of each, where it has one, and its
     /// calculation, its strings, or its string, `Logic::Null` for `missing`.
     Entries(Vec<(Option<Box<str>>, Logic)>),
+    /// The type of each column that a record names.
+    Types(Vec<(Box<str>, FieldType)>),
     /// A constant or a list of constants, of the parameter's type.
     Literal(Literal),
 }
@@ -461,6 +464,13 @@ impl TableArguments for Arguments {
             _ => &[],
         }
     }
+
+    fn types(&self, name: &str) -> &[(Box<str>, FieldType)] {
+        match self.get(name) {
+            Some(Given::Types(items)) => items,
+            _ => &[],
+        }
+    }
 }
 
 /// The file that the argument `name` of a call that ran names; `None` where the call writes
@@ -494,6 +504,8 @@ pub(crate) enum Takes {
     /// `true` or `false` for each column that a record names: whether the column has a
     /// mark.
     Marks,
+    /// A type for each column that a record names.
+    Types,
     /// A list of strings.
     Strings,
     /// The name of a column, or a list of them where `many`: each bare or as a string,
@@ -537,6 +549,7 @@ impl Takes {
             (None, "missing_strings_in") => Takes::Texts,
             (None, "unit" | "description" | "of") => Takes::Facts,
             (None, "sensitive" | "unique") => Takes::Marks,
+            (None, "types") => Takes::Types,
             (None, "call") => Takes::Program,
             (None, _) => Takes::Unread,
         }
@@ -611,6 +624,10 @@ impl Takes {
                     "unique" => "unique = {id: true}",
                     _ => "sensitive = {crp: true}",
                 },
+            ),
+            (Takes::Types, _) => (
+                "names of columns, each with a type, in braces",
+                "labs |> set(types = {crp: double(allow_missing = true)})",
             ),
             (Takes::Program, _) => (
                 "a call of `program()`",
@@ -1828,7 +1845,8 @@ impl Session {
                 | Takes::Entries
                 | Takes::Texts
                 | Takes::Facts
-                | Takes::Marks,
+                | Takes::Marks
+                | Takes::Types,
                 Source::Piped(_),
             ) => {
                 return Err(form());
@@ -1970,6 +1988,29 @@ impl Session {
                 }
                 return Ok(Given::Entries(read));
             }
+            (Takes::Types, Source::Written(v)) => {
+                let ValueKind::Record(items) = v.kind() else {
+                    return Err(form());
+                };
+                let computed = before.iter().find_map(|(n, given, _)| match given {
+                    Given::Entries(items) if n == "values" => Some(&**items),
+                    _ => None,
+                });
+                let mut read: Vec<(Box<str>, FieldType)> = Vec::with_capacity(items.len());
+                for e in items {
+                    let written = e.name().ok_or_else(form)?;
+                    let (column, at) = (written.name(), written.span());
+                    let is_computed = |(n, _): &(Option<Box<str>>, _)| n.as_deref() == Some(column);
+                    if computed.is_some_and(|items| items.iter().any(is_computed)) {
+                        return Err(refuse::type_of_a_calculation(column, at));
+                    }
+                    read.push((
+                        column.into(),
+                        self.column_type(column, e.value(), run.text)?,
+                    ));
+                }
+                return Ok(Given::Types(read));
+            }
             (Takes::Constant, Source::Written(v)) if files::is_path(name) => {
                 // `read_table(labs.csv)`, and a name whose value is no string. A name near
                 // that of a string is a typing error in it.
@@ -2076,6 +2117,25 @@ impl Session {
             error: Box::new(error),
             at,
         })
+    }
+
+    /// `(column, value, text) -> type`: the type that `v`, a value of `text`, states for the
+    /// column `column`, or the refusal of its text, or of a type that no column has.
+    fn column_type(&self, column: &str, v: &Written, text: &str) -> Result<FieldType, Refusal> {
+        let at = v.span();
+        // The spaces keep each place of a refusal that of the whole text.
+        let alone = " ".repeat(at.start as usize) + &text[at.start as usize..at.end as usize];
+        let ty = match rtemis_r8_parser::parse_type(&alone) {
+            Ok(ty) => declared_type(&ty, self)?,
+            Err(e) => match type_text::refused(&e) {
+                TypeFault::Text(f) => return Err(Refusal::Fault(f)),
+                TypeFault::Limit { .. } => unreachable!("limit"),
+            },
+        };
+        match is_column_type(&ty) {
+            true => Ok(ty),
+            false => Err(refuse::not_a_column_type(column, at)),
+        }
     }
 
     /// Whether `v` is a name that holds no value and is near one that holds a string.
@@ -2861,6 +2921,7 @@ mod tests {
                     });
                     items.collect::<Vec<_>>().join(", ")
                 }
+                Given::Types(items) => format!("{items:?}"),
                 Given::Literal(l) => format!("{l:?}"),
             };
             format!("{name} = {value}")

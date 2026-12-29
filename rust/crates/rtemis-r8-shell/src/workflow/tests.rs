@@ -617,7 +617,16 @@ fn a_refusal_of_a_step_of_tables_stands_at_its_argument() {
         ("t |> select([id, 1])", "1", "a name of a column"),
         ("t |> select(Sepal.Length)", "Sepal.Length", "backticks"),
         ("t |> select(each(@n))", "each(@n)", "reads `n`"),
-        ("t |> set({a: 1}, convert_zones = true)", "true", "left out"),
+        (
+            "t |> set({a: 1}, round_to_microsecond = true)",
+            "true",
+            "left out",
+        ),
+        (
+            "t |> set(types = {age: double})",
+            "{age: double}",
+            "in a workflow",
+        ),
         ("ref |> filter(age > 1)", "ref", "`x` of `filter()`"),
         (
             "t |> write_table(\"out/a.csv\")",

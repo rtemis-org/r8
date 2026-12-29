@@ -94,7 +94,7 @@ impl Session {
             _ => false,
         };
         let takes = |p: &ParamDef, v: &Written| match (Takes::of(p), v.kind()) {
-            (Takes::Entries | Takes::Texts | Takes::Facts | Takes::Marks, kind) => {
+            (Takes::Entries | Takes::Texts | Takes::Facts | Takes::Marks | Takes::Types, kind) => {
                 matches!(kind, ValueKind::Record(_))
             }
             (Takes::Strings, ValueKind::Expression(e)) => matches!(

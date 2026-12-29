@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use rtemis_r8::ir::type_text::base_type_word;
+use rtemis_r8::ir::type_text::{self, base_type_word};
 use rtemis_r8::ir::{FieldType, ParamDef};
 use rtemis_r8::layout::short_type;
 use rtemis_r8::metadata::ColumnKind;
@@ -617,8 +617,14 @@ impl Session {
             (Takes::Marks, Some(Within::Record { in_entry: true })) => ["true", "false"]
                 .map(|m| (m.to_string(), String::new()))
                 .to_vec(),
+            // The type of a column, without those that no column has.
+            (Takes::Types, Some(Within::Record { in_entry: true })) if !in_string => {
+                (type_text::NAMES.iter().filter(|n| is_type_of_a_column(n)))
+                    .map(|n| (n.to_string(), String::new()))
+                    .collect()
+            }
             // The columns whose facts `set()` states, and the column that `of` names.
-            (Takes::Facts | Takes::Marks, Some(Within::Record { in_entry })) => {
+            (Takes::Facts | Takes::Marks | Takes::Types, Some(Within::Record { in_entry })) => {
                 let mut found = match in_entry {
                     true if p.name() != "of" => Vec::new(),
                     _ => columns("x"),
@@ -981,6 +987,15 @@ fn opened(text: &str, is_called: &dyn Fn(&str) -> bool) -> Option<(Vec<Open>, To
         }
         first = std::mem::replace(&mut last, token);
     }
+}
+
+/// Whether a column of a table can have the type of the name `name`, a word of
+/// [`type_text::NAMES`]: a type of single values.
+fn is_type_of_a_column(name: &str) -> bool {
+    !matches!(
+        name,
+        "Array" | "BTreeMap" | "IndexMap" | "File" | "Directory" | "optional"
+    )
 }
 
 /// The columns of `t` and their types.
@@ -1387,6 +1402,9 @@ mod tests {
             at("labs |> filter(crp > @‸"),
             ["labs", "sites", "cutoff", "doses"]
         );
+        assert_eq!(at("labs |> set(types = {ag‸"), ["age: "]);
+        assert_eq!(at("labs |> set(types = {age: d‸"), ["double", "date"]);
+        assert_eq!(at("labs |> set(types = {age: Ar‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp ‸"), [""; 0]);
         assert_eq!(at("nothing_here |> filter(cr‸"), [""; 0]);
     }
@@ -1468,7 +1486,7 @@ mod tests {
     }
 
     /// The parameters that no completion offers and no help lists, with the reason.
-    const LEFT_OUT: [(&str, &str, &str); 8] = [
+    const LEFT_OUT: [(&str, &str, &str); 5] = [
         (
             "read_table",
             "type",
@@ -1485,21 +1503,10 @@ mod tests {
             "limits_in",
             "has no decided form in r8's text",
         ),
-        ("set", "types", "takes types, and the shell declares none"),
-        (
-            "set",
-            "reorder_levels",
-            "converts values to a type of `types`",
-        ),
         (
             "set",
             "round_to_microsecond",
-            "converts values to a type of `types`",
-        ),
-        (
-            "set",
-            "convert_zones",
-            "converts values to a type of `types`",
+            "rounds times that no column of the session holds",
         ),
     ];
 
