@@ -211,6 +211,8 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
         }
         session.run(line, &mut Transcript::default()).is_ok()
     };
+    let written = hint.strip_prefix("write ");
+    let written = written.filter(|c| !c.starts_with('`') && rtemis_r8_lang::parse(c).is_ok());
     // Words, such as "write `filter`", have their code in backticks.
     let pieces: Vec<&str> = match hint.contains(" `") || hint.contains("(`") || hint.contains("{`")
     {
@@ -224,6 +226,7 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             .into_iter()
             .collect()
         }
+        true if written.is_some() => written.into_iter().collect(),
         true if hint.contains(", such as summarize(") => hint
             .split_once(", such as ")
             .map(|(_, c)| c)

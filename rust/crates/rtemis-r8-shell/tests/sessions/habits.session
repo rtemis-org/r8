@@ -755,13 +755,10 @@ The shell has no function `DataFrame`. [function_unknown]
 r8> eggs = read_table("labs.csv") |> set({`Date Egg`: visit})
 eggs: 8 rows × 6 columns
 r8> eggs |> set({days: `Date Egg` - min(`Date Egg`)})
-`days` cannot be computed. [expression_problems]
+`days` cannot be computed: `-` must take numbers, not two dates. [expression_problems]
     eggs |> set({days: `Date Egg` - min(`Date Egg`)})
                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  `days` [rule_type]
-    `Date Egg` must be a number, not a date.
-  `days` [rule_type]
-    min(`Date Egg`) must be a number, not a date.
+  Suggestion: write days_between(min(`Date Egg`), `Date Egg`)
 r8> eggs |> filter(-min(`Date Egg`) > 1)
 min(`Date Egg`) must be a number, not a date. [expression_problems]
     eggs |> filter(-min(`Date Egg`) > 1)

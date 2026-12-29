@@ -612,8 +612,8 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("`date()` and `hour()` of the result read those clocks.")
     .arguments(&[
-        ("x", "the date-times"),
-        ("time_zone", "the name of the zone, `\"Europe/Oslo\"`"),
+        ("x", "", "the date-times"),
+        ("time_zone", "", "the name of the zone, `\"Europe/Oslo\"`"),
     ]),
     word(
         "date",
@@ -665,14 +665,14 @@ const OF_EACH_ROW: [Word; 52] = [
         "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({minutes: minutes_between(min(seen), seen)})",
     )
     .note("A result is negative where `end` is earlier than `start`.")
-    .arguments(&[("start", "the date-times to count from"), ("end", "the date-times to count to")]),
+    .arguments(&[("start", "", "the date-times to count from"), ("end", "", "the date-times to count to")]),
     word(
         "hours_between",
         "the hours from one date-time to another",
         "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({hours: hours_between(min(seen), seen)})",
     )
     .note("Seven and a half hours are 7.5. The result is negative where `end` is earlier than `start`.")
-    .arguments(&[("start", "the date-times to count from"), ("end", "the date-times to count to")]),
+    .arguments(&[("start", "", "the date-times to count from"), ("end", "", "the date-times to count to")]),
     word(
         "days_between",
         "the days from one date or date-time to another",
@@ -680,8 +680,8 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("A day between two date-times is 24 hours; `days_between(date(x), date(y))` counts calendar days.")
     .arguments(&[
-        ("start", "the dates or the date-times to count from"),
-        ("end", "the dates or the date-times to count to"),
+        ("start", "", "the dates or the date-times to count from"),
+        ("end", "", "the dates or the date-times to count to"),
     ]),
     word(
         "years_between",
@@ -690,8 +690,8 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("It is 18 on the 18th birthday. A birthday on 29 February is 1 March in other years.")
     .arguments(&[
-        ("start", "the dates or the date-times to count from"),
-        ("end", "the dates or the date-times to count to"),
+        ("start", "", "the dates or the date-times to count from"),
+        ("end", "", "the dates or the date-times to count to"),
     ]),
     word(
         "parse_logical",
