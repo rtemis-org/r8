@@ -890,8 +890,8 @@ impl Session {
         self.function_help(name).filter(|h| h.form.is_none())
     }
 
-    /// `value -> title`: the title of the function that `v`, a name alone, names; `None` for
-    /// the name of a value and for one that names nothing.
+    /// `value -> title`: the title of the function or the type that `v`, a name alone, names;
+    /// `None` for the name of a value and for one that names nothing.
     pub(crate) fn help_title(&self, v: &rtemis_r8_lang::Value) -> Option<HelpTitle> {
         let ValueKind::Expression(e) = v.kind() else {
             return None;
@@ -903,7 +903,8 @@ impl Session {
         let of = self
             .get(name)
             .is_none()
-            .then(|| self.help_of_function(name))??;
+            .then(|| self.function_help(name))?
+            .filter(|h| h.form.is_none() || is_type(h.function))?;
         let help = of.text().named(of.function, &of.about);
         Some(HelpTitle { help })
     }
@@ -1203,8 +1204,8 @@ pub enum HelpPart {
     Code(Highlight),
 }
 
-/// What a function's name alone on a line gives: the first line of the function's help, which
-/// leads to the whole of it.
+/// What the name of a function or a type alone on a line gives: the first line of its help,
+/// which leads to the whole of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct HelpTitle {
@@ -1224,10 +1225,13 @@ impl HelpTitle {
     /// [`HelpTitle::line()`], and the command that prints the whole help.
     pub fn text(&self) -> HelpText {
         let mut out = self.line();
-        let command = format!(
-            "`:help {}` shows its arguments and examples",
-            self.help.topic
-        );
+        let topic = &self.help.topic;
+        let held = if is_type(topic) {
+            "limits"
+        } else {
+            "arguments"
+        };
+        let command = format!("`:help {topic}` shows its {held} and examples");
         out.line(vec![(HelpPart::Muted, command)]);
         out
     }
@@ -1276,6 +1280,11 @@ pub(crate) fn sentence(text: &str) -> String {
         out.push('.');
     }
     out
+}
+
+/// Whether the page of `name` is that of a type.
+fn is_type(name: &str) -> bool {
+    topics::part_of(name) == Highlight::Type
 }
 
 /// The name of a page in its color.

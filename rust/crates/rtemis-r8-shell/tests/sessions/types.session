@@ -79,12 +79,38 @@ r8> type_of()
     Received: none
   Suggestion: write it as in `type_of(labs)`
 r8> type_of
+type_of  gives the type of a value in one line
+`:help type_of` shows its arguments and examples
 r8> mean
+mean  gives the mean of the numbers
+`:help mean` shows its arguments and examples
+r8> double
+double  holds a number with decimal places
+`:help double` shows its limits and examples
+r8> x = double
+`double` must name a value that the session holds. [session_value_unknown]
+    x = double
+        ^^^^^^
+  Suggestion: give the name a value on a line before this one
 r8> f = mean
+`mean` must have parentheses after it, since it is a function. [session_value_unknown]
+    f = mean
+        ^^^^
+  Suggestion: write it as in `labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = site)`
 r8> [mean]
+`mean` must have parentheses after it, since it is a function. [session_value_unknown]
+    [mean]
+     ^^^^
+  Suggestion: write it as in `labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = site)`
 r8> mean |> filter(crp > 10)
+`mean` must have parentheses after it, since it is a function. [session_value_unknown]
+    mean |> filter(crp > 10)
+    ^^^^
+  Suggestion: write it as in `labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = site)`
 r8> count = 3
+count: 3
 r8> count
+3
 r8> labs |> type_of
 `type_of` must have parentheses after it, as every function after `|>`. [pipe_without_call]
     labs |> type_of
