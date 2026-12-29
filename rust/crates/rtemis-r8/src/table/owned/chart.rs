@@ -34,10 +34,6 @@ mod survival;
 
 use fits::{OF_A_FIT, numbers};
 
-/// The most characters of a description that labels an axis. A longer one leaves the label
-/// to the column's name.
-const LONGEST_LABEL: usize = 60;
-
 impl Table {
     /// `(table, kind, arguments) -> (chart, notes)`: the chart of the kind `kind` that
     /// `arguments` states, each a name of [`ChartKind::parameters()`] but `data` with its
@@ -357,22 +353,14 @@ impl Table {
         is_sensitive(self.field_of(i), self.metadata(), i)
     }
 
-    /// The label of an axis of the column `i`: its description, or its name where it has
-    /// none or a long one, with its unit, or the zone of its date-times, in parentheses.
+    /// The label of an axis of the column `i`: its name with its unit, or the zone of its
+    /// date-times, in parentheses. A description explains the column, and labels no axis.
     fn label(&self, i: usize) -> String {
-        let facts = self.metadata().facts(i);
-        let (description, unit) = match self.field_of(i) {
-            Some(c) => (Some(&*c.description), c.unit.as_deref()),
-            None => (
-                facts.and_then(|f| f.description.as_deref()),
-                facts.and_then(|f| f.unit.as_deref()),
-            ),
+        let unit = match self.field_of(i) {
+            Some(c) => c.unit.as_deref(),
+            None => self.metadata().facts(i).and_then(|f| f.unit.as_deref()),
         };
-        let is_label = |d: &&str| !d.is_empty() && d.chars().count() <= LONGEST_LABEL;
-        let label = description
-            .map(|d| d.trim_end_matches('.'))
-            .filter(is_label);
-        let label = label.unwrap_or(self.names().get(i));
+        let label = self.names().get(i);
         let zone = match &self.columns()[i] {
             OwnedColumn::DateTime(c) => Some(c.zone().unwrap_or("UTC")),
             _ => None,

@@ -85,7 +85,7 @@ pub(super) static LINES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
         palette(),
     ];
     of.extend(limits());
-    of.extend(labels("the column's description or name, with its unit,"));
+    of.extend(labels("the column's name with its unit,"));
     of.push(zoom());
     of.extend(legend());
     of
@@ -220,12 +220,12 @@ pub(super) static BARS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
         option(
             "category_label",
             Some(text()),
-            "The label of the axis of the categories; the column's description or name if left out.",
+            "The label of the axis of the categories; the column's name if left out.",
         ),
         option(
             "value_label",
             Some(text()),
-            "The label of the axis of the values; the column's description or name, with its unit, or `Count` if left out.",
+            "The label of the axis of the values; the column's name with its unit, or `Count` if left out.",
         ),
         option("title", Some(text()), "The title of the chart."),
         zoom(),
@@ -320,12 +320,12 @@ fn summaries([one, several]: [&str; 2], points: &str, own: Vec<ParamDef>) -> Vec
         option(
             "category_label",
             Some(text()),
-            "The label of the axis of the categories; the column's description or name if left out.",
+            "The label of the axis of the categories; the column's name if left out.",
         ),
         option(
             "value_label",
             Some(text()),
-            "The label of the axis of the values; the column's description or name, with its unit, if left out.",
+            "The label of the axis of the values; the column's name with its unit, if left out.",
         ),
         option("title", Some(text()), "The title of the chart."),
         zoom(),
@@ -439,7 +439,7 @@ fn labels(y: &str) -> [ParamDef; 3] {
         option(
             "xlab",
             Some(text()),
-            "The label of the horizontal axis; the column's description or name, with its unit, if left out.",
+            "The label of the horizontal axis; the column's name with its unit, if left out.",
         ),
         option("ylab", Some(text()), &ylab),
         option("title", Some(text()), "The title of the chart."),
@@ -471,7 +471,7 @@ fn axes() -> Vec<ParamDef> {
         ),
     ];
     of.extend(limits());
-    of.extend(labels("the column's description or name, with its unit,"));
+    of.extend(labels("the column's name with its unit,"));
     of
 }
 

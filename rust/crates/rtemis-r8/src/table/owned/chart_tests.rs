@@ -156,7 +156,7 @@ fn a_document_holds_the_bound_columns_and_the_options_given() {
     );
     assert_eq!(
         made.document(),
-        r#"{"type":"scatter","data":{"columns":{"age":[40,61],"crp":[1.25,0.1]},"levels":{},"types":{}},"config":{"x":"age","y":["crp"],"xlab":"age","ylab":"C-reactive protein (mg/L)","zoom":true}}"#
+        r#"{"type":"scatter","data":{"columns":{"age":[40,61],"crp":[1.25,0.1]},"levels":{},"types":{}},"config":{"x":"age","y":["crp"],"xlab":"age","ylab":"crp (mg/L)","zoom":true}}"#
     );
     assert_eq!(made.to_string(), "scatter of crp by age, 2 points");
     assert_eq!(
