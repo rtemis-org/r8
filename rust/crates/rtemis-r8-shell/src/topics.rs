@@ -256,7 +256,7 @@ const ARRAY_LIMITS: [Limit; 4] = [
     ),
 ];
 
-const OF_TYPES: [Topic; 11] = [
+const OF_TYPES: [Topic; 10] = [
     topic("logical", "holds `true` or `false`", "A condition such as `crp > 10` gives it.")
         .limits(&[MISSING])
         .examples(&["labs |> set({is_high: crp > 10})"]),
@@ -290,13 +290,6 @@ const OF_TYPES: [Topic; 11] = [
         "labs |> filter(site == \"north\")",
         "workflow ranked(x: File, by: string(values = [\"-n\", \"-r\"])) -> File {\n  program(\"sort\", [by, x], stdout = output_file(\"ranked.txt\"))\n}",
     ]),
-    topic(
-        "date",
-        "holds a day, without a time",
-        "A comparison takes a day as a string of the form year-month-day.",
-    )
-    .limits(&[MISSING])
-    .examples(&["labs |> filter(visit >= \"2026-01-15\")"]),
     topic(
         "categorical",
         "holds one of a set of categories, its levels",

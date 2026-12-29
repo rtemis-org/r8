@@ -25,6 +25,8 @@ pub(crate) struct Word {
     pub arguments: &'static [Argument],
     /// The type of what it gives, as [`FunctionHelp::result`] states it.
     result: &'static str,
+    /// What the name is beside a function, as [`FunctionHelp::more`] states it.
+    more: Option<(&'static str, &'static [&'static str])>,
 }
 
 /// The name of an argument, what it takes, and what it means.
@@ -39,6 +41,7 @@ const fn word(name: &'static str, gives: &'static str, example: &'static str) ->
         missing: None,
         arguments: &[],
         result: "",
+        more: None,
     }
 }
 
@@ -63,6 +66,13 @@ impl Word {
 
     const fn result(self, result: &'static str) -> Word {
         Word { result, ..self }
+    }
+
+    const fn more(self, does: &'static str, examples: &'static [&'static str]) -> Word {
+        Word {
+            more: Some((does, examples)),
+            ..self
+        }
     }
 
     /// The operator that the word calls; `None` for `each`.
@@ -148,6 +158,17 @@ const IN_ORDER: [Argument; 1] = [("x", OF_ANY_TYPE, "numbers, dates, or date-tim
 /// What an argument takes that reads values of several types.
 const OF_ANY_TYPE: &str = "column or calculation";
 
+/// What an argument takes that is a day or an instant, whose clocks may have any time zone.
+const DATE_OR_TIME: &str = "`date` or date-time";
+
+/// What an argument takes that has a clock time, of a stated time zone or of none.
+const OF_A_CLOCK: &str = "date-time, or date and clock time";
+const CLOCKS: [Argument; 1] = [("x", OF_A_CLOCK, "the date-times")];
+
+/// What an argument takes that has a day.
+const OF_A_DAY: &str = "`date`, date-time, or date and clock time";
+const DAYS: [Argument; 1] = [("x", OF_A_DAY, "the dates or the date-times")];
+
 /// What an argument takes that reads one string as a list of one.
 const ONE_OR_MORE: &str = "`string` or `Array<string>`";
 
@@ -174,7 +195,7 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
         group: group.heading,
         about: format!("gives {}", word.gives),
         examples: std::slice::from_ref(&word.example),
-        more: None,
+        more: word.more,
         returns: returns.join(" "),
         result: Some(word.result),
         given: if word.name == EACH.name {
@@ -723,67 +744,90 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("`date()` and `hour()` of the result read those clocks.")
     .arguments(&[
-        ("x", "", "the date-times"),
-        ("time_zone", "", "the name of the zone, `\"Europe/Oslo\"`"),
-    ]),
+        ("x", "date-time", "the date-times"),
+        ("time_zone", "`string`", "the name of the zone, `\"Europe/Oslo\"`"),
+    ])
+    .result("date-time"),
     word(
         "date",
         "the date of a date-time, by the clocks of its time zone",
         "labs |> set({day: date(parse_civil_datetime(concat(visit, \" 08:30\")))})",
     )
-    .note("A column that states no time zone takes one: `date(with_time_zone(x, \"Europe/Oslo\"))`."),
+    .note("A column that states no time zone takes one: `date(with_time_zone(x, \"Europe/Oslo\"))`.")
+    .arguments(&CLOCKS)
+    .result("`date`")
+    .more(
+        "As a type, such as that of a parameter, `date` holds a day without a time, and it can state `allow_missing`, whether the day may be missing. A comparison takes a day as a string of the form year-month-day:",
+        &["labs |> filter(visit >= \"2026-01-15\")"],
+    ),
     word(
         "year",
         "the year of a date or of a date-time",
         "labs |> set({year: year(visit)})",
-    ),
+    )
+    .arguments(&DAYS)
+    .result("`integer`"),
     word(
         "month",
         "the month of a date or of a date-time, 1 to 12",
         "labs |> set({month: month(visit)})",
-    ),
+    )
+    .arguments(&DAYS)
+    .result("`integer`"),
     word(
         "day",
         "the day of the month of a date or of a date-time, 1 to 31",
         "labs |> set({day: day(visit)})",
-    ),
+    )
+    .arguments(&DAYS)
+    .result("`integer`"),
     word(
         "weekday",
         "the day of the week, from 1, Monday, to 7, Sunday",
         "labs |> set({weekday: weekday(visit)})",
-    ),
+    )
+    .arguments(&DAYS)
+    .result("`integer`"),
     word(
         "weekday_name",
         "the English name of the day of the week",
         "labs |> set({weekday: weekday_name(visit)})",
     )
-    .note("A column of them is an ordinal, so `weekday_name(x) < \"Saturday\"` reads its order."),
+    .note("A column of them is an ordinal, so `weekday_name(x) < \"Saturday\"` reads its order.")
+    .arguments(&DAYS)
+    .result("`ordinal`"),
     word(
         "month_name",
         "the English name of the month",
         "labs |> set({month: month_name(visit)})",
     )
-    .note("A column of them is an ordinal from January to December."),
+    .note("A column of them is an ordinal from January to December.")
+    .arguments(&DAYS)
+    .result("`ordinal`"),
     word(
         "hour",
         "the hour of a date-time, 0 to 23, by the clocks of its time zone",
         "labs |> set({hour: hour(parse_civil_datetime(concat(visit, \" 08:30\")))})",
     )
-    .note("A column that states no time zone takes one: `hour(with_time_zone(x, \"Europe/Oslo\"))`."),
+    .note("A column that states no time zone takes one: `hour(with_time_zone(x, \"Europe/Oslo\"))`.")
+    .arguments(&CLOCKS)
+    .result("`integer`"),
     word(
         "minutes_between",
         "the minutes from one date-time to another",
         "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({minutes: minutes_between(min(seen), seen)})",
     )
     .note("A result is negative where `end` is earlier than `start`.")
-    .arguments(&[("start", "", "the date-times to count from"), ("end", "", "the date-times to count to")]),
+    .arguments(&[("start", "date-time", "the date-times to count from"), ("end", "date-time", "the date-times to count to")])
+    .result("`double`"),
     word(
         "hours_between",
         "the hours from one date-time to another",
         "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({hours: hours_between(min(seen), seen)})",
     )
     .note("Seven and a half hours are 7.5. The result is negative where `end` is earlier than `start`.")
-    .arguments(&[("start", "", "the date-times to count from"), ("end", "", "the date-times to count to")]),
+    .arguments(&[("start", "date-time", "the date-times to count from"), ("end", "date-time", "the date-times to count to")])
+    .result("`double`"),
     word(
         "days_between",
         "the days from one date or date-time to another",
@@ -791,9 +835,10 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("A day between two date-times is 24 hours; `days_between(date(x), date(y))` counts calendar days.")
     .arguments(&[
-        ("start", "", "the dates or the date-times to count from"),
-        ("end", "", "the dates or the date-times to count to"),
-    ]),
+        ("start", DATE_OR_TIME, "the dates or the date-times to count from"),
+        ("end", DATE_OR_TIME, "the dates or the date-times to count to"),
+    ])
+    .result("`double`"),
     word(
         "years_between",
         "the years from one date to another, such as an age",
@@ -801,9 +846,10 @@ const OF_EACH_ROW: [Word; 52] = [
     )
     .note("It is 18 on the 18th birthday. A birthday on 29 February is 1 March in other years.")
     .arguments(&[
-        ("start", "", "the dates or the date-times to count from"),
-        ("end", "", "the dates or the date-times to count to"),
-    ]),
+        ("start", DATE_OR_TIME, "the dates or the date-times to count from"),
+        ("end", DATE_OR_TIME, "the dates or the date-times to count to"),
+    ])
+    .result("`double`"),
     word(
         "parse_logical",
         "true or false, as the string writes it",
@@ -1148,18 +1194,21 @@ each 1 age_mean double 55
             let calls: Vec<_> = COLUMNS
                 .iter()
                 .map(|(column, of)| {
-                    let others = match word.name {
-                        "quantile" => ", 0.5",
-                        "cor" => ", age",
-                        "floor_div" => ", 2",
-                        "coalesce" | "pmin" | "pmax" => &format!(", {column}"),
-                        "contains" | "starts_with" | "ends_with" | "matches" | "extract_match" => {
-                            ", \"o\""
-                        }
-                        "replace" | "replace_matches" => ", \"o\", \"a\"",
-                        "extract_part" => ", \"-\", 1",
-                        _ => "",
-                    };
+                    let others =
+                        match word.name {
+                            "quantile" => ", 0.5",
+                            "cor" => ", age",
+                            "floor_div" => ", 2",
+                            "coalesce" | "pmin" | "pmax" => &format!(", {column}"),
+                            "contains" | "starts_with" | "ends_with" | "matches"
+                            | "extract_match" => ", \"o\"",
+                            "replace" | "replace_matches" => ", \"o\", \"a\"",
+                            "extract_part" => ", \"-\", 1",
+                            "with_time_zone" => ", \"Asia/Tokyo\"",
+                            "minutes_between" | "hours_between" | "days_between"
+                            | "years_between" => &format!(", {column}"),
+                            _ => "",
+                        };
                     let argument = if word.arguments.is_empty() {
                         ""
                     } else {
@@ -1167,7 +1216,7 @@ each 1 age_mean double 55
                     };
                     let given = printed(&format!(
                         "labs |> set({{flag: crp > 10, whole: trunc(crp), site: {text:?}, \
-                         seen: parse_instant(\"2026-01-31 10:00Z\"), \
+                         seen: with_time_zone(parse_instant(\"2026-01-31 10:00Z\"), \"Europe/Oslo\"), \
                          clock: parse_civil_datetime(\"2026-01-31 10:00\")}}) |> \
                          set({{v: {}({argument}{others})}}) |> select(v) |> inspect(head = 1)",
                         word.name
@@ -1188,6 +1237,10 @@ each 1 age_mean double 55
                 .map(|(of, _)| *of)
                 .collect();
             let expected: &[&str] = match word.arguments.first().map(|a| (a.1, a.2)) {
+                Some(("date-time", _)) => &["POSIXct"],
+                Some((OF_A_CLOCK, _)) => &["POSIXct", "civil_datetime"],
+                Some((OF_A_DAY, _)) => &["date", "POSIXct", "civil_datetime"],
+                Some((DATE_OR_TIME, _)) => &["date", "POSIXct"],
                 None => &COLUMNS.map(|(_, of)| of),
                 Some(("condition", _)) => &["logical"],
                 Some(("`Array<double>`" | "`double`", _)) => &["integer", "double"],
@@ -1211,6 +1264,7 @@ each 1 age_mean double 55
                 let expected = match word.result {
                     "type of `x`" | "type of `values`" | AS_ITS_NUMBERS => of,
                     "`string`" => "character",
+                    "`ordinal`" => "factor",
                     "date-time" => "POSIXct",
                     "date and clock time" => "civil_datetime",
                     result => result.trim_matches('`'),

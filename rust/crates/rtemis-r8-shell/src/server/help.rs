@@ -532,7 +532,13 @@ mod tests {
     fn each_line_of_an_example_is_an_element() {
         let help = Session::new().function_help("program").expect("a help");
         let html = calls(&help);
-        let lines = help.examples.iter().flat_map(|e| e.lines()).count();
+        let more = help.more.map_or(&[][..], |(_, examples)| examples);
+        let lines = help
+            .examples
+            .iter()
+            .chain(more)
+            .flat_map(|e| e.lines())
+            .count();
         assert_eq!(html.matches("<div>").count(), lines, "{html}");
         assert!(html.contains("<div>}</div>"), "{html}");
     }

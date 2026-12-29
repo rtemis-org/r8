@@ -2207,7 +2207,7 @@ mod tests {
                 .and_then(|(_, r)| r.split_once(", not "));
             let limits = limits.map_or(vec![], |(l, _)| l.split([',', ' ', '`']).collect());
             let limits = limits.into_iter().filter(|l| !["", "or"].contains(l));
-            if [FILE, DIRECTORY].contains(&name) {
+            if [FILE, DIRECTORY, "date"].contains(&name) {
                 let (about, _) = help.more.expect("the type");
                 assert!(
                     limits.clone().all(|l| about.contains(&format!("`{l}`"))),
