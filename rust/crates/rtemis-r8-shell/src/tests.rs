@@ -27,10 +27,7 @@ use crate::{
 /// which stands between the folders of a path of Windows, as an escape.
 pub(crate) fn path_text(path: impl AsRef<Path>) -> String {
     let path = path.as_ref().to_str().expect("a path of Unicode");
-    match cfg!(windows) {
-        true => path.replace('\\', "/"),
-        false => path.to_string(),
-    }
+    crate::files::in_statement(path).into_owned()
 }
 
 /// `text` without the words of the system in its messages, as in `: No such file or

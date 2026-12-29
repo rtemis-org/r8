@@ -19,7 +19,7 @@ use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_run::tables::TableArguments;
 
 use crate::call::{Arguments, parameter};
-use crate::files::{beside, expanded, nearest_file};
+use crate::files::{beside, expanded, in_statement, nearest_file};
 use crate::output::Sink;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
@@ -183,6 +183,7 @@ impl Session {
                 directory: true,
             },
         };
+        let path = &*in_statement(path);
         let folder = [path, "/"].concat();
         let within = beside(Path::new(""), &folder, function);
         let files: Vec<String> = within.filter(|f| !f.ends_with('/')).take(3).collect();

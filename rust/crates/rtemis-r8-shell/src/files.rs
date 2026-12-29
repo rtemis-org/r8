@@ -153,6 +153,15 @@ pub(crate) fn nearest_file(path: &str) -> Option<String> {
     Some(path.with_file_name(near).to_str()?.to_string())
 }
 
+/// `path -> path`: a path as a statement of r8 writes it, with `/` between the folders on
+/// every system. A string would write each `\` of a path of Windows twice.
+pub(crate) fn in_statement(path: &str) -> std::borrow::Cow<'_, str> {
+    match cfg!(windows) {
+        true => path.replace('\\', "/").into(),
+        false => path.into(),
+    }
+}
+
 /// The paths of the directories, each with `/` after it, and of the files that
 /// `function`, or the command `:run`, reads or writes in the directory of `path`, as `path` begins, in
 /// code-point order: `.r8d` files, pages, scripts, table files, every file for `File()`, or
