@@ -973,7 +973,7 @@ pub struct FunctionHelp {
     /// function that gives nothing.
     pub result: Option<&'static str>,
     /// How a call gives the arguments that take a position, "by position or by name"; empty for a
-    /// function of a calculation, which reads most of them by position alone.
+    /// topic, which has none.
     pub given: &'static str,
     /// The arguments: the required ones, the optional ones that take a position, and those by
     /// name alone, `verbosity` last ([`FunctionHelp::blocks()`]).
@@ -983,7 +983,7 @@ pub struct FunctionHelp {
 }
 
 /// How a call gives an argument that takes a position.
-const BY_POSITION_OR_NAME: &str = "by position or by name";
+pub(crate) const BY_POSITION_OR_NAME: &str = "by position or by name";
 
 /// The arguments of a function that a call gives in one way.
 #[derive(Debug, Clone, PartialEq, Eq)]

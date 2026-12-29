@@ -38,7 +38,8 @@ pub use parse::{
 };
 pub use spelling::{
     ArgumentOrder, Form, foreign_function, foreign_replacement, is_na_rm_allowed,
-    is_r8_parentheses_required, is_without_counterpart, named_arguments, r8_function, r8_spelling,
+    is_r8_parentheses_required, is_without_counterpart, named_arguments, operand_names,
+    r8_function, r8_spelling,
 };
 pub use ty::{LimitValue, ParsedLimit, ParsedType, ParsedTypeKind, parse_type};
 

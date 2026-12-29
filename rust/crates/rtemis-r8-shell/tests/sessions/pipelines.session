@@ -225,6 +225,6 @@ The function of `map()` must give columns of one length, not the values that `fi
     ^^^
   Suggestion: to count them, write `|v| length(filter(v, |c| c > 50))`
 r8> map(labs |> select([age, crp]), |v| length(filter(v, |c| c > 50, verbosity = 0)))
-The arguments of this function must be given without a name. [rule_syntax]
+Each argument of `filter()` must be given by position, not by the name `verbosity`. [rule_syntax]
     map(labs |> select([age, crp]), |v| length(filter(v, |c| c > 50, verbosity = 0)))
                                                                      ^^^^^^^^^^^^^

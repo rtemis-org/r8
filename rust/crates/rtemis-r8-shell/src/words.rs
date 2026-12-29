@@ -2,9 +2,11 @@
 //! `summarize()` read inside it, and `each()`.
 
 use rtemis_r8::rules::operand_counts;
-use rtemis_r8_parser::{Form, Operator, is_na_rm_allowed, named_arguments, r8_spelling};
+use rtemis_r8_parser::{
+    Form, Operator, is_na_rm_allowed, named_arguments, operand_names, r8_spelling,
+};
 
-use crate::help::{ArgumentHelp, FunctionHelp, sentence};
+use crate::help::{ArgumentHelp, BY_POSITION_OR_NAME, FunctionHelp, sentence};
 
 /// What a word gives, and one statement over the table `labs` that uses it. A text holds
 /// code between backticks.
@@ -20,8 +22,8 @@ pub(crate) struct Word {
     missing: Option<&'static str>,
     /// Each argument: its name, what it takes as [`ArgumentHelp::takes`] states it, and what it
     /// means.
-    /// The arguments of `each` have names, and so has `group` of `extract_match()`; the others
-    /// are given by position.
+    /// A call gives an operand by its place or by its name ([`operand_names`]), `group` of
+    /// `extract_match()` by its name, and the names of `each` by their places.
     pub arguments: &'static [Argument],
     /// The type of what it gives, as [`FunctionHelp::result`] states it.
     result: &'static str,
@@ -198,10 +200,9 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
         more: word.more,
         returns: returns.join(" "),
         result: Some(word.result),
-        given: if word.name == EACH.name {
-            "by position"
-        } else {
-            ""
+        given: match word.operator().map(operand_names) {
+            None | Some([]) => "by position",
+            Some(_) => BY_POSITION_OR_NAME,
         },
         arguments: word.argument_helps(),
         see_also: Vec::new(),
@@ -1024,6 +1025,12 @@ mod tests {
                 "{}",
                 word.name
             );
+            // The names of the page are those that a call takes.
+            let named = named_arguments(*op).map_or(&[][..], |(names, _)| names);
+            let taken = operand_names(*op).iter().chain(named);
+            if !word.argument_helps().iter().any(|a| a.is_repeated) {
+                assert!(word.arguments.iter().map(|a| &a.0).eq(taken), "{name:?}");
+            }
             if let Some(sought) = sought_name(*op) {
                 assert_eq!(word.arguments[1].0, sought, "{}", word.name);
             }

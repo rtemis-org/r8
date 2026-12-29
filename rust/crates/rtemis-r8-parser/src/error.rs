@@ -323,12 +323,25 @@ pub enum ParseErrorKind {
     },
     /// An argument by a name that the function does not take.
     ArgumentNameNotAllowed {
+        /// The function.
+        op: Operator,
         /// The argument's name.
         name: Box<str>,
-        /// The arguments of the function that have a name, `skip_missing` left out.
-        only: &'static [&'static str],
-        /// Whether the function takes `skip_missing`.
-        is_aggregate: bool,
+    },
+    /// An argument by its place after one by its name: `quantile(x = crp, 0.9)`.
+    ArgumentPositionalAfterNamed,
+    /// An argument that both its place and its name give, or its name twice.
+    ArgumentRepeated {
+        /// The argument's name.
+        name: &'static str,
+    },
+    /// A call that gives a later argument by its name and leaves out an earlier one:
+    /// `quantile(p = 0.9)`.
+    ArgumentMissing {
+        /// The function.
+        op: Operator,
+        /// The name of the argument left out.
+        name: &'static str,
     },
     /// A variadic operator called as a function of two operands, which the
     /// text writes as infix: `and(a, b)`.
@@ -462,6 +475,9 @@ impl ParseErrorKind {
             | K::PrefixPlus
             | K::ArgumentNameNotAllowed { .. }
             | K::ArgumentNameRequired { .. }
+            | K::ArgumentPositionalAfterNamed
+            | K::ArgumentRepeated { .. }
+            | K::ArgumentMissing { .. }
             | K::ArgumentRenamed { .. }
             | K::InfixRequired { .. }
             | K::EachPositionalAfterKey
@@ -589,6 +605,11 @@ mod tests {
             ("cor(x, y, skip_missing = true, skip_missing = true)", |k| matches!(k, K::NaRmRepeated { op: Operator::Cor }), "cor(x, y, skip_missing = true)"),
             ("corr(x, y, method = \"spearman\")", |k| matches!(k, K::FunctionRenamed { op: Operator::Cor, args, .. } if args.len() == 3), "cor(x, y, coefficient = \"spearman\")"),
             ("sum(x, y = 1)", |k| matches!(k, K::ArgumentNameNotAllowed { name, .. } if &**name == "y"), "sum(x)"),
+            ("quantile(x = a, 0.9)", |k| *k == K::ArgumentPositionalAfterNamed, "quantile(x = a, p = 0.9)"),
+            ("quantile(skip_missing = true, a, p = 0.9)", |k| *k == K::ArgumentPositionalAfterNamed, "quantile(a, p = 0.9, skip_missing = true)"),
+            ("a |> mean(x = b)", |k| *k == K::ArgumentRepeated { name: "x" }, "a |> mean()"),
+            ("round(a, digits = 1, digits = 2)", |k| *k == K::ArgumentRepeated { name: "digits" }, "round(a, digits = 1)"),
+            ("quantile(p = 0.9)", |k| matches!(k, K::ArgumentMissing { name: "x", .. }), "quantile(x = a, p = 0.9)"),
             ("extract_match(x, \"(a)\", 1)", |k| matches!(k, K::ArgumentNameRequired { args, .. } if args.len() == 3), "extract_match(x, \"(a)\", group = 1)"),
             ("extract_match(x, group = 1, \"(a)\")", |k| matches!(k, K::ArgumentNameRequired { name: "group", .. }), "extract_match(x, \"(a)\", group = 1)"),
             ("extract_match(x, \"(a)\", group = 1, group = 0)", |k| matches!(k, K::ArgumentNameRequired { args, .. } if args.len() == 3), "extract_match(x, \"(a)\", group = 1)"),

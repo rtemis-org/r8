@@ -276,7 +276,7 @@ r8> labs |> set({place: rank(mean(crp))})
     labs |> set({place: rank(mean(crp))})
                         ^^^^^^^^^^^^^^^
 r8> labs |> set({place: rank(crp, descending = true)})
-The arguments of this function must be given without a name. [rule_syntax]
+The name of an argument of `rank()` must be `x`, not `descending`. [rule_syntax]
     labs |> set({place: rank(crp, descending = true)})
                                   ^^^^^^^^^^^^^^^^^
 r8> rank([3, 1, 2])

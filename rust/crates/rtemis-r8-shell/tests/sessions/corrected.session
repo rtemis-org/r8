@@ -228,7 +228,7 @@ r8> labs |> set({z: parse_civil_datetime(crp)})
     labs |> set({z: parse_civil_datetime(crp)})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^
 r8> labs |> set({z: parse_civil_datetime(site, time_zone = "UTC")})
-The arguments of this function must be given without a name. [rule_syntax]
+The name of an argument of `parse_civil_datetime()` must be `x`, not `time_zone`. [rule_syntax]
     labs |> set({z: parse_civil_datetime(site, time_zone = "UTC")})
                                                ^^^^^^^^^^^^^^^^^
 r8> times = labs |> set({seen: parse_instant(concat(visit, "T22:30Z")), clock: parse_civil_datetime(concat(visit, " 22:30"))})
@@ -466,7 +466,7 @@ r8> labs |> set({z: parse_logical(site, true_strings = "yes", false_strings = ["
     labs |> set({z: parse_logical(site, true_strings = "yes", false_strings = ["no", "yes "])})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 r8> labs |> set({z: parse_logical(site, yes = "north")})
-An argument of this function must be given without a name; only `true_strings` and `false_strings` have one, and they come last. [rule_syntax]
+The name of an argument of `parse_logical()` must be `x`, `true_strings`, or `false_strings`, not `yes`. [rule_syntax]
     labs |> set({z: parse_logical(site, yes = "north")})
                                         ^^^^^^^^^^^^^
 r8> labs |> set({z: as.logical(site)})
@@ -810,13 +810,38 @@ r8> labs |> select(-visit)
     labs |> select(-visit)
                    ^^^^^^
   Suggestion: write `drop(visit)`
+r8> labs |> summarize({q: quantile(p = 0.5, x = age, skip_missing = true), quantile(age, p = 0.5, skip_missing = true)})
+<raven table> 1 row × 2 columns
+┌───┬────────┬──────────────┐
+│   │      q │ age_quantile │
+│   │ double │       double │
+├───┼────────┼──────────────┤
+│ 1 │     58 │           58 │
+└───┴────────┴──────────────┘
+r8> labs |> summarize({q: quantile(crp, probs = 0.9)})
+The name of an argument of `quantile()` must be `x`, `p`, or `skip_missing`, not `probs`. [rule_syntax]
+    labs |> summarize({q: quantile(crp, probs = 0.9)})
+                                        ^^^^^^^^^^^
+r8> labs |> summarize({q: quantile(x = crp, 0.9)})
+An argument without a name must come before the arguments with names. [rule_syntax]
+    labs |> summarize({q: quantile(x = crp, 0.9)})
+                                            ^^^
+  Suggestion: move it to the front, or write its name before it
+r8> labs |> summarize({q: quantile(p = 0.9)})
+The argument `x` of `quantile()` must be given too. [rule_syntax]
+    labs |> summarize({q: quantile(p = 0.9)})
+                                   ^^^^^^^
+r8> labs |> set({r: age |> round(x = crp)})
+The argument `x` must be given once, by its place or by its name. [rule_syntax]
+    labs |> set({r: age |> round(x = crp)})
+                                 ^^^^^^^
 r8> labs |> summarize({m: mean(crp, skipna = true)})
-An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+The name of an argument of `mean()` must be `x` or `skip_missing`, not `skipna`. [rule_syntax]
     labs |> summarize({m: mean(crp, skipna = true)})
                                     ^^^^^^^^^^^^^
   Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
 r8> labs |> summarize({m: mean(crp, exclude_missing = true)})
-An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+The name of an argument of `mean()` must be `x` or `skip_missing`, not `exclude_missing`. [rule_syntax]
     labs |> summarize({m: mean(crp, exclude_missing = true)})
                                     ^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})

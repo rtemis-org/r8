@@ -18,7 +18,7 @@ use crate::lex::{Mode, Parse, SourceSpan, Token, lex};
 use crate::name::{check_name, is_column_name, is_foreign_missing, is_identifier};
 use crate::spelling::{
     ArgumentOrder, R8_COMPARISON, R8_INFIX, R8_PREFIX, foreign_function, foreign_replacement,
-    is_na_rm_allowed, is_variadic, named_arguments, r8_function, renamed_function,
+    is_na_rm_allowed, is_variadic, named_arguments, operand_names, r8_function, renamed_function,
 };
 use crate::{INTEGER_MIN, MAX_EXPRESSION_DEPTH, Operator};
 
@@ -51,6 +51,46 @@ type Built = (ParsedExpr, u32);
 /// The argument `skip_missing` of a call: its place, and its value, a constant or a
 /// name.
 type Skip = (SourceSpan, ParsedExpr);
+
+/// The arguments of a call of `op`, each operand that the call gives by its name in its
+/// place and without the name, so that `quantile(p = 0.9, x = crp)` has the tree of
+/// `quantile(crp, 0.9)`. The other arguments follow in the order of the call.
+fn operands_in_place(op: Operator, args: Vec<Arg>) -> Parse<Vec<Arg>> {
+    let names = operand_names(op);
+    let place = |a: &Arg| names.iter().position(|n| a.name.as_deref() == Some(n));
+    if !args.iter().any(|a| place(a).is_some()) {
+        return Ok(args);
+    }
+    let mut operands: Vec<Option<Arg>> = names.iter().map(|_| None).collect();
+    let mut rest = Vec::new();
+    let mut is_named = false;
+    for (i, mut a) in args.into_iter().enumerate() {
+        let at = place(&a).or_else(|| (a.name.is_none() && i < names.len()).then_some(i));
+        if a.name.is_none() && is_named {
+            return Err(refuse(K::ArgumentPositionalAfterNamed, a.at));
+        }
+        is_named |= a.name.is_some();
+        match at {
+            Some(at) if operands[at].is_some() => {
+                return Err(refuse(K::ArgumentRepeated { name: names[at] }, a.at));
+            }
+            Some(at) => {
+                a.name = None;
+                operands[at] = Some(a);
+            }
+            None => rest.push(a),
+        }
+    }
+    // An operand left out before one that the call gives.
+    let is_given = |(i, a): (usize, &Option<Arg>)| a.as_ref().map(|a| (i, a.at));
+    if let Some((given, named)) = operands.iter().enumerate().rev().find_map(is_given)
+        && let Some(at) = operands[..given].iter().position(Option::is_none)
+    {
+        let name = names[at];
+        return Err(refuse(K::ArgumentMissing { op, name }, named));
+    }
+    Ok(operands.into_iter().flatten().chain(rest).collect())
+}
 
 /// The names of a path, each with its place, and the place of the path.
 type Names = (Box<[(Box<str>, SourceSpan)]>, SourceSpan);
@@ -680,6 +720,7 @@ impl Tokens {
             let name = name.into();
             return Err(refuse(K::FunctionUnknown { name }, at));
         };
+        let args = operands_in_place(op, args)?;
         let mut positional = Vec::new();
         let mut na_rm: Option<Skip> = None;
         if let Some(named) = named_arguments(op) {
@@ -697,13 +738,6 @@ impl Tokens {
                     return Err(refuse(K::NaRmNotLast { op }, at));
                 }
                 None => positional.push(a.value),
-                // The operands that a call can name, as in R.
-                Some("digits") if op == Operator::Round && positional.len() == 1 => {
-                    positional.push(a.value);
-                }
-                Some("time_zone") if op == Operator::WithTimeZone && positional.len() == 1 => {
-                    positional.push(a.value);
-                }
                 Some(NA_RM) if na_rm.is_some() => {
                     return Err(refuse(K::NaRmRepeated { op }, a.at));
                 }
@@ -724,14 +758,7 @@ impl Tokens {
                 Some(NA_RM) => na_rm = Some(skip_missing(op, a)?),
                 Some(n) => {
                     let name = n.into();
-                    return Err(refuse(
-                        K::ArgumentNameNotAllowed {
-                            name,
-                            only: &[],
-                            is_aggregate: is_na_rm_allowed(op),
-                        },
-                        a.at,
-                    ));
+                    return Err(refuse(K::ArgumentNameNotAllowed { op, name }, a.at));
                 }
             }
         }
@@ -861,12 +888,8 @@ impl Tokens {
                         }
                         None => {}
                     }
-                    let kind = K::ArgumentNameNotAllowed {
-                        name: n.into(),
-                        only: names,
-                        is_aggregate,
-                    };
-                    return Err(refuse(kind, a.at));
+                    let name = n.into();
+                    return Err(refuse(K::ArgumentNameNotAllowed { op, name }, a.at));
                 }
             }
         }

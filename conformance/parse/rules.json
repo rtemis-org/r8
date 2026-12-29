@@ -201,6 +201,29 @@
       }
     },
     {
+      "id": "operands-by-their-names",
+      "description": "Operands given by their names, in any order, have the tree of the call that gives them by their places.",
+      "op": "parse",
+      "input": {
+        "text": "quantile(p = 0.9, x = crp, skip_missing = true) > 5"
+      },
+      "expect": {
+        "ir": {">": [{"quantile": [{"na_rm": [{"val": ["crp"]}, 0.9]}]}, {"$integer": 5}]}
+      }
+    },
+    {
+      "id": "operand-left-out",
+      "description": "A call that names a later operand must give each earlier one.",
+      "op": "parse",
+      "input": {
+        "text": "quantile(p = 0.9)"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [9, 16]
+      }
+    },
+    {
       "id": "element-by-its-name",
       "description": "`|dose|` names the element of `all()` or `any()`, as `.x` does without a name.",
       "op": "parse",
