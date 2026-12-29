@@ -1480,12 +1480,12 @@ pub enum Decimals {
     /// Each cell takes its own digits, as where the cells hold a value of 1e9 or more, or
     /// one below 0.0001.
     Each,
-    /// The cells take this number of decimals. One that needs more ([`Digits::needed()`]),
+    /// The cells take this number of decimals. One that needs more (`Digits::needed()`),
     /// or that is as large or as small as above, takes its own digits.
     Same(usize),
 }
 
-/// The significant digits at which a cell of a table begins ([`Digits::needed()`]).
+/// The significant digits at which a cell of a table begins (`Digits::needed()`).
 pub(crate) const CELL_DIGITS: usize = 4;
 /// The significant digits at which a value printed alone begins, as R prints one.
 const VALUE_DIGITS: usize = 7;
@@ -1558,7 +1558,7 @@ impl Digits {
 }
 
 /// `(v, from) -> decimals`: the decimals of the digits that `v` needs, `from` or more
-/// ([`Digits::needed()`]).
+/// (`Digits::needed()`).
 pub(crate) fn decimals_from(v: f64, from: usize) -> usize {
     if v.fract() == 0.0 {
         return 0;
@@ -1574,7 +1574,7 @@ pub(crate) fn is_plain(v: f64) -> bool {
 }
 
 /// The doubles of a column by the decimals `held`, and those decimals; without them, by
-/// one number of decimals, the most that a value needs ([`Digits::needed()`]).
+/// one number of decimals, the most that a value needs (`Digits::needed()`).
 fn doubles_text(x: &[Option<f64>], held: Option<Decimals>) -> (Vec<Option<String>>, Decimals) {
     let finite = || x.iter().flatten().copied().filter(|v| v.is_finite());
     let own = |v: f64| decimals_from(v, CELL_DIGITS);
@@ -2637,7 +2637,7 @@ fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A, base: u64, words: Words)
 }
 
 /// A double printed alone: up to 7 significant digits, as R prints it by default, and up to 12
-/// where fewer show a short number that is not the value ([`Digits::needed()`]); `NA`, `NaN`,
+/// where fewer show a short number that is not the value (`Digits::needed()`); `NA`, `NaN`,
 /// `Inf`, and `-Inf`; and scientific notation for a magnitude below 1e-4 or at or above 1e15.
 pub fn number(x: f64) -> String {
     if x.is_nan() {
