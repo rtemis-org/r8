@@ -460,6 +460,22 @@ fn a_literal_writes_its_document_form_and_reads_it_back() {
         r#"{"zone":"Asia/Tokyo","instant":"1970-01-01T00:00:00.000005Z"}"#
     );
     assert_eq!(Literal::from_tree(&t, &open, &doc).unwrap(), zoned);
+    // Several state it once, and each keeps it.
+    let several = FieldType::Vec {
+        element: Box::new(open),
+        min_length: None,
+        max_length: None,
+        unique: false,
+    };
+    let zoned = Literal::List(Box::new([zoned]));
+    let t = zoned.to_tree(&several, &doc).unwrap();
+    assert_eq!(
+        serde_json::to_string(&t).unwrap(),
+        r#"{"zone":"Asia/Tokyo","instants":["1970-01-01T00:00:00.000005Z"]}"#
+    );
+    assert_eq!(Literal::from_tree(&t, &several, &doc).unwrap(), zoned);
+    let zone = LiteralRef::new(&zoned).datetime_zone();
+    assert_eq!(zone.as_ref().and_then(|z| z.name()), Some("Asia/Tokyo"));
     // A literal of another kind than its type's has no document form.
     let e = Literal::Integer(1).to_tree(&double, &doc).unwrap_err();
     assert_eq!(

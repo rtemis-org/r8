@@ -3132,7 +3132,7 @@ mod tests {
                     element: FieldType::Date,
                     kind: "an object",
                 },
-                "the decoder reads an object into an atomic vector of type_date(), which stores no such item.",
+                "the decoder reads an object into an atomic vector of date, which stores no such item.",
             ),
             (
                 DecodeFault::Items { kind: "an object" },

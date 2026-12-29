@@ -2,7 +2,9 @@
 //! host's form, through the value-access trait, into a [`Literal`].
 
 use super::{Literal, LiteralError, Members, Reason, Step, VariantValue};
-use crate::access::{Access, HostZone, MISSING_CODE, absent_at, concrete, is_na_real};
+use crate::access::{
+    Access, HostZone, MISSING_CODE, absent_at, concrete, is_na_real, is_open_instant,
+};
 use crate::ir::Double;
 use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use crate::name::QualifiedName;
@@ -84,6 +86,20 @@ fn integer(x: i64) -> Result<Literal, LiteralError> {
         Ok(Literal::Integer(x as i32))
     } else {
         Err(Reason::IntegerRange(x).into())
+    }
+}
+
+/// Gives each date-time of `items` that states no zone the one that `v`, their vector or
+/// map, states for them all, as R's `POSIXct` does in its `tzone`.
+fn in_zone_of<'a, 'l, A: Access<'a>>(items: impl Iterator<Item = &'l mut Literal>, v: A) {
+    let mut of = None;
+    for x in items {
+        if let Literal::Datetime { zone, .. } = x
+            && zone.is_none()
+        {
+            let stated = of.get_or_insert_with(|| v.datetime_zone());
+            *zone = stated.as_ref().and_then(HostZone::name).map(Box::from);
+        }
     }
 }
 
@@ -185,10 +201,16 @@ impl Builder<'_> {
                             .map_err(|e| e.within(Step::Item(i)))?,
                     );
                 }
+                if is_open_instant(element) {
+                    in_zone_of(items.iter_mut(), v);
+                }
                 Ok(Literal::List(items.into_boxed_slice()))
             }),
             FieldType::BtreeMap { value, .. } => self.nested(|b| {
                 let mut m = b.entries(value, false, v)?;
+                if is_open_instant(value) {
+                    in_zone_of(m.iter_mut().map(|(_, x)| x), v);
+                }
                 m.sort_by(|a, b| a.0.cmp(&b.0));
                 if let Some(w) = m.windows(2).find(|w| w[0].0 == w[1].0) {
                     return Err(Reason::RepeatedKey(w[0].0.clone()).into());
@@ -313,6 +335,9 @@ impl Builder<'_> {
                 self.value(element, d.data.item(i))
                     .map_err(|e| e.within(Step::Item(i)))?,
             );
+        }
+        if is_open_instant(element) {
+            in_zone_of(data.iter_mut(), d.data);
         }
         let dimnames = match d.dimnames {
             None => None,

@@ -245,6 +245,21 @@ class Stamps(r8.Struct, namespace="json_test"):
     )
 
 
+class Planned(r8.Struct, namespace="json_test"):
+    each: r8.Vec[dt.datetime] = r8.field(
+        r8.type_vec(r8.type_posixct_open()),
+        default=[dt.datetime(2026, 1, 12, 9, 30, tzinfo=ZoneInfo("Europe/Oslo"))],
+    )
+
+
+def test_the_default_of_several_date_times_keeps_their_zone() -> None:
+    of = json.dumps(
+        {"$type": "json_test::Planned", "$types": {"json_test::Planned": 1}}
+    )
+    for x in (Planned(), r8.from_json(Planned, of)):
+        assert x.each[0].isoformat() == "2026-01-12T09:30:00+01:00"
+
+
 def test_a_document_keeps_the_zone_of_a_date_time_whose_type_states_none() -> None:
     athens = ZoneInfo("Europe/Athens")
     # The two times 03:30 of the night when the clocks of Athens go back.

@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 
+use super::json::zone_of;
 use super::{Literal, VariantValue};
 use crate::access::{
     Access, Codes, Dense, Factor, Form, HostZone, MISSING_CODE, Names, Read, SemiNode, Sparse,
@@ -163,14 +164,14 @@ impl<'a> Access<'a> for LiteralRef<'a> {
 
     /// The zone that a date-time of `type_posixct_open()` states; `None` for
     /// an unset zone and for a date-time of `type_posixct()`, whose zone is
-    /// its type's.
+    /// its type's. Several date-times state the zone of the first that has one.
     fn datetime_zone(self) -> Option<HostZone<'a>> {
-        match self {
-            LiteralRef::Of(Literal::Datetime { zone: Some(z), .. }) => {
-                Some(HostZone::Named(Cow::Borrowed(z)))
-            }
-            _ => None,
-        }
+        let zone = match self {
+            LiteralRef::Of(Literal::Map(m)) => zone_of(m.iter().map(|(_, x)| x)),
+            LiteralRef::Of(l @ Literal::Datetime { .. }) => zone_of(std::iter::once(l)),
+            _ => zone_of(self.items()?.iter()),
+        }?;
+        Some(HostZone::Named(Cow::Borrowed(zone)))
     }
 
     fn raw(self) -> Read<()> {

@@ -320,7 +320,7 @@ test_that("a call's document and a default keep the zone of a date-time of any z
       )
     )
   })
-  back <- r8from_json(S, "{}")
+  back <- r8from_json(S, '{"$type": "tz7d::S", "$types": {"tz7d::S": 1}}')
   expect_identical(back$one, oslo[1])
   expect_identical(back$each, oslo)
 })
@@ -335,7 +335,10 @@ test_that("a text that names no zone is refused for a date-time of any zone", {
     '{"instant": "1970-01-01T00:00:00.000000Z"}'
   )) {
     e <- expect_error(
-      r8from_json(S, paste0('{"t": ', t, "}")),
+      r8from_json(
+        S,
+        paste0('{"$type": "tz7t::S", "$types": {"tz7t::S": 1}, "t": ', t, "}")
+      ),
       class = "r8_error_value_problems"
     )
     expect_identical(e[["problems"]][["code"]], "zone_form")
