@@ -5,6 +5,7 @@
 use super::kind::{ValueKind, dims_noun};
 use super::{Lit, Neutral, Notation, Segment, Syntax, action, found_phrase};
 use crate::diagnostic::call::{CallExpr, Writer, listed};
+use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::duration::DurationUnit;
 use crate::ir::{FieldType, Logic, Operator, TypeDef};
 use crate::rules::spelling::Form;
@@ -311,6 +312,19 @@ impl std::fmt::Display for Annotation {
             }
         }
     }
+}
+
+/// `name -> column_type`: the refusal of the column `name`, given as a list without items to
+/// an open table whose class does not declare it.
+pub fn untyped_column(name: &str) -> Diagnostic {
+    let name = PythonSyntax.name(name);
+    let headline =
+        format!("{name} must be a column that states the type of its values, not an empty list.");
+    let mut d = Diagnostic::new("column_type", Kind::Value, Severity::Error, headline);
+    d.suggestions = vec![Suggestion::words(format!(
+        "declare {name} in the class, or give an array with a dtype, such as `np.array([], dtype=float)`"
+    ))];
+    d
 }
 
 /// `(name, variant) -> name`: the class of the declared type `name` as code names it,

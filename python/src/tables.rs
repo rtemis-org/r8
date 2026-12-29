@@ -22,10 +22,12 @@ use rtemis_r8::ir::build::with_missing;
 use rtemis_r8::ir::{ColumnDef, FieldType};
 use rtemis_r8::layout::LayoutOptions;
 use rtemis_r8::layout::declaration::type_text;
+use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::{PythonSyntax, Segment};
+use rtemis_r8::problem::{PythonSyntax, Segment, pointer, untyped_column};
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::owned::{ConvertOptions, OwnedColumn, Table, TableError, TableType};
+use rtemis_r8::table::part::cells_type_problem;
 use rtemis_r8::text::{Text, notebook_html};
 use rtemis_r8::validate::{Change, Options, RuleCache, ValueError, check_argument_access};
 use rtemis_r8::value::Cell;
@@ -210,6 +212,19 @@ fn refused_table(py: Python<'_>, d: &TableType, errors: &[ValueError]) -> PyErr 
     invalid(py, &code, text, errors)
 }
 
+/// The refusal `why` of the cells given for the column `name`.
+fn refused_column(py: Python<'_>, code: &'static str, name: &str, why: &Diagnostic) -> PyErr {
+    let segments = vec![Segment::Field(name.into())];
+    let problem = ValueError {
+        code,
+        path: pointer(&segments),
+        segments,
+        message: why.headline.clone(),
+        ..ValueError::default()
+    };
+    invalid(py, code, why.render(&PythonSyntax), &[problem])
+}
+
 /// The cells `x`, given for the column `name`.
 pub(crate) fn captured(d: &TableType, name: &str, x: &Bound<'_, PyAny>) -> PyResult<Node> {
     capture_held(x).map_err(|r| match r {
@@ -233,10 +248,19 @@ fn length(n: &Node) -> Option<usize> {
 }
 
 /// The type of the cells `n` of the column `name` by their own class ([`own_type()`]):
-/// logicals where each is `None`. Cells of a class that no column holds are refused.
+/// logicals where each is `None`. Cells of a class that no column holds are refused, and so
+/// is a list without items, which states no type.
 fn type_of_cells(py: Python<'_>, d: &TableType, name: &str, n: &Node) -> PyResult<FieldType> {
     if let Some(ty) = own_type(n) {
         return Ok(ty);
+    }
+    if matches!(n, Node::List(items) if items.is_empty()) {
+        return Err(refused_column(
+            py,
+            "column_type",
+            name,
+            &untyped_column(name),
+        ));
     }
     let Some(f) = without_kind(n) else {
         return Ok(with_missing(FieldType::Logical, true));
@@ -327,17 +351,35 @@ pub(crate) fn cells_of(
         let stored = of.metadata().stored_type(i).cloned();
         stored.or_else(|| of.columns()[i].kind().default_type())
     };
-    let ty = def.map(|c| &c.ty).or(stated).cloned().or_else(held);
-    let ty = ty.map_or_else(|| type_of_cells(py, d, name, &n), Ok)?;
-    column_of(
-        py,
-        d,
-        name,
-        &n,
-        ty,
-        length(&n).unwrap_or(0),
-        options.of_check(),
-    )
+    let rows = length(&n).unwrap_or(0);
+    let make = |ty| column_of(py, d, name, &n, ty, rows, options.of_check());
+    if let Some(ty) = def.map(|c| &c.ty).or(stated) {
+        return make(ty.clone());
+    }
+    let Some(held) = held() else {
+        return make(type_of_cells(py, d, name, &n)?);
+    };
+    make(held.clone()).map_err(|e| {
+        // A column of `None` alone, or an array of another kind, takes a new type, which the
+        // call states. The problems of a list name its items otherwise.
+        let is_logical_without_values = || {
+            let i = of.names().find(name).first();
+            matches!(i.map(|i| &of.columns()[i]), Some(OwnedColumn::Logical(x))
+                if x.cells().iter().all(|&x| x == i32::MIN))
+        };
+        if !matches!(n, Node::Array(_)) && !is_logical_without_values() {
+            return e;
+        }
+        let other = |own: &FieldType| ColumnKind::of(own) != ColumnKind::of(&held);
+        let Some(own) = own_type(&n).filter(other) else {
+            return e;
+        };
+        // The type allows missing values where a cell is missing.
+        let plain = own.split_missing().0.clone();
+        let own = make(plain.clone()).map_or(own, |_| plain);
+        let why = cells_type_problem(name, &held, &own, &PythonSyntax);
+        refused_column(py, "column_type_changed", name, &why)
+    })
 }
 
 /// The refusal of a table or a column that the core does not make.
