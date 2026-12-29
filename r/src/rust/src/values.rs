@@ -16,7 +16,7 @@
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
-use rtemis_r8::access::Node;
+use rtemis_r8::access::{Node, document_instants};
 use rtemis_r8::canonical::{
     JsonContent, civil_datetime_micros, date_days, datetime_micros, document_unless_sensitive,
 };
@@ -159,14 +159,29 @@ fn node_number<'a, N: Node<'a>>(v: N) -> Option<f64> {
 }
 
 impl Decoder<'_> {
-    /// An atomic vector of a scalar type from JSON nodes, `null` as `NA`.
+    /// An atomic vector of a scalar type from JSON nodes, `null` as `NA`, its date-times in
+    /// `zone` where the type leaves the zone open, `None` for an unset zone. A node of
+    /// another kind than the type's is refused: a vector would hold it as `NA`.
     fn atomic<'a, N: Node<'a>>(
         &self,
         items: impl ExactSizeIterator<Item = N>,
         element: &FieldType,
+        zone: Option<&str>,
     ) -> Result<Robj> {
         let (inner, _) = unwrap_option(element);
-        Ok(match inner {
+        let other = std::cell::Cell::new(None);
+        let items = items.inspect(|v| {
+            let is_held = match inner {
+                FieldType::Logical => v.as_bool().is_some(),
+                FieldType::Integer(_) | FieldType::Position => v.is_number(),
+                FieldType::Double(_) => node_number(*v).is_some(),
+                _ => v.is_string(),
+            };
+            if !is_held && !v.is_null() {
+                other.set(Some(v.kind()));
+            }
+        });
+        let r: Robj = match inner {
             FieldType::Logical => Logicals::from_values(
                 items.map(|v| v.as_bool().map(Rbool::from).unwrap_or_else(na_logical)),
             )
@@ -206,9 +221,9 @@ impl Decoder<'_> {
                 r.set_class(["Date"])?;
                 r
             }
-            // The instants of a document, in the zone of the type: a stated
-            // zone as `tzone`, and an unset zone, or the unset zone that an open
-            // declaration holds, as `""`.
+            // The instants of a document, in the zone of the type, or in the one
+            // that the document of an open type states: a stated zone as `tzone`,
+            // and an unset zone as `""`.
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 let mut r: Robj = Doubles::from_values(items.map(|v| match v.as_str() {
                     Some(s) => Rfloat::from(datetime_micros(s) as f64 / 1e6),
@@ -217,10 +232,10 @@ impl Decoder<'_> {
                 .into();
                 r.set_class(["POSIXct", "POSIXt"])?;
                 let zone = match inner {
-                    FieldType::Posixct { zone: Some(z), .. } => &**z,
-                    _ => "",
+                    FieldType::Posixct { zone, .. } => zone.as_deref(),
+                    _ => zone,
                 };
-                r.set_attrib("tzone", zone)?;
+                r.set_attrib("tzone", zone.unwrap_or(""))?;
                 r
             }
             FieldType::CivilDatetime => {
@@ -233,12 +248,23 @@ impl Decoder<'_> {
                 r
             }
             _ => return Err(decode_fault(DecodeFault::NotAtomic(inner.clone()))),
-        })
+        };
+        match other.get() {
+            Some(kind) => Err(decode_fault(DecodeFault::Item {
+                element: inner.clone(),
+                kind,
+            })),
+            None => Ok(r),
+        }
     }
 
     /// An atomic vector from an array node: a run of doubles copies in one
     /// call, and any other array is read item by item.
     fn sequence<'a, N: Node<'a>>(&self, seq: N, element: &FieldType) -> Result<Robj> {
+        let (seq, zone) = document_instants(seq, element);
+        if seq.array_len().is_none() {
+            return Err(decode_fault(DecodeFault::Items { kind: seq.kind() }));
+        }
         if let Some(run) = seq.f64_slice() {
             match unwrap_option(element).0 {
                 // R's `NA_real_` is the run's `NA_real_`.
@@ -267,7 +293,7 @@ impl Decoder<'_> {
                 _ => {}
             }
         }
-        self.atomic(items(seq), element)
+        self.atomic(items(seq), element, zone)
     }
 
     /// `(node, type) -> R value`: the stored R form of `v`, a value of the
@@ -291,7 +317,10 @@ impl Decoder<'_> {
             | FieldType::Date
             | FieldType::Posixct { .. }
             | FieldType::PosixctOpen { .. }
-            | FieldType::CivilDatetime => self.atomic(std::iter::once(v), ft),
+            | FieldType::CivilDatetime => {
+                let (v, zone) = document_instants(v, ft);
+                self.atomic(std::iter::once(v), ft, zone)
+            }
             FieldType::Raw => {
                 let b = rtemis_r8::access::base64_decode(v.as_str().unwrap_or_default());
                 Ok(Raw::from_bytes(&b).into())
@@ -312,6 +341,8 @@ impl Decoder<'_> {
                 }
             }
             FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
+                // The values of an ordered map state their own zones.
+                let (v, zone) = document_instants(v, value);
                 let (keys, values): (Vec<String>, Vec<N>) = match v.entries() {
                     Some(mut pairs) => {
                         pairs.sort_by(|a, b| a.0.cmp(b.0));
@@ -325,7 +356,7 @@ impl Decoder<'_> {
                 };
                 let (inner, _) = unwrap_option(value);
                 let mut r = if inner.is_scalar() && matches!(ft, FieldType::BtreeMap { .. }) {
-                    self.atomic(values.iter().copied(), value)?
+                    self.atomic(values.iter().copied(), value, zone)?
                 } else {
                     let out = values
                         .iter()
@@ -433,7 +464,7 @@ impl Decoder<'_> {
     fn dense<'a, N: Node<'a>>(&self, v: N, element: &FieldType) -> Result<Robj> {
         let mut r = match v.get("data") {
             Some(data) => self.sequence(data, element)?,
-            None => self.atomic(std::iter::empty::<N>(), element)?,
+            None => self.atomic(std::iter::empty::<N>(), element, None)?,
         };
         let shape: Vec<i32> = v
             .get("shape")
@@ -484,19 +515,22 @@ impl Decoder<'_> {
         columns: &[C],
     ) -> Result<Robj> {
         let read = rtemis_r8::access::document_columns(v, columns);
-        let (cols, _) = self.columns(&read, columns)?;
+        let (cols, _) = self.columns(&read, columns, table_len(v))?;
         let names = read.iter().map(|c| c.name);
         data_frame(v, cols, names)
     }
 
     /// The cells of each column `read` of a table document whose type
     /// declares `columns`, in their order, and the type that `$columns` lists
-    /// for each extra column ([`rtemis_r8::access::DocumentColumn::extra_type`]).
+    /// for each extra column ([`rtemis_r8::access::DocumentColumn::extra_type`]). A column
+    /// of other cells than one for each of the `rows` is refused: a table reads each column
+    /// at every row.
     #[allow(clippy::type_complexity)]
     fn columns<'a, N: Node<'a>, C: rtemis_r8::ir::Column>(
         &self,
         read: &[rtemis_r8::access::DocumentColumn<'a, N>],
         columns: &[C],
+        rows: i32,
     ) -> Result<(Vec<Robj>, Vec<Option<FieldType>>)> {
         let mut cols = Vec::with_capacity(read.len());
         let mut listed = Vec::with_capacity(read.len());
@@ -508,6 +542,14 @@ impl Decoder<'_> {
                     (self.column(c.cells, &ty)?, Some(ty))
                 }
             };
+            let rows = usize::try_from(rows).unwrap_or(0);
+            if col.len() != rows {
+                return Err(decode_fault(DecodeFault::ColumnCells {
+                    column: c.name.to_string(),
+                    cells: col.len(),
+                    rows,
+                }));
+            }
             cols.push(col);
             listed.push(ty);
         }
@@ -535,7 +577,7 @@ impl Decoder<'_> {
         def: &rtemis_r8::ir::TableDef,
     ) -> Result<Robj> {
         let read = rtemis_r8::access::document_columns(v, &def.columns);
-        let (cols, mut listed) = self.columns(&read, &def.columns)?;
+        let (cols, mut listed) = self.columns(&read, &def.columns, table_len(v))?;
         let mut at: Vec<usize> = (0..read.len()).collect();
         at.sort_by_key(|&i| read[i].place(def.columns.len()));
         let names: Vec<&str> = at.iter().map(|&i| read[i].name).collect();

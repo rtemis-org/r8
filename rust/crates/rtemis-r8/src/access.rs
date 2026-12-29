@@ -2379,6 +2379,18 @@ pub(crate) fn is_open_instant(ty: &FieldType) -> bool {
     matches!(inner, FieldType::PosixctOpen { .. })
 }
 
+/// The node of the instants of `v`, a checked document of the type `ty`, and the name of
+/// their zone: the member that a date-time, or several, of `type_posixct_open()` hold
+/// beside `zone`, whose `null` is an unset zone. A document of another type is its own node,
+/// without a zone.
+pub fn document_instants<'a, N: Node<'a>>(v: N, ty: &FieldType) -> (N, Option<&'a str>) {
+    let of = v.get(INSTANT).or_else(|| v.get(INSTANTS));
+    match of.filter(|_| is_open_instant(ty)) {
+        Some(of) => (of, v.get(ZONE).and_then(Node::as_str)),
+        None => (v, None),
+    }
+}
+
 /// The type under which [`JsonOf`] reads the values of a host whose date-times state their
 /// zones themselves, for a value of the type `ty`: such a host has no object that states a
 /// zone beside instants, so date-times of `type_posixct_open()` have the form of a type that
