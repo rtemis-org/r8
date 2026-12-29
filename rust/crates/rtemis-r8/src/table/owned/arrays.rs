@@ -730,7 +730,7 @@ impl Calculation<'_> {
         let by_item = match (self.reading_of_one(e), op) {
             (Reading::Items, O::Replace | O::ReplaceMatches) => 1,
             (Reading::Items, O::ParseDate | O::ParseLogical | O::ParseInstant) => 1,
-            (Reading::Items, O::ExtractMatch | O::ExtractPart) => 1,
+            (Reading::Items, O::ExtractMatch | O::ExtractPart | O::WithTimeZone) => 1,
             (Reading::Items, _) => args.len(),
             (Reading::Test(n), _) => n,
             (Reading::Whole, O::In) if self.is_constants(&args[1]) => 1,

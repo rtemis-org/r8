@@ -197,6 +197,137 @@ test_that("parse_date() reads the dates of a text and of a factor column", {
   )
 })
 
+test_that("date() and hour() read the clocks of the zone of a column", {
+  at <- as.POSIXct("2026-03-28 22:30:00", tz = "UTC") + 3600 * 0:4
+  attr(at, "tzone") <- "Europe/Oslo"
+  x <- Raven(oslo = at, unset = as.POSIXct(as.numeric(at), tz = ""))
+  z <- r8set(
+    x,
+    calcs(
+      day = date(oslo),
+      hour = hour(oslo),
+      tokyo = with_time_zone(unset, "Asia/Tokyo"),
+      tokyo_hour = hour(with_time_zone(unset, time_zone = "Asia/Tokyo"))
+    ),
+    verbosity = 0L
+  )
+  clock <- as.POSIXlt(at)
+  expect_equal(as.Date(z$day), as.Date(format(at, "%Y-%m-%d")))
+  expect_identical(as.integer(z$hour), clock$hour)
+  expect_identical(attr(z$tokyo, "tzone"), "Asia/Tokyo")
+  expect_equal(as.numeric(z$tokyo), as.numeric(at))
+  expect_identical(
+    as.integer(z$tokyo_hour),
+    as.POSIXlt(at, tz = "Asia/Tokyo")$hour
+  )
+  y <- r8filter(x, rule(hour(oslo) >= 23), verbosity = 0L)
+  expect_identical(nrow(y), 1L)
+  e <- expect_error(
+    r8set(x, calcs(h = hour(unset))),
+    class = "r8_error_expression_problems"
+  )
+  expect_match(
+    conditionMessage(e),
+    'as in `hour(with_time_zone(unset, "Europe/Oslo"))`',
+    fixed = TRUE
+  )
+})
+
+test_that("year(), month(), day(), and weekday() read a date and a date-time", {
+  day <- as.Date("2024-02-28") + 0:7
+  at <- as.POSIXct("2023-12-31 23:30:00", tz = "Europe/Oslo") + 3600 * 0:7
+  z <- r8set(
+    Raven(day = day, at = at),
+    calcs(
+      year = year(at),
+      month = month(day),
+      of_month = day(day),
+      weekday = weekday(day)
+    ),
+    verbosity = 0L
+  )
+  expect_identical(as.integer(z$year), as.POSIXlt(at)$year + 1900L)
+  expect_identical(as.integer(z$month), as.POSIXlt(day)$mon + 1L)
+  expect_identical(as.integer(z$of_month), as.POSIXlt(day)$mday)
+  expect_identical(as.integer(z$weekday), as.integer(format(day, "%u")))
+})
+
+test_that("weekday_name() and month_name() give ordered factors of all names", {
+  day <- as.Date(c("2026-01-05", "2026-02-01", NA))
+  x <- Raven(day = day)
+  z <- r8set(
+    x,
+    calcs(weekday = weekday_name(day), month = month_name(day)),
+    verbosity = 0L
+  )
+  weekdays <- c(
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday"
+  )
+  want <- factor(c("Monday", "Sunday", NA), levels = weekdays, ordered = TRUE)
+  expect_identical(z$weekday, want)
+  expect_identical(levels(z$month), month.name)
+  expect_true(is.ordered(z$month))
+  expect_identical(as.character(z$month), c("January", "February", NA))
+  early <- r8filter(x, rule(weekday_name(day) < "Saturday"), verbosity = 0L)
+  expect_identical(early$day, day[[1L]])
+  y <- r8summarize(z, calcs(n = n()), by = "weekday", verbosity = 0L)
+  expect_true(is.ordered(y$weekday))
+  s <- r8summarize(
+    x,
+    calcs(first = weekday_name(min(day, na.rm = TRUE))),
+    verbosity = 0L
+  )
+  expect_identical(as.character(s$first), "Monday")
+})
+
+test_that("the functions of the time between two times give R's difftime()", {
+  start <- as.POSIXct("2026-03-28 22:30:00", tz = "Europe/Oslo") + 3600 * 0:4
+  end <- start + c(60, -90, 86400, 0, 5400)
+  attr(end, "tzone") <- "UTC"
+  day <- as.Date("2024-02-28") + 0:4
+  z <- r8set(
+    Raven(start = start, end = end, day = day),
+    calcs(
+      minutes = minutes_between(start, end),
+      hours = hours_between(start, end),
+      days = days_between(start, end),
+      since = days_between("2024-03-01", day)
+    ),
+    verbosity = 0L
+  )
+  apart <- function(units) as.numeric(difftime(end, start, units = units))
+  expect_equal(z$minutes, apart("mins"))
+  expect_equal(z$hours, apart("hours"))
+  expect_equal(z$days, apart("days"))
+  expect_identical(z$since, as.numeric(day - as.Date("2024-03-01")))
+  e <- expect_error(
+    r8set(z, calcs(d = day - "2024-03-01")),
+    class = "r8_error_expression_problems"
+  )
+  expect_match(
+    conditionMessage(e),
+    'days_between("2024-03-01", day)',
+    fixed = TRUE
+  )
+})
+
+test_that("years_between() counts birthdays and the share of a year", {
+  x <- Raven(
+    birth = as.Date(c("2008-05-05", "2004-02-29", "2004-02-29", NA)),
+    visit = as.Date(c("2026-05-05", "2022-03-01", "2022-02-28", "2026-01-01"))
+  )
+  z <- r8set(x, calc(years_between(birth, visit)), to = "age", verbosity = 0L)
+  expect_identical(z$age, c(18, 18, 17 + 364 / 365, NA))
+  adults <- r8filter(x, rule(years_between(birth, visit) >= 18), verbosity = 0L)
+  expect_identical(nrow(adults), 2L)
+})
+
 test_that("parse_logical() reads the logicals of a text and of a factor column", {
   x <- Raven(
     a = c("TRUE", NA, " false "),

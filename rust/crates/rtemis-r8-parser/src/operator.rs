@@ -271,4 +271,34 @@ operators! {
     /// `row_number`: the place of each row among the rows of a group, in their order, from
     /// 1. It takes no operand.
     RowNumber = "row_number",
+    /// `with_time_zone`: an instant, whose clock is that of the zone that the second operand
+    /// names.
+    WithTimeZone = "with_time_zone",
+    /// `date`: the date of a date-time, of an instant as a clock of its zone reads it.
+    Date = "date",
+    /// `hour`: the hour of a date-time, 0 to 23, of an instant as a clock of its zone reads it.
+    Hour = "hour",
+    /// `year`: the year of a date, or of a date-time as [`Operator::Date`] reads it.
+    Year = "year",
+    /// `month`: the month of a date or of a date-time, 1 to 12.
+    Month = "month",
+    /// `day`: the day of the month of a date or of a date-time, 1 to 31.
+    Day = "day",
+    /// `weekday`: the day of the week of a date or of a date-time, from 1, Monday, to 7.
+    Weekday = "weekday",
+    /// `weekday_name`: the English name of the day of the week, from Monday to Sunday.
+    WeekdayName = "weekday_name",
+    /// `month_name`: the English name of the month, from January to December.
+    MonthName = "month_name",
+    /// `minutes_between`: the minutes from an instant to another, negative where the second is
+    /// earlier.
+    MinutesBetween = "minutes_between",
+    /// `hours_between`: the hours from an instant to another.
+    HoursBetween = "hours_between",
+    /// `days_between`: the days from a date to another, or from an instant to another, each
+    /// of 24 hours.
+    DaysBetween = "days_between",
+    /// `years_between`: the birthdays passed from a date, or an instant as a clock of its zone
+    /// reads it, to another, and the share of the current year.
+    YearsBetween = "years_between",
 }

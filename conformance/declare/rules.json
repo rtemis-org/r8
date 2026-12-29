@@ -8018,6 +8018,107 @@
           }
         ]
       }
+    },
+    {
+      "id": "hour-of-a-column-with-a-zone",
+      "description": "A rule reads the hour of a column whose type states a zone.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [{"name": "at", "type": {"kind": "posixct", "zone": "UTC"}}],
+            "rules": [{"id": "R", "invariant": {"<": [{"hour": [{"val": ["at"]}]}, 12]}, "description": "Message."}]
+          }
+        ]
+      },
+      "expect": {"errors": []}
+    },
+    {
+      "id": "hour-of-a-column-of-any-zone",
+      "description": "A rule of a column whose type admits any zone would read another hour in another zone.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [{"name": "at", "type": {"kind": "posixct_open"}}],
+            "rules": [{"id": "R", "invariant": {"<": [{"hour": [{"val": ["at"]}]}, 12]}, "description": "Message."}]
+          }
+        ]
+      },
+      "expect": {"errors": [{"code": "rule_zone", "path": "/types/0/rules/0/invariant/</0/hour/0"}]}
+    },
+    {
+      "id": "hour-in-the-zone-of-the-rule",
+      "description": "`with_time_zone` states the zone of a column of any zone.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [{"name": "at", "type": {"kind": "posixct_open"}}],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {"<": [{"hour": [{"with_time_zone": [{"val": ["at"]}, "UTC"]}]}, 12]},
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {"errors": []}
+    },
+    {
+      "id": "hour-of-a-field-with-a-zone",
+      "description": "A rule reads the hour of a field whose type states a zone.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [{"name": "at", "type": {"kind": "posixct", "zone": "UTC"}}],
+            "rules": [{"id": "R", "invariant": {"<": [{"hour": [{"val": ["at"]}]}, 12]}, "description": "Message."}]
+          }
+        ]
+      },
+      "expect": {"errors": []}
+    },
+    {
+      "id": "hour-of-a-field-of-an-unset-zone",
+      "description": "A field of an unset zone has no clock to read.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [{"name": "at", "type": {"kind": "posixct"}}],
+            "rules": [{"id": "R", "invariant": {"<": [{"hour": [{"val": ["at"]}]}, 12]}, "description": "Message."}]
+          }
+        ]
+      },
+      "expect": {"errors": [{"code": "rule_zone", "path": "/types/0/rules/0/invariant/</0/hour/0"}]}
     }
   ]
 }

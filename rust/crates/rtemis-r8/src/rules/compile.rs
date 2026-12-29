@@ -5,6 +5,9 @@
 //! so a rule's mistakes are declaration errors. The result is a typed tree
 //! that `eval` runs.
 
+mod elapsed;
+mod names;
+
 use std::sync::Arc;
 
 use regex::Regex;
@@ -12,6 +15,7 @@ use regex::Regex;
 use super::calc::{Kind, kind_of};
 use super::correlation::Coefficient;
 use super::date_format::{DateFormat, FormatFault};
+use super::date_parts::{TimePart, TimeUnit};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
     Among, Doc, Example, ExprPlace, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
@@ -244,6 +248,16 @@ pub enum Op {
     Rank,
     /// `row_number()`: the place of each row among the rows of a group, in their order.
     RowNumber,
+    /// `with_time_zone(x, time_zone)`: the instant `x`, whose zone is a compiled constant
+    /// ([`Scalar::Zone`]).
+    WithTimeZone,
+    /// `date(x)`, `hour(x)`, and the other parts of a time: of an instant, whose zone is a
+    /// compiled constant ([`Scalar::Zone`]), of a civil date-time, without one, or of a date.
+    Part(TimePart),
+    /// `minutes_between(start, end)`, `hours_between()`, `days_between()`, and
+    /// `years_between()`: the time from an instant or a date to another, in the unit. The
+    /// years between two instants have the zone as a third operand ([`Scalar::Zone`]).
+    Between(TimeUnit),
 }
 
 impl Op {
@@ -264,6 +278,7 @@ impl Op {
             Op::Sqrt | Op::Log | Op::Log10 | Op::Log2 | Op::Log1p | Op::Pow => true,
             Op::ParseDouble | Op::ParseDate | Op::ParseLogical => true,
             Op::ParseInstant | Op::ParseCivilDatetime => true,
+            Op::WithTimeZone | Op::Part(_) | Op::Between(_) => false,
             // Of an empty array, or of one without an order.
             Op::Min | Op::Max | Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance => true,
             Op::Quantile | Op::NDistinct | Op::NaCount | Op::First | Op::Last => true,
@@ -356,6 +371,9 @@ impl Op {
             Op::Cor => O::Cor,
             Op::Rank => O::Rank,
             Op::RowNumber => O::RowNumber,
+            Op::WithTimeZone => O::WithTimeZone,
+            Op::Part(part) => part.operator(),
+            Op::Between(unit) => unit.operator(),
         }
     }
 }
@@ -365,6 +383,34 @@ const PARSED: Ty = Ty::Number {
     unit: None,
     exact: true,
     int: false,
+};
+
+/// `op` of the date-time `written` in a zone given as an example.
+fn read_in_zone(op: Operator, written: &Logic) -> Logic {
+    let zoned = vec![written.clone(), Logic::String("Europe/Oslo".into())];
+    let zoned = crate::ir::build::call(Operator::WithTimeZone, zoned);
+    crate::ir::build::call(op, vec![zoned])
+}
+
+/// Whether `op` reads a part of a date, such as `year()`, which a date holds as well as a
+/// date-time.
+fn of_date(op: Operator) -> bool {
+    matches!(
+        op,
+        Operator::Year
+            | Operator::Month
+            | Operator::Day
+            | Operator::Weekday
+            | Operator::WeekdayName
+            | Operator::MonthName
+    )
+}
+
+/// The type of a whole number that a function reads, such as `hour()`.
+const WHOLE: Ty = Ty::Number {
+    unit: None,
+    exact: true,
+    int: true,
 };
 
 /// Whether an expression is the missing constant, or arithmetic of constants of
@@ -585,7 +631,8 @@ fn rounds(x: &Expr) -> bool {
             | Op::Log10
             | Op::Log2
             | Op::Log1p
-            | Op::Exp => true,
+            | Op::Exp
+            | Op::Between(_) => true,
             Op::Abs | Op::Min | Op::Max | Op::FloorMod | Op::First | Op::Last => {
                 operands.iter().any(rounds)
             }
@@ -678,6 +725,9 @@ struct Compiler<'a> {
     names: Names<'a>,
     /// How the field of the latest path compiled holds no value.
     no_value: NoValue,
+    /// The zone that the field of the latest path compiled gives its instants, `None` for a
+    /// value of another type and for an element.
+    supply: Option<Supply>,
     /// The types of the elements of the quantifiers around the expression, the
     /// nearest last.
     elements: Vec<Ty>,
@@ -1169,6 +1219,19 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::ParseLogical => (Op::ParseLogical, 1..=3),
         O::ParseInstant => (Op::ParseInstant, 1..=2),
         O::ParseCivilDatetime => (Op::ParseCivilDatetime, 1..=1),
+        O::WithTimeZone => (Op::WithTimeZone, 2..=2),
+        O::Date => (Op::Part(TimePart::Date), 1..=1),
+        O::Year => (Op::Part(TimePart::Year), 1..=1),
+        O::Month => (Op::Part(TimePart::Month), 1..=1),
+        O::Day => (Op::Part(TimePart::Day), 1..=1),
+        O::Weekday => (Op::Part(TimePart::Weekday), 1..=1),
+        O::Hour => (Op::Part(TimePart::Hour), 1..=1),
+        O::WeekdayName => (Op::Part(TimePart::WeekdayName), 1..=1),
+        O::MonthName => (Op::Part(TimePart::MonthName), 1..=1),
+        O::MinutesBetween => (Op::Between(TimeUnit::Minute), 2..=2),
+        O::HoursBetween => (Op::Between(TimeUnit::Hour), 2..=2),
+        O::DaysBetween => (Op::Between(TimeUnit::Day), 2..=2),
+        O::YearsBetween => (Op::Between(TimeUnit::Year), 2..=2),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -1723,6 +1786,7 @@ impl Compiler<'_> {
         let Some(ty) = ty.cloned() else {
             return self.element_misplaced(path);
         };
+        self.supply = None;
         // An element of an atomic type is missing, never absent.
         self.no_value = if is_atomic(&ty) {
             NoValue::Missing
@@ -1743,6 +1807,12 @@ impl Compiler<'_> {
             path,
             &read,
         )
+    }
+
+    /// Notes what the declared type `ty` states of the field that a path reads.
+    fn reads(&mut self, ty: &FieldType) {
+        self.no_value = NoValue::of(ty);
+        self.supply = Supply::from_declared_type(ty);
     }
 
     /// The refusal of `.x` outside a closure.
@@ -1781,7 +1851,7 @@ impl Compiler<'_> {
                     ),
                 );
             };
-            self.no_value = NoValue::of(t);
+            self.reads(t);
             (Root::Result, Ty::of(t, None))
         } else {
             match self.names {
@@ -1789,7 +1859,7 @@ impl Compiler<'_> {
                 {
                     Some(at) => {
                         let f = &fields[at];
-                        self.no_value = NoValue::of(&f.ty);
+                        self.reads(&f.ty);
                         steps.push(Step::Field(first.to_string(), Some(at as u32)));
                         (Root::Data, Ty::of(&f.ty, f.unit.as_deref()))
                     }
@@ -2928,6 +2998,7 @@ impl Compiler<'_> {
         let member = |t: Ty| Some((Step::Field(seg.to_string(), None), t));
         let column = |t: Ty| Some((Step::Column(seg.to_string()), t));
         self.no_value = NoValue::Unstated;
+        self.supply = None;
         match ty {
             // A member of a semi-structured value is a semi-structured value.
             Ty::SemiStructured => member(Ty::SemiStructured),
@@ -2940,7 +3011,7 @@ impl Compiler<'_> {
                     _ => None,
                 };
                 member(declared.map_or(Ty::Any, |f| {
-                    self.no_value = NoValue::of(&f.ty);
+                    self.reads(&f.ty);
                     Ty::of(&f.ty, f.unit.as_deref())
                 }))
             }
@@ -2992,7 +3063,7 @@ impl Compiler<'_> {
                     match fields.iter().position(|f| f.name.as_str() == seg) {
                         Some(at) => {
                             let f = &fields[at];
-                            self.no_value = NoValue::of(&f.ty);
+                            self.reads(&f.ty);
                             Some((
                                 Step::Field(seg.to_string(), Some(at as u32)),
                                 Ty::of(&f.ty, f.unit.as_deref()),
@@ -3419,6 +3490,23 @@ impl Compiler<'_> {
             | Operator::ParseCivilDatetime => {
                 return self.parse_text(op, args, path);
             }
+            Operator::WithTimeZone
+            | Operator::Date
+            | Operator::Year
+            | Operator::Month
+            | Operator::Day
+            | Operator::Weekday
+            | Operator::WeekdayName
+            | Operator::MonthName
+            | Operator::Hour => {
+                return self.read_time(op, args, path);
+            }
+            Operator::MinutesBetween => {
+                return self.time_between(TimeUnit::Minute, op, args, path);
+            }
+            Operator::HoursBetween => return self.time_between(TimeUnit::Hour, op, args, path),
+            Operator::DaysBetween => return self.time_between(TimeUnit::Day, op, args, path),
+            Operator::YearsBetween => return self.time_between(TimeUnit::Year, op, args, path),
             Operator::Round if args.len() == 2 => return self.round_to(op, args, path),
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
@@ -3538,6 +3626,9 @@ impl Compiler<'_> {
             self.read_dates(&mut parts, path, &|_| true, None);
             if matches!(code, Op::Eq | Op::Ne | Op::In) {
                 self.labels(&parts, path);
+                self.names_of_part(&parts, path);
+            } else if let Some(numbers) = self.by_names(&parts, path, args) {
+                return (Expr::Op(code, numbers), Ty::Bool);
             } else if self.by_levels(op, &parts, path, args) {
                 let operands = parts.into_iter().map(|(e, _)| e).collect();
                 return (Expr::Op(code, operands), Ty::Bool);
@@ -3551,6 +3642,12 @@ impl Compiler<'_> {
         }
         if matches!(code, Op::Eq | Op::Ne | Op::In) {
             self.cases(&parts, path, args);
+        }
+        if code == Op::Sub
+            && self.errors.len() == before
+            && self.is_difference_of_times(&parts, args, path)
+        {
+            return (Expr::Lit(Scalar::Null), Ty::Any);
         }
         if code == Op::Subset
             && let [(a, at), (b, bt)] = &parts[..]
@@ -3776,6 +3873,13 @@ impl Compiler<'_> {
             Op::ParseLogical => Ty::Bool,
             Op::ParseInstant => Ty::Posixct,
             Op::ParseCivilDatetime => Ty::Civil,
+            // `read_time()` checks the operands.
+            Op::WithTimeZone => Ty::Posixct,
+            Op::Part(TimePart::Date) => Ty::Date,
+            Op::Part(part) if part.names().is_some() => Ty::String,
+            Op::Part(_) => WHOLE,
+            // `time_between()` checks the operands.
+            Op::Between(_) => num,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -4359,6 +4463,13 @@ impl Compiler<'_> {
             (Operator::ParseDate, Ty::Date) => {
                 Some(phrase![expr(written), " is a date; use it without ", op])
             }
+            (Operator::ParseDate, Ty::Posixct | Ty::Civil) => {
+                let date = self.date_call((x, t), written);
+                Some(phrase![
+                    "to read the date of a date-time, write ",
+                    expr(&date)
+                ])
+            }
             (Operator::ParseInstant, Ty::Posixct) => Some(phrase![
                 expr(written),
                 " is a date-time; use it without ",
@@ -4411,7 +4522,7 @@ impl Compiler<'_> {
                     strings.map(|x| Scalar::LogicalStrings(Arc::new(x)))
                 }
                 Operator::ParseInstant => {
-                    let zone = self.zone_constant(args, path);
+                    let zone = self.zone_constant(op, args, path);
                     zone.map(|x| Scalar::Zone(Arc::new(x)))
                 }
                 _ => {
@@ -4427,10 +4538,188 @@ impl Compiler<'_> {
         (Expr::Op(code, operands), ty)
     }
 
-    /// `time_zone` of `parse_instant()`, the second of its arguments: a name of the bundled
-    /// IANA database.
-    fn zone_constant(&mut self, args: &[&Logic], path: &str) -> Option<crate::civil::Zone> {
-        let of = (Operator::ParseInstant, "time_zone", &*format!("{path}/1"));
+    /// `with_time_zone(x, time_zone)`, `date(x)`, and the functions of a part, such as
+    /// `hour(x)`. The first gives the instants of `x` the zone, their instants kept. The
+    /// others read a clock: that of the zone that the operands of `x` give an instant, which
+    /// is refused where they give none ([`Compiler::clock_zone()`]), and a civil date-time as
+    /// it is written. The parts of a date are read from a date too, and a constant text
+    /// stands for a date in each function but `hour()` and `with_time_zone()`.
+    fn read_time(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        let (code, _) = eager_operator(op).expect("a function of a date-time");
+        let ty = match op {
+            Operator::WithTimeZone => Ty::Posixct,
+            Operator::Date => Ty::Date,
+            Operator::WeekdayName | Operator::MonthName => Ty::String,
+            _ => WHOLE,
+        };
+        let refused = (Expr::Lit(Scalar::Null), ty.clone());
+        if !self.arity(op, args, path) {
+            return refused;
+        }
+        let before = self.errors.len();
+        let at = format!("{path}/0");
+        let (mut x, mut t) = self.compile(args[0], &at);
+        if self.errors.len() > before {
+            return refused;
+        }
+        if op == Operator::Date || of_date(op) {
+            let is_text = matches!(x, Expr::Lit(Scalar::Str(_)));
+            if !self.reads_date(op, (&mut x, &mut t), &at) {
+                return refused;
+            }
+            if is_text && op == Operator::Date {
+                return (x, t);
+            }
+        }
+        if !self.is_date_time((&x, &t), op, args, &at) {
+            return refused;
+        }
+        let zone = match (op, &t) {
+            (Operator::WithTimeZone, _) => match self.zone_constant(op, args, path) {
+                Some(zone) => Some(zone),
+                None => return refused,
+            },
+            (_, Ty::Posixct) => match self.clock_zone(&x, op, args[0], &at) {
+                Some(zone) => Some(zone),
+                None => return refused,
+            },
+            _ => None,
+        };
+        let zone = zone.map(|zone| Expr::Lit(Scalar::Zone(Arc::new(zone))));
+        (Expr::Op(code, [x].into_iter().chain(zone).collect()), ty)
+    }
+
+    /// Whether `x`, the first of the operands `args` of `op`, is a date-time that
+    /// [`Compiler::read_time()`] takes; a refusal where it is none.
+    fn is_date_time(
+        &mut self,
+        (x, t): (&Expr, &Ty),
+        op: Operator,
+        args: &[&Logic],
+        at: &str,
+    ) -> bool {
+        use crate::ir::build::call;
+        let is_missing = missing_constant(x);
+        let sets_zone = op == Operator::WithTimeZone;
+        let is_taken = match t {
+            Ty::Posixct | Ty::Any => true,
+            Ty::Civil => !sets_zone,
+            Ty::Date => of_date(op),
+            _ => false,
+        };
+        if is_taken && !is_missing {
+            return true;
+        }
+        let expected = match op {
+            Operator::WithTimeZone => "a date-time",
+            _ if of_date(op) => "a date, a date-time, or a civil date-time",
+            _ => "a date-time or a civil date-time",
+        };
+        let written = || args[0].clone();
+        let hint = match (op, t) {
+            _ if is_missing => None,
+            (Operator::Date, Ty::Date) => {
+                Some(phrase![expr(args[0]), " is a date; use it without ", op])
+            }
+            (Operator::WithTimeZone, Ty::Date) => Some(phrase![
+                "a date is the same in every time zone; use ",
+                expr(args[0]),
+                " without ",
+                op
+            ]),
+            (_, Ty::Date) => Some(phrase!["a date holds no time of day"]),
+            (_, Ty::Civil) => Some(phrase![
+                Operator::Date,
+                " and ",
+                Operator::Hour,
+                " read a civil date-time as it is written, without a time zone"
+            ]),
+            // A rule of a type reads no text.
+            (_, Ty::String) if self.place != ExprPlace::Rule => {
+                let read = match op {
+                    Operator::WithTimeZone => {
+                        call(Operator::ParseInstant, vec![written(), args[1].clone()])
+                    }
+                    Operator::Date => call(Operator::ParseDate, vec![written()]),
+                    _ if of_date(op) => call(op, vec![call(Operator::ParseDate, vec![written()])]),
+                    _ => {
+                        let read = call(Operator::ParseCivilDatetime, vec![written()]);
+                        call(op, vec![read])
+                    }
+                };
+                Some(phrase!["to read a text, write ", expr(&read)])
+            }
+            _ => None,
+        };
+        let fault = Fault::wrong(Shape::Operand, op, "must take", expected);
+        let fault = match is_missing {
+            true => fault.found(expr(args[0])),
+            false => fault.found(t),
+        };
+        self.error("rule_type", at, fault.hint_of(hint));
+        false
+    }
+
+    /// The zone that a column, a field, or `with_time_zone()` gives the instants of `x`, or
+    /// why none is stated: the end of the sentence that names `x`.
+    fn stated_zone(&self, x: &Expr) -> Result<crate::civil::Zone, &'static str> {
+        let is_open = |k: usize| {
+            let supply = Supply::from_declared_type(&self.cells[k].ty);
+            self.place == ExprPlace::Rule && supply == Some(Supply::Each)
+        };
+        let found = match (&self.names, x) {
+            (_, Expr::Cell(k)) if is_open(*k) => Err(", whose type admits any time zone"),
+            (Names::Fields(_), Expr::Var { .. }) => match &self.supply {
+                Some(Supply::One(zone)) => Ok(zone.clone()),
+                Some(Supply::Each) => Err(", whose type admits any time zone"),
+                None => Err(", whose time zone is not known"),
+            },
+            (Names::Fields(_), e) if !matches!(e, Expr::Op(Op::WithTimeZone, _)) => {
+                Err(", whose time zone is not known")
+            }
+            _ => self
+                .zone_of(x, Decides::Operands, false)
+                .map_err(|_| ", whose date-times can be in more than one time zone"),
+        };
+        let zone = found?.ok_or(", whose time zone is unset")?;
+        let unknown = ", whose time zone is not in the IANA database";
+        crate::civil::Zone::from_name(&zone).map_err(|_| unknown)
+    }
+
+    /// The zone whose clock `op` reads for the instants of `x`, written as `written`
+    /// ([`Compiler::stated_zone()`]). Instants of an unset zone, of two zones, and of a type
+    /// that admits any zone are refused, since their date and their hour would depend on a
+    /// zone that nothing states.
+    fn clock_zone(
+        &mut self,
+        x: &Expr,
+        op: Operator,
+        written: &Logic,
+        at: &str,
+    ) -> Option<crate::civil::Zone> {
+        let zone = self.stated_zone(x);
+        zone.map_err(|why| {
+            let example = read_in_zone(op, written);
+            let expected = "a date-time whose time zone is stated";
+            let fault = Fault::wrong(Shape::Operand, op, "must read", expected);
+            let fault = fault.found(phrase![expr(written), why]).hint(phrase![
+                "state the time zone of the clock to read, as in ",
+                expr(&example)
+            ]);
+            self.error("rule_zone", at, fault);
+        })
+        .ok()
+    }
+
+    /// `time_zone` of `parse_instant()` and of `with_time_zone()`, the second of their
+    /// arguments: a name of the bundled IANA database.
+    fn zone_constant(
+        &mut self,
+        op: Operator,
+        args: &[&Logic],
+        path: &str,
+    ) -> Option<crate::civil::Zone> {
+        let of = (op, "time_zone", &*format!("{path}/1"));
         let before = self.errors.len();
         let written = self.compile(args[1], of.2);
         if self.errors.len() > before {
@@ -5196,6 +5485,7 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) 
         lookup,
         names,
         no_value: NoValue::Unstated,
+        supply: None,
         elements: Vec::new(),
         reads_open: false,
         result: None,
@@ -5353,6 +5643,10 @@ pub struct Calc {
     /// evaluated ([`super::zones`]); `None` where it is unset, and for a
     /// column of another kind.
     pub zone: Zone,
+    /// For a column of the names of a part of a date, as `weekday_name()` gives them, all
+    /// the names in their order, the levels of an ordered factor; `None` where a function
+    /// or `if` takes the names as strings.
+    pub levels: Option<&'static [&'static str]>,
 }
 
 /// An aggregate that takes the column `cell` as a summary's whole expression,
@@ -5483,7 +5777,12 @@ pub fn compile_calc(
         }
     }
     if c.errors.is_empty() {
+        let levels = match &expr {
+            Expr::Op(Op::Part(part), _) => part.names(),
+            _ => None,
+        };
         Ok(Calc {
+            levels,
             rows: Rows {
                 invariant: expr,
                 when: None,

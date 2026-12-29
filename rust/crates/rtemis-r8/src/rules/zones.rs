@@ -5,8 +5,8 @@
 //! The zone is that of the operands that can supply the expression's value:
 //! a date-time column, the values of `if` (not its conditions), the operands
 //! of `min()`, `max()`, `first()`, and `last()`, and a call of a typed
-//! function, by its declared return type; and `parse_instant()` supplies the zone of its
-//! argument `time_zone`, unset without one. A condition, a comparison, a literal, and a grouping key
+//! function, by its declared return type; and `parse_instant()` and
+//! `with_time_zone()` supply the zone that their second argument names, unset without one. A condition, a comparison, a literal, and a grouping key
 //! supply none. A column of `type_posixct_open()` supplies the zone that its
 //! value's host form holds. Operands of one zone give the expression that
 //! zone, and an expression whose operands supply none is unset.
@@ -112,8 +112,8 @@ enum Source {
     Column(Box<str>),
     /// A call of a typed function.
     Call(QualifiedName),
-    /// `parse_instant()`.
-    Parsed,
+    /// `parse_instant()` or `with_time_zone()`.
+    Function(Operator),
 }
 
 /// The zone of the date-times that `e` gives, from the column types of
@@ -177,12 +177,12 @@ fn collect_supplies(
             returns: Some(s),
             ..
         } => add(s.clone(), Source::Call(function.clone())),
-        Expr::Op(Op::ParseInstant, xs) => {
+        Expr::Op(op @ (Op::ParseInstant | Op::WithTimeZone), xs) => {
             let zone = match xs.get(1) {
                 Some(Expr::Lit(Scalar::Zone(zone))) => Some(zone.name().into()),
                 _ => None,
             };
-            add(Supply::One(zone), Source::Parsed);
+            add(Supply::One(zone), Source::Function(op.operator()));
         }
         // The values of `if` are at the odd places and the last; the
         // conditions, at the even places before the last, supply none.
@@ -212,7 +212,7 @@ fn operand((s, from): &(Supply, Source)) -> Part {
     let who = match from {
         Source::Column(n) => name(&**n),
         Source::Call(q) => typed(q),
-        Source::Parsed => Operator::ParseInstant.into(),
+        Source::Function(op) => (*op).into(),
     };
     Part::Group(match s {
         Supply::One(Some(z)) => vec![who, " in the zone ".into(), Part::Str(z.to_string())],

@@ -328,7 +328,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 39] = [
+const OF_EACH_ROW: [Word; 52] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -583,6 +583,94 @@ const OF_EACH_ROW: [Word; 39] = [
         "labs |> set({seen: parse_civil_datetime(concat(visit, \" 08:30\"))})",
     )
     .note("It reads `2026-01-31 10:00`, and seconds. Another string is an error, also with an offset."),
+    word(
+        "with_time_zone",
+        "the same instant, by the clocks of another time zone",
+        "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({tokyo: with_time_zone(seen, \"Asia/Tokyo\")})",
+    )
+    .note("`date()` and `hour()` of the result read those clocks.")
+    .arguments(&[
+        ("x", "the date-times"),
+        ("time_zone", "the name of the zone, `\"Europe/Oslo\"`"),
+    ]),
+    word(
+        "date",
+        "the date of a date-time, by the clocks of its time zone",
+        "labs |> set({day: date(parse_civil_datetime(concat(visit, \" 08:30\")))})",
+    )
+    .note("A column that states no time zone takes one: `date(with_time_zone(x, \"Europe/Oslo\"))`."),
+    word(
+        "year",
+        "the year of a date or of a date-time",
+        "labs |> set({year: year(visit)})",
+    ),
+    word(
+        "month",
+        "the month of a date or of a date-time, 1 to 12",
+        "labs |> set({month: month(visit)})",
+    ),
+    word(
+        "day",
+        "the day of the month of a date or of a date-time, 1 to 31",
+        "labs |> set({day: day(visit)})",
+    ),
+    word(
+        "weekday",
+        "the day of the week, from 1, Monday, to 7, Sunday",
+        "labs |> set({weekday: weekday(visit)})",
+    ),
+    word(
+        "weekday_name",
+        "the English name of the day of the week",
+        "labs |> set({weekday: weekday_name(visit)})",
+    )
+    .note("A column of them is an ordinal, so `weekday_name(x) < \"Saturday\"` reads its order."),
+    word(
+        "month_name",
+        "the English name of the month",
+        "labs |> set({month: month_name(visit)})",
+    )
+    .note("A column of them is an ordinal from January to December."),
+    word(
+        "hour",
+        "the hour of a date-time, 0 to 23, by the clocks of its time zone",
+        "labs |> set({hour: hour(parse_civil_datetime(concat(visit, \" 08:30\")))})",
+    )
+    .note("A column that states no time zone takes one: `hour(with_time_zone(x, \"Europe/Oslo\"))`."),
+    word(
+        "minutes_between",
+        "the minutes from one date-time to another",
+        "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({minutes: minutes_between(min(seen), seen)})",
+    )
+    .note("A result is negative where `end` is earlier than `start`.")
+    .arguments(&[("start", "the date-times to count from"), ("end", "the date-times to count to")]),
+    word(
+        "hours_between",
+        "the hours from one date-time to another",
+        "labs |> set({seen: parse_instant(concat(visit, \"T08:30Z\"))}) |> set({hours: hours_between(min(seen), seen)})",
+    )
+    .note("Seven and a half hours are 7.5. The result is negative where `end` is earlier than `start`.")
+    .arguments(&[("start", "the date-times to count from"), ("end", "the date-times to count to")]),
+    word(
+        "days_between",
+        "the days from one date or date-time to another",
+        "labs |> set({days: days_between(\"2026-01-01\", visit)})",
+    )
+    .note("A day between two date-times is 24 hours; `days_between(date(x), date(y))` counts calendar days.")
+    .arguments(&[
+        ("start", "the dates or the date-times to count from"),
+        ("end", "the dates or the date-times to count to"),
+    ]),
+    word(
+        "years_between",
+        "the years from one date to another, such as an age",
+        "labs |> set({years: years_between(\"1980-05-05\", visit)})",
+    )
+    .note("It is 18 on the 18th birthday. A birthday on 29 February is 1 March in other years.")
+    .arguments(&[
+        ("start", "the dates or the date-times to count from"),
+        ("end", "the dates or the date-times to count to"),
+    ]),
     word(
         "parse_logical",
         "true or false, as the string writes it",
@@ -855,6 +943,19 @@ parse_double 8 number double 1 2 3 4 5 6 7 8
 parse_date 8 day date 2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
 parse_instant 8 seen POSIXct (zone unset) 2026-01-12 08:30:00Z 2026-01-13 08:30:00Z ...
 parse_civil_datetime 8 seen civil_datetime 2026-01-12 08:30:00 2026-01-13 08:30:00 ...
+with_time_zone 8 tokyo POSIXct (Asia/Tokyo) 2026-01-12 17:30:00 +09:00 ...
+date 8 day date 2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
+year 8 year integer 2026 2026 2026 2026 2026 2026 2026 2026
+month 8 month integer 1 1 1 1 1 1 1 1
+day 8 day integer 12 13 13 15 16 19 20 21
+weekday 8 weekday integer 1 2 2 4 5 1 2 3
+weekday_name 8 weekday factor (7 levels) Monday Tuesday Tuesday Thursday Friday Monday ...
+month_name 8 month factor (12 levels) January January January January January January ...
+hour 8 hour integer 8 8 8 8 8 8 8 8
+minutes_between 8 minutes double 0 1440 1440 4320 5760 10080 11520 12960
+hours_between 8 hours double 0 24 24 72 96 168 192 216
+days_between 8 days double 11 12 12 14 15 18 19 20
+years_between 8 years double 45.69041 45.69315 45.69315 45.69863 45.70137 45.70959 ...
 parse_logical 8 high logical false true missing true false true false true
 concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
@@ -940,6 +1041,25 @@ each 1 age_mean double 55
                 "parse_civil_datetime(\"2026-01-31T10:00\") == parse_civil_datetime(\"2026-01-31 10:00:00\")",
                 "true",
             ),
+            (
+                "date(with_time_zone(parse_instant(\"2026-01-31T20:00Z\"), time_zone = \"Asia/Tokyo\")) == \"2026-02-01\"",
+                "true",
+            ),
+            (
+                "hour(parse_instant(\"2026-03-29T01:00Z\", time_zone = \"Europe/Oslo\"))",
+                "3",
+            ),
+            ("date(\"2026-01-12\") == visit", "true"),
+            ("weekday(\"2026-02-01\")", "7"),
+            ("weekday_name(\"2026-02-01\") > \"Monday\"", "true"),
+            ("month_name(\"2026-04-01\") > \"August\"", "false"),
+            (
+                "hours_between(parse_instant(\"2026-01-31T22:00Z\"), parse_instant(\"2026-02-01T05:30Z\"))",
+                "7.5",
+            ),
+            ("days_between(\"2026-02-01\", \"2026-01-31\")", "-1"),
+            ("years_between(\"2008-05-05\", \"2026-05-05\")", "18"),
+            ("years_between(\"2004-02-29\", \"2022-03-01\")", "18"),
             ("parse_logical(\" True \")", "true"),
             (
                 "parse_logical(\"N\", false_strings = \"N\", true_strings = [\"Y\", \"J\"])",
@@ -990,6 +1110,10 @@ each 1 age_mean double 55
             "parse_instant(site, time_zone = site)",
             "parse_civil_datetime(concat(visit, \"T10:00Z\"))",
             "parse_civil_datetime(visit)",
+            "date(parse_instant(\"2026-01-31T20:00Z\"))",
+            "date(visit)",
+            "hour(visit)",
+            "with_time_zone(parse_civil_datetime(\"2026-01-31 10:00\"), \"UTC\")",
             "parse_logical(site)",
             "parse_logical(crp)",
             "parse_logical(crp > 10)",

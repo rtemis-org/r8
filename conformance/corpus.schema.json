@@ -3128,6 +3128,13 @@
                       "cells": {
                         "type": "array"
                       },
+                      "levels": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The levels of the values of a factor, in their order."
+                      },
                       "zone": {
                         "type": [
                           "string",
@@ -3239,6 +3246,13 @@
                       },
                       "cells": {
                         "type": "array"
+                      },
+                      "levels": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The levels of the values of a factor, in their order."
                       },
                       "zone": {
                         "type": [

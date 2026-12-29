@@ -692,8 +692,11 @@ impl Tokens {
                     return Err(refuse(K::NaRmNotLast { op }, na_rm.unwrap_or(a.at)));
                 }
                 None => positional.push(a.value),
-                // The one operand that a call can name, as in R.
+                // The operands that a call can name, as in R.
                 Some("digits") if op == Operator::Round && positional.len() == 1 => {
+                    positional.push(a.value);
+                }
+                Some("time_zone") if op == Operator::WithTimeZone && positional.len() == 1 => {
                     positional.push(a.value);
                 }
                 Some(NA_RM) if na_rm.is_some() => {
@@ -1161,6 +1164,9 @@ fn translated(
                 out.push(a.value.0);
             }
             Some("tz" | "time_zone") if op == Operator::ParseInstant && out.len() == 1 => {
+                out.push(a.value.0);
+            }
+            Some("tzone" | "time_zone") if op == Operator::WithTimeZone && out.len() == 1 => {
                 out.push(a.value.0);
             }
             Some("method" | "coefficient") if op == Operator::Cor && out.len() == 2 => {

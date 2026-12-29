@@ -175,8 +175,15 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("avg", O::Mean, Same),
         ("ceil", O::Ceiling, Same),
         ("concat_ws", O::Cat, Other),
+        ("convert_time_zone", O::WithTimeZone, Same),
         ("corr", O::Cor, Same),
         ("correlation", O::Cor, Same),
+        ("date_diff", O::DaysBetween, Other),
+        ("datediff", O::DaysBetween, Other),
+        ("dayname", O::WeekdayName, Same),
+        ("dayofmonth", O::Day, Same),
+        ("dayofweek", O::Weekday, Other),
+        ("difftime", O::DaysBetween, Other),
         ("dmy", O::ParseDate, Other),
         ("endsWith", O::EndsWith, Same),
         ("endswith", O::EndsWith, Same),
@@ -193,6 +200,8 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("ln", O::Log, Same),
         ("lower", O::ToLowercase, Same),
         ("mdy", O::ParseDate, Other),
+        ("monthname", O::MonthName, Same),
+        ("months", O::MonthName, Same),
         ("n_unique", O::NDistinct, Same),
         ("nunique", O::NDistinct, Same),
         ("nvl", O::Coalesce, Same),
@@ -238,6 +247,9 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("upper", O::ToUppercase, Same),
         ("var", O::Variance, Same),
         ("var_samp", O::Variance, Same),
+        ("wday", O::Weekday, Other),
+        ("weekdays", O::WeekdayName, Same),
+        ("with_tz", O::WithTimeZone, Same),
         ("ymd", O::ParseDate, Other),
         ("ymd_hm", O::ParseInstant, Same),
         ("ymd_hms", O::ParseInstant, Same),
@@ -393,7 +405,20 @@ fn is_function(op: Operator) -> bool {
         | O::Filter
         | O::Rank
         | O::RowNumber
-        | O::Range => true,
+        | O::Range
+        | O::WithTimeZone
+        | O::Date
+        | O::Hour
+        | O::Year
+        | O::Month
+        | O::Day
+        | O::Weekday
+        | O::WeekdayName
+        | O::MonthName
+        | O::MinutesBetween
+        | O::HoursBetween
+        | O::DaysBetween
+        | O::YearsBetween => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq

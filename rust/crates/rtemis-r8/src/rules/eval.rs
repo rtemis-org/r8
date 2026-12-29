@@ -35,6 +35,7 @@ use std::sync::{Arc, LazyLock};
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::date_format::DateFormat;
+use super::date_parts::{TimePart, TimeUnit, clock_of_date, years_in_zone};
 use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
@@ -108,7 +109,8 @@ pub enum Scalar {
     DateFormat(Arc<DateFormat>),
     /// The strings that `parse_logical()` reads, its second operand alone.
     LogicalStrings(Arc<LogicalStrings>),
-    /// The zone of `parse_instant()`, its second operand alone.
+    /// The zone of `parse_instant()`, `with_time_zone()`, `date()`, and `hour()`, their
+    /// second operand alone.
     Zone(Arc<Zone>),
 }
 
@@ -2555,6 +2557,50 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             Scalar::Str(s) => Ok(Scalar::Civil(super::read_text::civil(s)?)),
             other => Err(operand_error(op.operator(), Takes::String, other)),
         },
+        Op::WithTimeZone => match &a[0] {
+            Scalar::DateTime(t) => Ok(Scalar::DateTime(*t)),
+            other => Err(operand_error(op.operator(), Takes::Instant, other)),
+        },
+        Op::Between(unit) => match (&a[0], &a[1], a.get(2)) {
+            (Scalar::DateTime(x), Scalar::DateTime(y), Some(Scalar::Zone(zone))) => {
+                Ok(years_in_zone(*x, *y, |t| zone.clock(t)).map_or(Scalar::Null, Scalar::Num))
+            }
+            (Scalar::DateTime(x), Scalar::DateTime(y), _) if unit != TimeUnit::Year => {
+                Ok(Scalar::Num(unit.between(*x, *y)))
+            }
+            (Scalar::Date(x), Scalar::Date(y), _) if unit.is_of_dates() => {
+                Ok(Scalar::Num(unit.between_dates(*x, *y)))
+            }
+            (x, y, _) => {
+                let is_time = |v: &Scalar| match v {
+                    Scalar::DateTime(_) => true,
+                    Scalar::Date(_) => unit.is_of_dates(),
+                    _ => false,
+                };
+                let found = if is_time(x) { y } else { x };
+                let takes = match unit {
+                    _ if unit.is_of_dates() => Takes::TwoTimes,
+                    _ => Takes::Instants,
+                };
+                Err(operand_error(op.operator(), takes, found))
+            }
+        },
+        Op::Part(part) => {
+            let clock = match (&a[0], a.get(1)) {
+                (Scalar::DateTime(t), Some(Scalar::Zone(zone))) => zone.clock(*t),
+                (Scalar::Civil(t), _) => Some(*t),
+                (Scalar::Date(days), _) if part.is_of_date() => Some(clock_of_date(*days)),
+                _ => None,
+            };
+            match clock {
+                Some(t) if part == TimePart::Date => Ok(Scalar::Date(part.of(t))),
+                Some(t) => Ok(match part.names() {
+                    Some(names) => Scalar::Str(names[part.of(t) as usize - 1].into()),
+                    None => Scalar::Num(part.of(t) as f64),
+                }),
+                None => Err(operand_error(op.operator(), Takes::ClockTime, &a[0])),
+            }
+        }
         Op::ParseLogical => match (&a[0], a.get(1)) {
             (Scalar::Str(s), Some(Scalar::LogicalStrings(words))) => {
                 bool_(super::read_text::logical(s, Some(words))?)

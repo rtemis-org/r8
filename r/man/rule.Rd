@@ -122,6 +122,9 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{contains()}, \code{starts_with()}, \code{ends_with()}, \code{matches()},
 \code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{replace()}, \code{replace_matches()},
 \code{extract_match()}, \code{extract_part()}, \code{parse_double()}, \code{parse_date()}, \code{parse_logical()},
+\code{parse_instant()}, \code{parse_civil_datetime()}, \code{with_time_zone()}, \code{date()}, \code{hour()},
+\code{year()}, \code{month()}, \code{day()}, \code{weekday()}, \code{weekday_name()}, \code{month_name()},
+\code{minutes_between()}, \code{hours_between()}, \code{days_between()}, \code{years_between()},
 \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
 \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
@@ -179,6 +182,30 @@ also with spaces around them.
 the call in their place, exactly in their case, and a call gives both lists or none. Every other
 string is an error of its row, where \code{x == "yes"} gives \code{FALSE}.
 These seven stand in a filter and in \code{\link[=calc]{calc()}}, and a rule of a type refuses them.
+
+\code{date(x)} and \code{hour(x)} give the date and the hour, 0 to 23, of a date-time as the clocks of
+its time zone read it, and of a civil date-time as it is written. A column whose time zone is
+unset is refused: \code{hour(with_time_zone(x, "Europe/Oslo"))} states the zone, and
+\code{with_time_zone(x, time_zone)} keeps the instants. \code{date("2026-01-31")} is that date. In a rule
+of a type, the type of the column states the zone.
+
+\code{year(x)}, \code{month(x)}, \code{day(x)}, and \code{weekday(x)} read a date too: the month from 1 to 12, the
+day of the month from 1 to 31, and the day of the week from 1, Monday, to 7, as ISO 8601
+counts. \code{as.POSIXlt(x)$wday} counts from 0, Sunday, to 6. \code{weekday_name(x)} and
+\code{month_name(x)} give the English names in every locale. A column of them is an ordered factor
+with all seven or twelve levels, and \code{weekday_name(x) < "Saturday"} compares by their order.
+Within \code{if} and \code{paste0()} a name is a string.
+
+\code{minutes_between(start, end)} and \code{hours_between(start, end)} give the time from a date-time to
+another as a number, and \code{days_between(start, end)} from a date to another too, all negative
+where \code{end} is earlier. A day between two date-times is 24 hours, and
+\code{days_between(date(x), date(y))} counts calendar days. A text constant stands for a date, as in
+\code{days_between("2026-01-15", visit)}. \code{end - start} of two times is refused with the call.
+
+\code{years_between(birth, visit)} counts the birthdays passed and the share of the current year,
+so that it is 18 on the 18th birthday; the birthday of 29 February is 1 March in a year
+without it. Two date-times must state one time zone, whose calendar it reads.
+
 \code{paste0()}, or \code{concat()}, joins strings, numbers, and dates, without anything between them.
 
 Rules follow the strict semantics of R8's rule language, which is the

@@ -406,6 +406,59 @@ def test_round_gives_what_round_of_python_gives() -> None:
         assert np.asarray(made).tolist() == expected, digits
 
 
+def test_the_names_of_a_day_and_of_a_month() -> None:
+    x = labs().set({"site": ["2026-01-05", "2026-02-01", "2026-04-30"]}, verbosity=0)
+    names = {n: f"{n}(parse_date(site))" for n in ["weekday_name", "month_name"]}
+    made = x.set(names)
+    assert list(made["weekday_name"]) == ["Monday", "Sunday", "Thursday"]
+    assert list(made["month_name"]) == ["January", "February", "April"]
+    late = made.filter(
+        'weekday_name >= "Thursday" && month_name(parse_date(site)) > "March"'
+    )
+    assert list(late["month_name"]) == ["April"]
+
+
+def test_time_between_two_times() -> None:
+    texts = ["2026-03-29 00:59Z", "2026-03-29 01:30Z", "2026-10-25 23:30Z"]
+    x = labs().set({"site": texts}, verbosity=0)
+    first = 'parse_instant("2026-03-29 01:00Z")'
+    made = x.set(
+        {
+            "minutes": f"minutes_between({first}, parse_instant(site))",
+            "days": 'days_between("2026-03-01", parse_date(extract_match(site, "^[0-9-]+")))',
+        }
+    )
+    of = [datetime.datetime.fromisoformat(t).timestamp() for t in texts]
+    start = datetime.datetime.fromisoformat("2026-03-29 01:00Z").timestamp()
+    assert list(made["minutes"]) == [(t - start) / 60 for t in of]
+    assert list(made["days"]) == [28.0, 28.0, 238.0]
+    text = raised(r8.ValidationError, x.set, {"d": f"parse_instant(site) - {first}"})
+    assert "hours_between(" in text
+
+
+def test_years_between_two_dates() -> None:
+    x = labs().set({"site": ["2008-05-05", "2004-02-29", "2004-03-02"]}, verbosity=0)
+    made = x.set({"age": 'years_between(parse_date(site), "2022-03-01")'})
+    assert list(made["age"]) == [13 + 300 / 365, 18.0, 17 + 364 / 365]
+
+
+def test_date_and_hour_read_the_clock_of_the_zone() -> None:
+    texts = ["2026-03-29 00:59Z", "2026-03-29 01:00Z", "2026-10-25 23:30Z"]
+    x = labs().set({"site": texts}, verbosity=0)
+    zone = zoneinfo.ZoneInfo("Europe/Oslo")
+    clocks = [datetime.datetime.fromisoformat(t).astimezone(zone) for t in texts]
+    at = 'parse_instant(site, time_zone = "Europe/Oslo")'
+    made = x.set({"day": f"date({at})", "hour": f"hour({at})"})
+    assert list(made["day"]) == [t.date() for t in clocks]
+    assert list(made["hour"]) == [t.hour for t in clocks]
+    parts = {n: f"{n}({at})" for n in ["year", "month", "day", "weekday"]}
+    made = x.set({f"its_{n}": e for n, e in parts.items()})
+    assert list(made["its_weekday"]) == [t.isoweekday() for t in clocks]
+    assert list(made["its_day"]) == [t.day for t in clocks]
+    text = raised(r8.ValidationError, x.set, {"h": "hour(parse_instant(site))"})
+    assert "with_time_zone(" in text
+
+
 def test_set_computes_over_groups() -> None:
     x = labs().set({"site": ["n", "s", "n"]})
     made = x.set({"mean": "mean(age)"}, by="site", memory_limit=1e9)

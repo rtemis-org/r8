@@ -231,6 +231,204 @@ r8> labs |> set({z: parse_civil_datetime(site, time_zone = "UTC")})
 The arguments of this function must be given without a name. [rule_syntax]
     labs |> set({z: parse_civil_datetime(site, time_zone = "UTC")})
                                                ^^^^^^^^^^^^^^^^^
+r8> times = labs |> set({seen: parse_instant(concat(visit, "T22:30Z")), clock: parse_civil_datetime(concat(visit, " 22:30"))})
+times: 8 rows × 7 columns
+r8> times |> set({z: hour(seen)})
+`z` cannot be computed: `hour()` must read a date-time whose time zone is stated, not `seen`, whose time zone is unset. [expression_problems]
+    times |> set({z: hour(seen)})
+                     ^^^^^^^^^^
+  Suggestion: state the time zone of the clock to read, as in `hour(with_time_zone(seen, "Europe/Oslo"))`
+r8> times |> set({z: hour(with_time_zone(seen, "Europe/Oslo"))}) |> select([seen, z]) |> inspect(head = 3)
+<raven table> 8 rows × 2 columns
+  seen  POSIXct (zone unset)  2026-01-12 22:30:00Z 2026-01-13 22:30:00Z ...
+  z     integer               23 23 23 ...
+r8> times |> set({z: date(if crp > 10 { seen } else { with_time_zone(seen, "Asia/Tokyo") })})
+`z` cannot be computed: `date()` must read a date-time whose time zone is stated, not `if crp > 10 { seen } else { with_time_zone(seen, "Asia/Tokyo") }`, whose date-times can be in more than one time zone. [expression_problems]
+    times |> set({z: date(if crp > 10 { seen } else { with_time_zone(seen, "Asia/Tokyo") })})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: state the time zone of the clock to read, as in `date(with_time_zone(if crp > 10 { seen } else { with_time_zone(seen, "Asia/Tokyo") }, "Europe/Oslo"))`
+r8> times |> set({z: hour(visit)})
+`z` cannot be computed: `hour()` must take a date-time or a civil date-time, not a date. [expression_problems]
+    times |> set({z: hour(visit)})
+                     ^^^^^^^^^^^
+  Suggestion: a date holds no time of day
+r8> times |> set({z: date(visit)})
+`z` cannot be computed: `date()` must take a date-time or a civil date-time, not a date. [expression_problems]
+    times |> set({z: date(visit)})
+                     ^^^^^^^^^^^
+  Suggestion: `visit` is a date; use it without `date()`
+r8> times |> set({z: date(concat(visit))})
+`z` cannot be computed: `date()` must take a date-time or a civil date-time, not a string. [expression_problems]
+    times |> set({z: date(concat(visit))})
+                     ^^^^^^^^^^^^^^^^^^^
+  Suggestion: to read a text, write `parse_date(concat(visit))`
+r8> times |> set({z: hour(site)})
+`z` cannot be computed: `hour()` must take a date-time or a civil date-time, not a string. [expression_problems]
+    times |> set({z: hour(site)})
+                     ^^^^^^^^^^
+  Suggestion: to read a text, write `hour(parse_civil_datetime(site))`
+r8> times |> set({z: date("31/01/2026")})
+`z` cannot be computed: the text of `date()` must be a date, YYYY-MM-DD, not "31/01/2026". [expression_problems]
+    times |> set({z: date("31/01/2026")})
+                     ^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: parse_date(seen)})
+`z` cannot be computed: `parse_date()` must take a string, not a date-time. [expression_problems]
+    times |> set({z: parse_date(seen)})
+                     ^^^^^^^^^^^^^^^^
+  Suggestion: to read the date of a date-time, write `date(with_time_zone(seen, "Europe/Oslo"))`
+r8> times |> set({z: with_time_zone(clock, "UTC")})
+`z` cannot be computed: `with_time_zone()` must take a date-time, not a civil date-time. [expression_problems]
+    times |> set({z: with_time_zone(clock, "UTC")})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: `date()` and `hour()` read a civil date-time as it is written, without a time zone
+r8> times |> set({z: with_time_zone(visit, "UTC")})
+`z` cannot be computed: `with_time_zone()` must take a date-time, not a date. [expression_problems]
+    times |> set({z: with_time_zone(visit, "UTC")})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: a date is the same in every time zone; use `visit` without `with_time_zone()`
+r8> times |> set({z: with_time_zone(site, "UTC")})
+`z` cannot be computed: `with_time_zone()` must take a date-time, not a string. [expression_problems]
+    times |> set({z: with_time_zone(site, "UTC")})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to read a text, write `parse_instant(site, time_zone = "UTC")`
+r8> times |> set({z: with_time_zone(seen, "oslo")})
+`z` cannot be computed: `time_zone` of `with_time_zone()` must be the name of a time zone, such as "Europe/Oslo" or "UTC", not `"oslo"`. [expression_problems]
+    times |> set({z: with_time_zone(seen, "oslo")})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: with_time_zone(seen)})
+`z` cannot be computed: `with_time_zone()` must take 2 arguments, not 1. [expression_problems]
+    times |> set({z: with_time_zone(seen)})
+                     ^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: with_tz(seen, tzone = "UTC")})
+`with_tz()` must be written `with_time_zone()`. [unknown_rule_function]
+    times |> set({z: with_tz(seen, tzone = "UTC")})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `with_time_zone(seen, "UTC")`
+r8> times |> set({z: weekday(seen)})
+`z` cannot be computed: `weekday()` must read a date-time whose time zone is stated, not `seen`, whose time zone is unset. [expression_problems]
+    times |> set({z: weekday(seen)})
+                     ^^^^^^^^^^^^^
+  Suggestion: state the time zone of the clock to read, as in `weekday(with_time_zone(seen, "Europe/Oslo"))`
+r8> times |> set({z: year(concat(visit))})
+`z` cannot be computed: `year()` must take a date, a date-time, or a civil date-time, not a string. [expression_problems]
+    times |> set({z: year(concat(visit))})
+                     ^^^^^^^^^^^^^^^^^^^
+  Suggestion: to read a text, write `year(parse_date(concat(visit)))`
+r8> times |> set({z: day(crp)})
+`z` cannot be computed: `day()` must take a date, a date-time, or a civil date-time, not a number. [expression_problems]
+    times |> set({z: day(crp)})
+                     ^^^^^^^^
+r8> times |> set({z: month("31/01/2026")})
+`z` cannot be computed: the text of `month()` must be a date, YYYY-MM-DD, not "31/01/2026". [expression_problems]
+    times |> set({z: month("31/01/2026")})
+                     ^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: wday(visit)})
+`wday()` must be written `weekday()`. [unknown_rule_function]
+    times |> set({z: wday(visit)})
+                     ^^^^^^^^^^^
+r8> times |> set({z: weekday_name(visit) == "monday"})
+`z` cannot be computed: "monday" is not a name that `weekday_name()` gives, which are "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday". [expression_problems]
+    times |> set({z: weekday_name(visit) == "monday"})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a name that `weekday_name()` gives: "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+    Received: "monday"
+r8> times |> set({z: weekday_name(visit) < "Mon"})
+`z` cannot be computed: "Mon" is not a name that `weekday_name()` gives, which are "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday". [expression_problems]
+    times |> set({z: weekday_name(visit) < "Mon"})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a name that `weekday_name()` gives: "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+    Received: "Mon"
+r8> times |> set({z: month_name(visit) in ["January", "Febuary"]})
+`z` cannot be computed: "Febuary" is not a name that `month_name()` gives, which are "January", "February", "March", "April", "May", "June", "July", "August", and 4 others. [expression_problems]
+    times |> set({z: month_name(visit) in ["January", "Febuary"]})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a name that `month_name()` gives: "January", "February", "March", "April", "May", "June", "July", "August", and 4 others
+    Received: "Febuary"
+r8> times |> set({z: weekday_name(visit) < month_name(visit)})
+`z` cannot be computed: `weekday_name(visit)` must be compared with one of its names, such as "Monday", or with another `weekday_name()`, not `month_name(visit)`. [expression_problems]
+    times |> set({z: weekday_name(visit) < month_name(visit)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: weekday_name(visit) < site})
+`z` cannot be computed: `weekday_name(visit)` must be compared with one of its names, such as "Monday", or with another `weekday_name()`, not `site`. [expression_problems]
+    times |> set({z: weekday_name(visit) < site})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: weekdays(visit)})
+`weekdays()` must be written `weekday_name()`. [unknown_rule_function]
+    times |> set({z: weekdays(visit)})
+                     ^^^^^^^^^^^^^^^
+  Suggestion: write `weekday_name(visit)`
+r8> times |> set({z: seen - seen})
+`z` cannot be computed: `-` must take numbers, not two date-times. [expression_problems]
+    times |> set({z: seen - seen})
+                     ^^^^^^^^^^^
+  Suggestion: write `hours_between(seen, seen)`, or `minutes_between()` or `days_between()`
+r8> times |> set({z: visit - "2026-01-01"})
+`z` cannot be computed: `-` must take numbers, not a date and a string. [expression_problems]
+    times |> set({z: visit - "2026-01-01"})
+                     ^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `days_between("2026-01-01", visit)`
+r8> times |> set({z: seen - visit})
+`z` cannot be computed: `-` must take numbers, not a date-time and a date. [expression_problems]
+    times |> set({z: seen - visit})
+                     ^^^^^^^^^^^^
+  Suggestion: write `days_between(visit, date(with_time_zone(seen, "Europe/Oslo")))`
+r8> times |> set({z: days_between(visit, seen)})
+`z` cannot be computed: `days_between()` must take two dates or two date-times, not a date and a date-time. [expression_problems]
+    times |> set({z: days_between(visit, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to count between the dates, write `days_between(visit, date(with_time_zone(seen, "Europe/Oslo")))`
+r8> times |> set({z: hours_between(clock, seen)})
+`z` cannot be computed: `hours_between()` must take two date-times, not a civil date-time. [expression_problems]
+    times |> set({z: hours_between(clock, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: state the time zone of the clock, as in `parse_instant(concat(clock), time_zone = "Europe/Oslo")`
+r8> times |> set({z: hours_between(visit, seen)})
+`z` cannot be computed: `hours_between()` must take two date-times, not a date. [expression_problems]
+    times |> set({z: hours_between(visit, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: a date holds no time of day; `days_between()` takes two dates
+r8> times |> set({z: minutes_between(seen, concat(visit, "T10:00Z"))})
+`z` cannot be computed: `minutes_between()` must take two date-times, not a string. [expression_problems]
+    times |> set({z: minutes_between(seen, concat(visit, "T10:00Z"))})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to read a text, write `parse_instant(concat(visit, "T10:00Z"))`
+r8> times |> set({z: days_between("1/1/2026", visit)})
+`z` cannot be computed: the text of `days_between()` must be a date, YYYY-MM-DD, not "1/1/2026". [expression_problems]
+    times |> set({z: days_between("1/1/2026", visit)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: days_between(crp, visit)})
+`z` cannot be computed: `days_between()` must take two dates or two date-times, not a number. [expression_problems]
+    times |> set({z: days_between(crp, visit)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: difftime(seen, seen)})
+`difftime()` must be written `days_between()`. [unknown_rule_function]
+    times |> set({z: difftime(seen, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^
+r8> times |> set({z: years_between(seen, seen)})
+`z` cannot be computed: `years_between()` must read two date-times whose time zone is stated, the same for both, not `seen`, whose time zone is unset. [expression_problems]
+    times |> set({z: years_between(seen, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: state the time zone whose calendar to read, as in `years_between(with_time_zone(seen, "Europe/Oslo"), with_time_zone(seen, "Europe/Oslo"))`
+r8> times |> set({z: years_between(with_time_zone(seen, "Asia/Tokyo"), seen)})
+`z` cannot be computed: `years_between()` must read two date-times whose time zone is stated, the same for both, not `seen`, whose time zone is unset. [expression_problems]
+    times |> set({z: years_between(with_time_zone(seen, "Asia/Tokyo"), seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: state the time zone whose calendar to read, as in `years_between(with_time_zone(seen, "Asia/Tokyo"), with_time_zone(seen, "Asia/Tokyo"))`
+r8> times |> set({z: years_between(seen, with_time_zone(seen, "Asia/Tokyo"))})
+`z` cannot be computed: `years_between()` must read two date-times whose time zone is stated, the same for both, not `seen`, whose time zone is unset. [expression_problems]
+    times |> set({z: years_between(seen, with_time_zone(seen, "Asia/Tokyo"))})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: state the time zone whose calendar to read, as in `years_between(with_time_zone(seen, "Asia/Tokyo"), with_time_zone(seen, "Asia/Tokyo"))`
+r8> times |> set({z: years_between(with_time_zone(seen, "Asia/Tokyo"), with_time_zone(seen, "UTC"))})
+`z` cannot be computed: `years_between()` must read two date-times whose time zone is stated, the same for both, not "Asia/Tokyo" and "UTC". [expression_problems]
+    times |> set({z: years_between(with_time_zone(seen, "Asia/Tokyo"), with_time_zone(seen, "UTC"))})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: read both in one time zone, as in `years_between(with_time_zone(seen, "Asia/Tokyo"), with_time_zone(seen, "Asia/Tokyo"))`
+r8> times |> set({z: years_between(visit, seen)})
+`z` cannot be computed: `years_between()` must take two dates or two date-times, not a date and a date-time. [expression_problems]
+    times |> set({z: years_between(visit, seen)})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to count between the dates, write `years_between(visit, date(with_time_zone(seen, "Europe/Oslo")))`
 r8> labs |> set({z: parse_logical(site)})
 `z` has no value in 8 rows. [expression_no_value]
     labs |> set({z: parse_logical(site)})

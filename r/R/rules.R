@@ -91,6 +91,9 @@
 #' `contains()`, `starts_with()`, `ends_with()`, `matches()`,
 #' `trim()`, `to_lowercase()`, `to_uppercase()`, `replace()`, `replace_matches()`,
 #' `extract_match()`, `extract_part()`, `parse_double()`, `parse_date()`, `parse_logical()`,
+#' `parse_instant()`, `parse_civil_datetime()`, `with_time_zone()`, `date()`, `hour()`,
+#' `year()`, `month()`, `day()`, `weekday()`, `weekday_name()`, `month_name()`,
+#' `minutes_between()`, `hours_between()`, `days_between()`, `years_between()`,
 #' `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
@@ -148,6 +151,30 @@
 #' the call in their place, exactly in their case, and a call gives both lists or none. Every other
 #' string is an error of its row, where `x == "yes"` gives `FALSE`.
 #' These seven stand in a filter and in [calc()], and a rule of a type refuses them.
+#'
+#' `date(x)` and `hour(x)` give the date and the hour, 0 to 23, of a date-time as the clocks of
+#' its time zone read it, and of a civil date-time as it is written. A column whose time zone is
+#' unset is refused: `hour(with_time_zone(x, "Europe/Oslo"))` states the zone, and
+#' `with_time_zone(x, time_zone)` keeps the instants. `date("2026-01-31")` is that date. In a rule
+#' of a type, the type of the column states the zone.
+#'
+#' `year(x)`, `month(x)`, `day(x)`, and `weekday(x)` read a date too: the month from 1 to 12, the
+#' day of the month from 1 to 31, and the day of the week from 1, Monday, to 7, as ISO 8601
+#' counts. `as.POSIXlt(x)$wday` counts from 0, Sunday, to 6. `weekday_name(x)` and
+#' `month_name(x)` give the English names in every locale. A column of them is an ordered factor
+#' with all seven or twelve levels, and `weekday_name(x) < "Saturday"` compares by their order.
+#' Within `if` and `paste0()` a name is a string.
+#'
+#' `minutes_between(start, end)` and `hours_between(start, end)` give the time from a date-time to
+#' another as a number, and `days_between(start, end)` from a date to another too, all negative
+#' where `end` is earlier. A day between two date-times is 24 hours, and
+#' `days_between(date(x), date(y))` counts calendar days. A text constant stands for a date, as in
+#' `days_between("2026-01-15", visit)`. `end - start` of two times is refused with the call.
+#'
+#' `years_between(birth, visit)` counts the birthdays passed and the share of the current year,
+#' so that it is 18 on the 18th birthday; the birthday of 29 February is 1 March in a year
+#' without it. Two date-times must state one time zone, whose calendar it reads.
+#'
 #' `paste0()`, or `concat()`, joins strings, numbers, and dates, without anything between them.
 #'
 #' Rules follow the strict semantics of R8's rule language, which is the

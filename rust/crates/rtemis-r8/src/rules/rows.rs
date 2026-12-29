@@ -30,6 +30,7 @@ use super::compile::{
     has_value_of_each_row,
 };
 use super::correlation::{Coefficient, correlation_of};
+use super::date_parts::{TimePart, TimeUnit, clock_of_date, years_in_zone};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
@@ -842,6 +843,68 @@ pub(crate) fn row_rule<'a, A: Access<'a>>(
     RowRule::filter(condition, &held, lookup).map_err(NotChosen::Rule)
 }
 
+/// The zone among the operands of a function of times, its last.
+fn zone_among(args: &[Expr]) -> Option<&Zone> {
+    match args.last() {
+        Some(Expr::Lit(Scalar::Zone(zone))) => Some(zone),
+        _ => None,
+    }
+}
+
+/// The `part` of each of the `n` times of `x`: of an instant as a clock of `zone` reads it,
+/// and of a date and a civil date-time, without a zone, as they are written.
+fn part_of_times<'e, 'a>(
+    part: TimePart,
+    x: &Block<'_, '_>,
+    zone: Option<&Zone>,
+    n: usize,
+) -> Block<'e, 'a> {
+    let clock = zone.map(|zone| zone.clone().clocks());
+    let is_date = x.instant() == Some(Instant::Date);
+    let read = |t: i64| match &clock {
+        _ if is_date => Some(clock_of_date(t)),
+        Some(clock) => clock(t),
+        None => Some(t),
+    };
+    let mut states: States = None;
+    let mut parts = |i: usize| {
+        let reading = x.time(i).and_then(|t| read(t).ok_or(MISSING));
+        reading.map_or_else(
+            |state| {
+                states.get_or_insert_with(|| vec![0; n])[i] = state;
+                None
+            },
+            |t| Some(part.of(t)),
+        )
+    };
+    if part == TimePart::Date {
+        let days = (0..n).map(|i| parts(i).unwrap_or(0)).collect();
+        return Block::Time(days, states, Instant::Date);
+    }
+    if let Some(names) = part.names() {
+        let codes: Vec<i32> = (0..n)
+            .map(|i| parts(i).map_or(i32::MIN, |code| code as i32))
+            .collect();
+        let texts = names.iter().map(|&name| Cow::Borrowed(name)).collect();
+        // A block of labels holds no error of a row.
+        return match states {
+            Some(states) if states.iter().any(|&s| s > MISSING) => {
+                let text =
+                    |&code: &i32| Cow::Borrowed(*names.get(code as usize - 1).unwrap_or(&""));
+                Block::Text(codes.iter().map(text).collect(), Some(states))
+            }
+            _ => {
+                let none = Vec::new();
+                let levels = Levels::Changed(Arc::new(ChangedLevels { texts, none }));
+                Block::Label(Cow::Owned(codes), levels)
+            }
+        };
+    }
+    let numbers = (0..n).map(|i| parts(i).map_or(f64::NAN, |part| part as f64));
+    let numbers = numbers.collect();
+    Block::Number(Numbers::Own(numbers), states)
+}
+
 /// The states of the cells of a block; `None` where each has a value.
 pub(super) type States = Option<Vec<u8>>;
 
@@ -849,6 +912,35 @@ pub(super) type States = Option<Vec<u8>>;
 #[inline(never)]
 fn mark_missing(states: &mut States, n: usize, i: usize) {
     states.get_or_insert_with(|| vec![0; n])[i] = MISSING;
+}
+
+/// The time from each of the `n` times of `x` to that of `y`, in `unit`: of two instants,
+/// whose years the calendar of `zone` holds, or of two dates.
+fn time_between<'e, 'a>(
+    unit: TimeUnit,
+    x: &Block<'_, '_>,
+    y: &Block<'_, '_>,
+    zone: Option<&Zone>,
+    n: usize,
+) -> Block<'e, 'a> {
+    let clock = zone.map(|zone| zone.clone().clocks());
+    let is_of = |block: &Block<'_, '_>| block.instant() == Some(Instant::Date);
+    let of_dates = is_of(x) || is_of(y);
+    let mut states: States = None;
+    let times = (0..n).map(|i| match (x.time(i), y.time(i)) {
+        (Ok(x), Ok(y)) if of_dates => unit.between_dates(x, y),
+        (Ok(x), Ok(y)) => match &clock {
+            Some(clock) => years_in_zone(x, y, clock).unwrap_or(f64::NAN),
+            None => unit.between(x, y),
+        },
+        (x, y) => {
+            let state = x.err().max(y.err()).unwrap_or(MISSING);
+            states.get_or_insert_with(|| vec![0; n])[i] = state;
+            f64::NAN
+        }
+    });
+    let times = times.collect();
+    Block::Number(Numbers::Own(times), states)
 }
 
 /// What the instants of a block are.
@@ -3899,6 +3991,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let (times, states) = self.number_of_text(e, &args[0], lo, hi, micros)?;
                 let times = times.into_iter().map(|t| t as i64).collect();
                 Ok(Block::Time(times, states, instant))
+            }
+            // The zone of the result is a fact of the whole column (`super::zones`).
+            Op::WithTimeZone => one(0),
+            Op::Between(unit) => {
+                let zone = zone_among(args);
+                Ok(time_between(unit, &one(0)?, &one(1)?, zone, n))
+            }
+            Op::Part(part) => {
+                let zone = zone_among(args);
+                Ok(part_of_times(part, &one(0)?, zone, n))
             }
             Op::ParseLogical => {
                 let words = match args.get(1) {
