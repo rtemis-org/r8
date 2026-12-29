@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BORDER, boxesOf, LEAST, Panes } from "../src/chart/panes.ts";
+import { BORDER, boxesOf, LEAST, Panes } from "../../../web/src/charts/panes.ts";
 
 function panesOf(width: number, height: number): Panes {
   const panes = new Panes();

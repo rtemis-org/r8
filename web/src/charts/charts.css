@@ -1,0 +1,137 @@
+/* The style of the view of view.ts, whose parent has a position and a height. A page states the
+   color behind the view by `--r8-background`, that of secondary text by `--r8-muted`, that of the
+   focus by `--r8-accent`, that of the borders by `--r8-line`, and the font of the code by
+   `--r8-font-size` and `--r8-font`. The names that begin with `--r8-pane-` are open to a page
+   whose theme has colors of its own for them. */
+.r8-panes {
+  position: relative;
+  height: 100%;
+}
+.r8-pane {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid transparent;
+  outline: none;
+  overflow: hidden;
+}
+.r8-pane:focus-visible {
+  border-color: var(--r8-accent);
+}
+.r8-pane > header {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 4px 0 11px;
+  color: var(--r8-muted);
+}
+/* Among several panes, the active one alone shows its buttons. Another shows them under the
+   pointer and the focus, and a closed lock always. */
+.r8-pane.r8-active > header {
+  color: var(--r8-pane-active, inherit);
+  outline: 1px solid var(--r8-pane-outline, transparent);
+  outline-offset: -1px;
+}
+.r8-inactive > header:not(:hover, :focus-within) button:not([aria-pressed="true"]) {
+  opacity: 0;
+}
+.r8-place {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.r8-pane button {
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--r8-pane-icon, inherit);
+  background: none;
+  cursor: pointer;
+}
+.r8-pane button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.r8-pane button:hover:enabled {
+  background: var(--r8-pane-hover, color-mix(in srgb, currentColor 12%, transparent));
+}
+.r8-pane button[aria-expanded="true"] {
+  background: var(--r8-pane-pressed, color-mix(in srgb, currentColor 18%, transparent));
+}
+.r8-pane button:focus-visible {
+  outline: 1px solid var(--r8-accent);
+}
+.r8-pane button svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.1;
+}
+.r8-text {
+  padding: 8px 11px;
+  overflow-wrap: anywhere;
+}
+.r8-text.r8-empty {
+  color: var(--r8-muted);
+}
+.r8-code {
+  position: absolute;
+  inset: 24px 0 0 0;
+  background: var(--r8-background);
+}
+.r8-code > pre {
+  box-sizing: border-box;
+  height: 100%;
+  margin: 0 32px 0 0;
+  padding: 8px 0 8px 11px;
+  overflow: auto;
+  color: var(--r8-pane-code, inherit);
+  font: var(--r8-font-size, 12px) / 1.5 var(--r8-font, ui-monospace, monospace);
+  font-feature-settings: var(--r8-font-features, normal);
+  user-select: text;
+}
+.r8-code > button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+.r8-surface {
+  flex: 1;
+  min-height: 0;
+}
+.r8-border {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--r8-line) content-box;
+  outline: none;
+  touch-action: none;
+}
+.r8-border.r8-right {
+  padding: 0 2px;
+  cursor: ew-resize;
+}
+.r8-border.r8-below {
+  padding: 2px 0;
+  cursor: ns-resize;
+}
+.r8-border:hover,
+.r8-border:focus-visible {
+  background-color: var(--r8-pane-sash, var(--r8-accent));
+}
+.r8-note {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 8px 12px;
+  color: var(--r8-pane-note-text, inherit);
+  background: var(--r8-pane-note, var(--r8-background));
+  border-top: 1px solid var(--r8-accent);
+}
+:is(.r8-pane, .r8-note, .r8-pane *)[hidden] {
+  display: none;
+}

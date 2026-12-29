@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { History } from "../src/chart/history.ts";
+import { History } from "../../../web/src/charts/history.ts";
 
 test("a new chart is shown, and the ones before it stay behind it", () => {
   const history = new History();
