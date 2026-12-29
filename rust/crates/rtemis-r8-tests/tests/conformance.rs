@@ -2838,7 +2838,32 @@ fn filter_of<'a, A: rtemis_r8::access::Access<'a>>(
         Err(NotChosen::Table(m)) => return Some(m.text(&rtemis_r8::problem::Neutral)),
         Err(NotChosen::Memory(m)) => return Some(format!("{m:?}")),
     };
-    (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))
+    let want = without("assertion_errors", &case["expect"]);
+    (got != want).then(|| format!("{got}, expected {want}"))
+}
+
+/// `expect` without the member `name`, which the runner over the table of the core
+/// compares.
+fn without(name: &str, expect: &Value) -> Value {
+    let mut expect = expect.clone();
+    if let Some(members) = expect.as_object_mut() {
+        members.shift_remove(name);
+    }
+    expect
+}
+
+/// What differs from the case's `expect.nan`, the headlines of the messages
+/// `calculation_nan`, none where it is absent, in `found`.
+fn nan_differs(
+    found: &[rtemis_r8::diagnostic::calculation_nan::CalculationNan],
+    expect: &Value,
+) -> Option<String> {
+    let headline = |n: &rtemis_r8::diagnostic::calculation_nan::CalculationNan| {
+        n.record(&rtemis_r8::problem::Neutral).headline
+    };
+    let got: Vec<String> = found.iter().map(headline).collect();
+    let want = expect["nan"].as_array().into_iter().flatten();
+    (!want.eq(&got)).then(|| format!("the messages on NaN {got:?}, expected {}", expect["nan"]))
 }
 
 /// Runs one `join` case: the join of `input.x`, of the table `type`, and
@@ -3593,7 +3618,7 @@ fn pivot_of<'a, A: rtemis_r8::access::Access<'a>>(
         PivotError::Refused(r) => r.code(),
         PivotError::Aggregates(e) => format!("aggregates: {e:?}"),
     };
-    let want = &case["expect"];
+    let want = &without("nan", &case["expect"]);
     let dried = dry_run(x, def, &call, fill, docs, &rtemis_r8::problem::Neutral);
     let info = PlanCall {
         x: ty,
@@ -4005,7 +4030,7 @@ fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
             return Some(format!("{e:?}"));
         }
     };
-    let want = &case["expect"];
+    let want = &without("nan", &case["expect"]);
     let same = match want.get("key_error") {
         Some(Value::String(_)) => got.get("key_error").is_some(),
         _ => got == *want,

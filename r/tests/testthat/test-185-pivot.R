@@ -204,6 +204,7 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
         ran <- ran + 1L
         next
       }
+      with_max(expect_corpus_nan(pivot_call(0L), expect[["nan"]], id))
       d <- dry_run()
       expect_identical(
         d$rows_after,
@@ -251,7 +252,9 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
           info = id
         )
       }
-      out <- pivot_said(call(1L))
+      out <- pivot_said(
+        if (is.null(expect[["nan"]])) call(1L) else computed_nan(call(1L))
+      )
       json <- corpus_document(out$value)
       want <- expect[["columns"]]
       expect_identical(
@@ -634,21 +637,26 @@ test_that("aggregates reduce the rows of each cell, and a cell without rows take
   )
 })
 
-test_that("an aggregate without a value over no rows names the computation over no rows, with fill as the fix", {
+test_that("an aggregate that is NaN over no rows counts the cells without rows, with fill as the fix", {
   x <- Raven(
     id = c(1L, 1L, 2L),
     k = c("a", "b", "a"),
     v = c(1.5, 2, 3)
   )
-  # `id` 2 has no row at `b`: sum(v) / n() over no rows divides by zero,
+  # `id` 2 has no row at `b`: sum(v) / n() over no rows divides 0 by 0,
   # though every cell with rows has a value.
-  e <- refuses(
-    r8pivot(x, "k", by = "id", aggregates = calcs(r = sum(v) / n())),
-    "expression_no_value"
+  m <- expect_message(
+    w <- r8pivot(x, "k", by = "id", aggregates = calcs(r = sum(v) / n())),
+    class = "r8_info_calculation_nan"
   )
-  expect_identical(e$headline, "`r` has no value over no rows.")
-  expect_identical(e$received$text, "division by zero over no rows")
-  expect_match(conditionMessage(e), "give `fill`", fixed = TRUE)
+  expect_identical(w$b, c(2, NaN))
+  expect_identical(
+    conditionMessage(m),
+    paste0(
+      "`r` is NaN in the cell without rows, where 0 was divided by 0. [calculation_nan]\n",
+      "  Suggestion: give `fill`, the value of the cells without rows\n"
+    )
+  )
   # Its dry run builds no column and succeeds.
   expect_s3_class(
     r8dry_run(r8pivot(x, "k", by = "id", aggregates = calcs(r = sum(v) / n()))),
@@ -666,7 +674,7 @@ test_that("an aggregate without a value over no rows names the computation over 
   # The cells with rows without a value are counted, and the first is named
   # by its group.
   e <- refuses(
-    r8pivot(x, "k", by = "id", aggregates = calcs(r = sum(v) / (n() - 1L))),
+    r8pivot(x, "k", by = "id", aggregates = calcs(r = n() %/% (n() - 1L))),
     "expression_no_value"
   )
   expect_identical(e$headline, "`r` has no value in 3 groups.")

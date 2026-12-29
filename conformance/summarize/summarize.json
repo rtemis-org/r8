@@ -1892,6 +1892,393 @@
       "description": "A division of a number above 0 by 0 is `Inf`."
     },
     {
+      "id": "nan-in-a-row",
+      "description": "A division of 0 by 0 is NaN, a comparison with it is missing, and a message for each column names the row and the cause.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 3,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU"
+        ],
+        "sex": [
+          "F",
+          "F",
+          "M"
+        ],
+        "age": [
+          64,
+          71,
+          71
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02"
+        ]
+      },
+      "options": {
+        "by": [],
+        "entries": [
+          {
+            "name": "d",
+            "expr": {
+              "/": [
+                {
+                  "-": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    },
+                    64
+                  ]
+                },
+                {
+                  "-": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    },
+                    64
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "above",
+            "expr": {
+              ">": [
+                {
+                  "/": [
+                    {
+                      "-": [
+                        {
+                          "val": [
+                            "age"
+                          ]
+                        },
+                        64
+                      ]
+                    },
+                    {
+                      "-": [
+                        {
+                          "val": [
+                            "age"
+                          ]
+                        },
+                        64
+                      ]
+                    }
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "d": {
+            "kind": "double",
+            "cells": [
+              "NaN",
+              1.0,
+              1.0
+            ]
+          },
+          "above": {
+            "kind": "logical",
+            "cells": [
+              null,
+              true,
+              true
+            ]
+          }
+        },
+        "nan": [
+          "`d` is NaN in 1 of 3 rows, in row 1: division of 0 by 0.",
+          "`above` is missing in 1 of 3 rows, where its calculation is NaN: division of 0 by 0, in row 1."
+        ]
+      }
+    },
+    {
+      "id": "nan-in-a-group",
+      "description": "The message names the first group that is NaN, and a mean that skips missing cells counts the rows that it leaves out.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 3,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU"
+        ],
+        "sex": [
+          "F",
+          "F",
+          "M"
+        ],
+        "age": [
+          64,
+          71,
+          71
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02"
+        ]
+      },
+      "options": {
+        "by": [
+          "sex"
+        ],
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "log": [
+                {
+                  "-": [
+                    {
+                      "sum": [
+                        {
+                          "val": [
+                            "age"
+                          ]
+                        }
+                      ]
+                    },
+                    100
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "m",
+            "expr": {
+              "mean": [
+                {
+                  "na_rm": [
+                    {
+                      "/": [
+                        {
+                          "-": [
+                            {
+                              "val": [
+                                "age"
+                              ]
+                            },
+                            64
+                          ]
+                        },
+                        {
+                          "-": [
+                            {
+                              "val": [
+                                "age"
+                              ]
+                            },
+                            64
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "keys": {
+          "sex": {
+            "cells": [
+              "F",
+              "M"
+            ]
+          }
+        },
+        "types": {
+          "sex": "character",
+          "r": "double or missing",
+          "m": "double or missing"
+        },
+        "columns": {
+          "r": {
+            "kind": "double",
+            "cells": [
+              3.5553480614894135,
+              "NaN"
+            ]
+          },
+          "m": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "nan": [
+          "`r` is NaN in 1 of 2 groups, in the group `sex` = \"M\": the logarithm of a negative number.",
+          "`m` leaves out 1 of 3 rows, where the calculation is NaN: division of 0 by 0, in row 1."
+        ],
+        "first": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "id": "nan-in-a-map",
+      "description": "Each column of a map that is NaN has a message.",
+      "op": "map",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 3,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU"
+        ],
+        "sex": [
+          "F",
+          "F",
+          "M"
+        ],
+        "age": [
+          64,
+          71,
+          71
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02"
+        ]
+      },
+      "options": {
+        "by": [],
+        "entries": [
+          {
+            "expr": {
+              "sqrt": [
+                {
+                  "-": [
+                    0,
+                    {
+                      "sum": [
+                        {
+                          "each": [
+                            "names",
+                            [
+                              "age",
+                              "weight"
+                            ]
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "types": {
+          "age": "double or missing",
+          "weight": "double or missing"
+        },
+        "columns": {
+          "age": {
+            "kind": "double",
+            "cells": [
+              "NaN"
+            ]
+          },
+          "weight": {
+            "kind": "double",
+            "cells": [
+              "NaN"
+            ]
+          }
+        },
+        "nan": [
+          "`age` is NaN: the square root of a negative number.",
+          "`weight` is NaN: the square root of a negative number."
+        ],
+        "selections": [
+          {
+            "entry": 0,
+            "each": "each(age, weight)",
+            "selected": [
+              "age",
+              "weight"
+            ],
+            "left_out": [],
+            "r": "each(\"age\", \"weight\")"
+          }
+        ]
+      }
+    },
+    {
       "id": "a-power-without-a-real-value",
       "op": "calc",
       "type": "ns::Visits",
@@ -2004,7 +2391,10 @@
               "NaN"
             ]
           }
-        }
+        },
+        "nan": [
+          "`r` is NaN in 8 of 8 rows, first in row 1: a negative number to a fractional power."
+        ]
       }
     },
     {
@@ -8679,7 +9069,10 @@
               "NaN"
             ]
           }
-        }
+        },
+        "nan": [
+          "`d` is NaN in 2 of 6 rows, first in row 2: the logarithm of a negative number."
+        ]
       }
     },
     {
@@ -9749,7 +10142,10 @@
               1.7320508075688772
             ]
           }
-        }
+        },
+        "nan": [
+          "`undefined` is NaN in 2 of 6 rows, first in row 2: a calculation with an infinite value that has no result (`y` is Inf)."
+        ]
       }
     },
     {

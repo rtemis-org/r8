@@ -1374,7 +1374,10 @@
             "NaN",
             "NaN"
           ]
-        }
+        },
+        "nan": [
+          "`r` is NaN in the 3 cells without rows, where 0 was divided by 0."
+        ]
       }
     },
     {

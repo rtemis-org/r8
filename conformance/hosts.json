@@ -351,6 +351,7 @@
             "summarize/summarize:names-of-another-length": "an entry of an `each()`, without a name, or with several names, which the host expands, and Python's `summarize()` takes one name for each expression",
             "summarize/summarize:names-of-a-named-entry": "an entry of an `each()`, without a name, or with several names, which the host expands, and Python's `summarize()` takes one name for each expression",
             "summarize/summarize:a-name-repeats": "an entry of an `each()`, without a name, or with several names, which the host expands, and Python's `summarize()` takes one name for each expression",
+            "summarize/summarize:nan-in-a-map": "an entry of an `each()`, without a name, or with several names, which the host expands, and Python's `summarize()` takes one name for each expression",
             "assign/columns:write-one-column": "a write of a table in place, and Python's table is immutable",
             "assign/columns:write-not-current": "a write of a table in place, and Python's table is immutable",
             "assign/columns:write-drops-facts": "a write of a table in place, and Python's table is immutable",

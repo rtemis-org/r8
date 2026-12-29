@@ -93,6 +93,9 @@
           "description": "In an expected value, the number of items that `filter()` leaves out because its condition is missing, where there are any.",
           "type": "integer",
           "minimum": 1
+        },
+        "nan": {
+          "$ref": "#/$defs/nan"
         }
       },
       "oneOf": [
@@ -1763,6 +1766,11 @@
                         "type": "integer",
                         "minimum": 0
                       }
+                    },
+                    "assertion_errors": {
+                      "description": "The number of rows in which an assertion of the condition has no value, since an operation gives `NaN`; absent for none.",
+                      "type": "integer",
+                      "minimum": 1
                     }
                   }
                 },
@@ -2847,6 +2855,9 @@
                           }
                         }
                       }
+                    },
+                    "nan": {
+                      "$ref": "#/$defs/nan"
                     }
                   }
                 },
@@ -3184,6 +3195,9 @@
                 },
                 "selections": {
                   "$ref": "#/$defs/selections"
+                },
+                "nan": {
+                  "$ref": "#/$defs/nan"
                 }
               }
             }
@@ -3309,6 +3323,9 @@
                 },
                 "types": {
                   "$ref": "#/$defs/summary_types"
+                },
+                "nan": {
+                  "$ref": "#/$defs/nan"
                 }
               }
             }
@@ -3421,6 +3438,9 @@
                 },
                 "types": {
                   "$ref": "#/$defs/summary_types"
+                },
+                "nan": {
+                  "$ref": "#/$defs/nan"
                 }
               }
             }
@@ -4578,6 +4598,9 @@
                       "description": "The number of cells that `filter()` leaves out because its condition is missing; absent for none.",
                       "type": "integer",
                       "minimum": 1
+                    },
+                    "nan": {
+                      "$ref": "#/$defs/nan"
                     }
                   }
                 },
@@ -8420,6 +8443,14 @@
           }
         }
       ]
+    },
+    "nan": {
+      "description": "The messages on `NaN`, one for each column or value in which an operation gives `NaN` of values that are not: the headline of each, `calculation_nan`, in the host-neutral syntax; absent for none.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
     }
   }
 }

@@ -61,6 +61,10 @@ pub fn run(case: &Value) -> Option<String> {
     if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
         return Some(format!("{left_out} items left out"));
     }
+    let nan = made.as_ref().map_or(&[][..], |x| &x.1.nan_results);
+    if let Some(differs) = super::nan_differs(nan, expect) {
+        return Some(differs);
+    }
     match (made, shape) {
         (Ok((x, _)), Ok(shape)) => {
             if x.shape().is_array() != shape.is_array() {
@@ -137,6 +141,9 @@ pub fn run_map_columns(case: &Value) -> Option<String> {
     let left_out = counted(&notes.items_missing);
     if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
         return Some(format!("{left_out} cells left out"));
+    }
+    if let Some(differs) = super::nan_differs(&notes.nan_results, expect) {
+        return Some(differs);
     }
     let Some(want) = expect["columns"].as_object() else {
         return Some(format!("{:?}, expected {expect}", made.columns()));

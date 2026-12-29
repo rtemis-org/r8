@@ -1046,7 +1046,8 @@ def test_map_keeps_the_mark_of_a_sensitive_column() -> None:
     # A column computed from a sensitive one is sensitive too.
     raised(TypeError, lambda: x.map("|col| col + crp")["age"])
     assert list(x.map("max")["age"]) == [71.5]
-    text = raised(r8.ValidationError, x.map, "|col| 1 / (col - max(col))")
+    crp = x.select(["crp"])
+    text = raised(r8.ValidationError, crp.map, "|col| as_integer(col)")
     assert "8.5" not in text
 
 
@@ -1194,6 +1195,9 @@ def test_map_of_a_vec_refuses_a_name_and_a_function() -> None:
     raised(r8.ValidationError, age.map, "5")
     text = raised(r8.ValidationError, age.map, "median")
     assert '`x.select("age").map("median")`' in text
-    assert "`if .x - 40 == 0" in raised(r8.ValidationError, age.map, "1 / (.x - 40)")
+    # A division of integers by 0 has no value, and one of doubles gives `Inf`.
+    by_zero = "floor_div(1, as_integer(.x * 2) - 80)"
+    text = raised(r8.ValidationError, age.map, by_zero)
+    assert "`if as_integer(.x * 2) - 80 == 0" in text
     raised(TypeError, age.map, 5)
     raised(TypeError, age.map, "sqrt", verbosity="no")

@@ -50,6 +50,23 @@ corpus_ir <- function(ir) {
   r8_ir_parse(r8_ir_json(ir))
 }
 
+# Expects that the messages on `NaN` of `call`, a quoted call at verbosity 0, are
+# those that the case states in `nan`, their headlines in order.
+expect_corpus_nan <- function(call, nan, id, env = parent.frame()) {
+  said <- character()
+  call[["verbosity"]] <- 1L
+  withCallingHandlers(
+    eval(call, env),
+    message = function(m) {
+      if (identical(m[["code"]], "calculation_nan")) {
+        said <<- c(said, m[["headline"]])
+      }
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_identical(said, as.character(unlist(nan)), info = id)
+}
+
 # A parsed JSON value with the members of each object in code point order and
 # each number a double, so that two documents compare as their canonical
 # texts do.
