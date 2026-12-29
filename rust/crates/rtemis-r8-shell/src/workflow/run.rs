@@ -511,8 +511,11 @@ mod tests {
             assert_eq!(text, whole(&expected));
             let hint = failure.error.suggestions[0].text(SYNTAX);
             assert!(hint.ends_with(&correction.line), "{hint}");
-            let (session, _, end) = ran_in(&place, csv, &text);
+            let (mut session, _, end) = ran_in(&place, csv, &text);
             end.unwrap_or_else(|f| panic!("{text}: {:?}", f.error));
+            // A reader takes the result of a run by its name.
+            let read = session.run("made = read_table(x)", &mut Transcript::default());
+            read.unwrap_or_else(|f| panic!("{:?}", f.error));
             let Some(Value::File(x)) = session.get("x") else {
                 panic!("a file")
             };

@@ -12,13 +12,14 @@ use rtemis_r8::ir::{CharacterType, FieldType, Literal, Param, ParamDef};
 use rtemis_r8::progress::ReadLine;
 use rtemis_r8_io::records::FileState;
 use rtemis_r8_io::{
-    CopyRefusal, CopyStep, read_directory, read_file, read_size, write_directory, write_file,
+    CopyRefusal, CopyStep, check_file, read_directory, read_file, read_size, write_directory,
+    write_file,
 };
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_run::tables::TableArguments;
 
 use crate::call::{Arguments, parameter};
-use crate::files::{expanded, nearest_file};
+use crate::files::{beside, expanded, nearest_file};
 use crate::output::Sink;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
@@ -144,6 +145,57 @@ impl Session {
         }
         let (x, messages) = read_file(path, folder, endings, &mut **hashes, report)?;
         Ok((Value::File(Arc::new(x)), messages))
+    }
+
+    /// `(function, x, at) -> path`: the path of the file `x`, which stands at `at` as the file
+    /// that `function` reads. The drive must hold the contents that `x` states. A directory is
+    /// refused, with files in it that the function reads. A text that is followed reads no
+    /// contents.
+    pub(crate) fn path_to_read(
+        &self,
+        function: &str,
+        x: &Value,
+        at: SourceSpan,
+        run: &mut Run<'_>,
+    ) -> Result<Box<str>, Refusal> {
+        let (path, basename) = match x {
+            Value::File(x) => (x.path(), &*x.contents().basename),
+            Value::Directory(x) => (x.path(), x.basename()),
+            _ => unreachable!(),
+        };
+        let path = path.unwrap_or(basename);
+        let state = match x {
+            Value::File(_) if self.follows => return Ok(path.into()),
+            Value::File(x) => {
+                let mut hashes = (self.hashes.lock()).unwrap_or_else(PoisonError::into_inner);
+                let mut line = ShownLine {
+                    sink: &mut *run.sink,
+                    line: ReadLine::new(basename, Some(x.contents().size), Instant::now()),
+                };
+                let report = &mut |bytes| line.add(bytes, Instant::now());
+                match check_file(x, &mut **hashes, report) {
+                    Ok(()) => return Ok(path.into()),
+                    Err(state) => state,
+                }
+            }
+            _ => FileState::Missing {
+                file: path.into(),
+                directory: true,
+            },
+        };
+        let folder = [path, "/"].concat();
+        let within = beside(Path::new(""), &folder, function);
+        let files: Vec<String> = within.filter(|f| !f.ends_with('/')).take(3).collect();
+        let mut error = Diagnostic::condition(&state, SYNTAX);
+        if let Some(instead) =
+            state.read_instead(&["R8::", function].concat(), path, &files, SYNTAX)
+        {
+            error.suggestions = vec![instead];
+        }
+        Err(Refusal::Record {
+            error: Box::new(error),
+            at,
+        })
     }
 }
 
@@ -393,6 +445,73 @@ mod tests {
         }
     }
 
+    /// A reader takes the value of a file, by its name, from a pipeline, and from the call that
+    /// gives it, and refuses contents that changed, a file that is gone, and a directory.
+    #[test]
+    fn a_reader_takes_the_value_of_a_file() {
+        let place = Folder::new("file-read");
+        let (path, kept) = (place.file("run/s1.csv"), place.file("run/s1.r8d"));
+        std::fs::create_dir_all(place.file("run/empty")).expect("a directory");
+        let write = |text: &str| std::fs::write(&path, text).expect("a file");
+        write("id,crp\na,1\nb,2\n");
+        let mut session = Session::new();
+        let mut run = |text: &str| session.run(text, &mut Transcript::default());
+        let [file, of_r8d, directory, empty] =
+            [&path, &kept, &place.file("run"), &place.file("run/empty")].map(|p| SYNTAX.string(p));
+        for text in [
+            format!("x = File({file})"),
+            "labs = read_table(x)".into(),
+            "read_table(x, columns = id)".into(),
+            "x |> read_table()".into(),
+            format!("read_table(File({file}))"),
+            format!("write(labs, {of_r8d})"),
+            format!("y = File({of_r8d})"),
+            "read(y)".into(),
+            format!("runs = Directory({directory})"),
+            format!("empty = Directory({empty})"),
+        ] {
+            run(&text).unwrap_or_else(|e| panic!("{text}: {}", e.error.headline));
+        }
+        let mut refused = |text: &str, code: &str, hint: &str| {
+            let error = run(text).expect_err(text).error;
+            assert_eq!(error.code, code, "{text}");
+            let hints: Vec<_> = error.suggestions.iter().map(|s| s.text(SYNTAX)).collect();
+            assert_eq!(hints, [hint], "{text}");
+        };
+        refused(
+            "read_table(runs)",
+            "file_missing",
+            &format!("give one of its files: write `read_table({file})`"),
+        );
+        refused(
+            "runs |> read()",
+            "file_missing",
+            &format!("give one of its files: write `read({of_r8d})`"),
+        );
+        refused(
+            "read_table(empty)",
+            "file_missing",
+            "give one file in place of the directory",
+        );
+        refused(
+            "write_table(labs, x)",
+            "argument_form",
+            "write it as in `\"labs.csv\"`",
+        );
+        write("id,crp\na,1\nb,2\nc,3\n");
+        refused(
+            "read_table(x)",
+            "file_changed",
+            &format!("write `read_table({file})` to read the contents that it has"),
+        );
+        std::fs::remove_file(&path).expect("a file");
+        refused(
+            "read_table(x)",
+            "file_missing",
+            "put the file back, or make it again by the call that gave it",
+        );
+    }
+
     /// A text that is followed, as at each key, reads no file: a path that names nothing
     /// has no refusal, and the value is unknown.
     #[test]
@@ -401,6 +520,8 @@ mod tests {
         for text in [
             "x = File(\"nothing.bam\", secondary_files = \".bai\")",
             "x = Directory(\"nothing/\")",
+            "x = read_table(File(\"nothing.csv\"))",
+            "x = File(\"nothing.r8d\") |> read()",
         ] {
             let followed = session.follow(&statements(text)[0], text);
             assert!(followed.failure.is_none(), "{text}");

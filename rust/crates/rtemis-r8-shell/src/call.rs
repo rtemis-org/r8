@@ -1838,6 +1838,11 @@ impl Session {
                 // that of a string is a typing error in it.
                 match self.value(v, run) {
                     Ok(value @ Value::Constant(Logic::String(_))) => value,
+                    Ok(value @ (Value::File(_) | Value::Directory(_) | Value::Unknown))
+                        if files::is_reader(function) =>
+                    {
+                        value
+                    }
                     Err(why)
                         if !is_bare(v)
                             || matches!(why, Refusal::NotKnown)
@@ -1882,6 +1887,17 @@ impl Session {
         };
         if let Takes::Table | Takes::Value = takes {
             return Ok(Given::Value(value));
+        }
+        // A reader takes the value of a file as its path.
+        if files::is_reader(function) && files::is_path(name) {
+            match value {
+                Value::Unknown => return Ok(Given::Value(value)),
+                Value::File(_) | Value::Directory(_) => {
+                    let path = self.path_to_read(function, &value, at, run)?;
+                    return Ok(Given::Literal(Literal::Character(path)));
+                }
+                _ => {}
+            }
         }
         let Value::Constant(l) = &value else {
             return Err(refuse::argument(name, at, "a constant", "10"));

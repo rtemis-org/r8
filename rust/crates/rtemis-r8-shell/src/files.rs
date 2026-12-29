@@ -45,6 +45,12 @@ pub(crate) fn is_path(name: &str) -> bool {
     matches!(name, "file" | "path")
 }
 
+/// Whether `function` reads a table from the file that its `file` names, by its path or by
+/// the value of the file.
+pub(crate) fn is_reader(function: &str) -> bool {
+    matches!(function, "read" | "read_table")
+}
+
 /// The path of the call, whose declaration has checked it.
 fn path(a: &Arguments) -> &str {
     a.string("file").expect("a path")

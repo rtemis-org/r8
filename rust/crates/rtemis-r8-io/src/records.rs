@@ -1054,6 +1054,38 @@ impl FileState {
         let call = s.call(&call(function, &[("", CallExpr::from(written))]));
         Some(Suggestion::words(format!("write `{call}`")))
     }
+
+    /// `(function, path, files, syntax) -> suggestion`: what to do where `function`, which
+    /// reads one file, was given the value of the file or of the directory `path`. `files`
+    /// are the paths of files in the directory that the function reads.
+    pub fn read_instead(
+        &self,
+        function: &str,
+        path: &str,
+        files: &[String],
+        s: &dyn Syntax,
+    ) -> Option<Suggestion> {
+        let read = |path: &str| {
+            let call = s.call(&call(function, &[("", CallExpr::from(path))]));
+            format!("`{call}`")
+        };
+        Some(Suggestion::words(match self {
+            FileState::Changed { .. } => {
+                format!("write {} to read the contents that it has", read(path))
+            }
+            FileState::Missing {
+                directory: false, ..
+            } => "put the file back, or make it again by the call that gave it".to_string(),
+            FileState::Missing { .. } if files.is_empty() => {
+                "give one file in place of the directory".to_string()
+            }
+            FileState::Missing { .. } => {
+                let calls: Vec<String> = files.iter().map(|f| read(f)).collect();
+                format!("give one of its files: write {}", series(&calls, "or"))
+            }
+            _ => return None,
+        }))
+    }
 }
 
 impl Condition for FileState {

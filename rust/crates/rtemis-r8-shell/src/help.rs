@@ -1269,7 +1269,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         }
         ("write", "x") => "what to write",
         (f, "x") if ChartKind::of_function(f).is_none() => "the table to work on",
-        ("read" | "read_table", "file") => "the file to read",
+        ("read" | "read_table", "file") => "the file to read: a path or a `File`",
         (FILE, "path") => {
             "the file; a path from the working directory, or from `~`, your home directory"
         }
