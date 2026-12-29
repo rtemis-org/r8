@@ -21,6 +21,7 @@ use crate::log::{Entry, FileUse, Log, place_of};
 use crate::output::Outdated;
 use crate::records::{ChangedScript, changed_script};
 use crate::refusal::unknown_name;
+use crate::script_help::{asks_help, script_help};
 use crate::session::SYNTAX;
 use crate::{Command, Completion, Session, Sink, message_text};
 
@@ -650,6 +651,9 @@ impl Session {
     }
 }
 
+/// The columns of the help of a script at the prompt.
+const HELP_COLUMNS: usize = 80;
+
 impl Session {
     /// `"clean.r8" -> message`: runs the file `clean.r8` in a session of its own, which
     /// holds no name of this one, so that the file gives what it gives when r8 runs it
@@ -658,7 +662,8 @@ impl Session {
     /// that failed, after which this session is as it was.
     ///
     /// The words after the file give values to the arguments of its block `args`, as in
-    /// `study.r8 --cutoff=50`.
+    /// `study.r8 --cutoff=50`. With `--help` among them nothing runs, and the message is the
+    /// help of the script ([`script_help()`]).
     ///
     /// A file that differs from its record, which `:hash` makes, runs where `allow` admits it;
     /// the error of `allow` is that of the run.
@@ -675,6 +680,12 @@ impl Session {
             place,
             text,
         } = script;
+        let words = words_of(&words);
+        if asks_help(&words) {
+            let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+            return script_help(text, ":run", &file, HELP_COLUMNS)
+                .map_err(|f| message_text(&f.error));
+        }
         if let Some(changed) = changed_script(&file, &place, &text)? {
             allow(&changed)?;
         }
@@ -696,7 +707,7 @@ impl Session {
         let mut own = Session::of_file();
         own.take_host(self);
         own.set_script(&place);
-        own.take_arguments(text, &words_of(&words), &file, sink)
+        own.take_arguments(text, &words, &file, sink)
             .map_err(|errors| {
                 let texts: Vec<_> = errors.iter().map(message_text).collect();
                 texts.join("\n")
@@ -1502,6 +1513,9 @@ pub(crate) mod tests {
             let ran = session.run_file(&given, &mut Transcript::default(), &mut |_| Ok(()));
             ran.map(|m| m.replace(&file, "study.r8"))
         };
+        let help = of("--cutoff=low --help").expect("the help");
+        let usage = "Labs\n\nUsage: :run study.r8 --site=VALUE [--NAME=VALUE]...\n";
+        assert!(help.starts_with(usage), "{help}");
         let refused = of("--cutoff=low").expect_err("two refusals");
         assert!(refused.contains("`--cutoff` must be a number"), "{refused}");
         assert!(refused.contains("`--site` must be given"), "{refused}");
