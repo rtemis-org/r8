@@ -34,7 +34,7 @@ use super::date_parts::{TimePart, TimeUnit, clock_of_date, years_in_zone};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
-    power_undefined, quantile7, unwrap_option, variance,
+    power_undefined, quantile7, sd, unwrap_option, variance,
 };
 use super::eval_error::Undefined;
 use super::exact::{ExactSum, PairSum};
@@ -4958,7 +4958,7 @@ fn gathered_of(op: Op, p: f64, cells: &mut [f64]) -> f64 {
         return NA_NUMBER;
     }
     match op {
-        Op::Sd => variance(cells).map_or(NA_NUMBER, f64::sqrt),
+        Op::Sd => sd(cells).unwrap_or(NA_NUMBER),
         Op::Variance => variance(cells).unwrap_or(NA_NUMBER),
         Op::Quantile => quantile7(cells, p),
         _ => median(cells),

@@ -114,6 +114,7 @@
 - `NaN` and `NA` in a key column are one group in `r8summarize()`, `r8set(by = )`, and `r8map(by = )`, and one value for `r8deduplicate()`; `NaN` matches no key in `r8join()`, as `NA` does not; `r8sort()` puts both last, in the order of the rows, and `r8unpivot(drop_missing = TRUE)` drops both.
 - `type_double()` admits `Inf` and `-Inf` within its bounds and has no argument `infinite`: `type_double(min = 0)` is `[0, Inf]`, and `type_double(min = 0, exclusive_max = Inf)` holds finite numbers alone. In Rust, the bound is `#[r8(exclusive_max = f64::INFINITY)]`; in the IR, `"exclusive_max": "Infinity"`.
 - `type_sparse_matrix(type = type_double(allow_missing = TRUE))` holds a sparse matrix whose stored values may be `NA` or `NaN`. An entry that the matrix does not store is 0.
+- `sd()` and `var()` in `calc()` and in a rule give the right result for numbers of any size, such as `1e300`, whose squares are beyond the greatest double, and `1e-160`, whose squares lose digits. A variance beyond the greatest double is `Inf`.
 
 # R8 0.7.3
 

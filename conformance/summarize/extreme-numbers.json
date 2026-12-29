@@ -1,0 +1,167 @@
+{
+  "$corpus": 1,
+  "description": "The standard deviation and the variance of numbers near the greatest and the least double.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Numbers",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {"name": "g", "type": {"kind": "character"}, "description": ""},
+          {"name": "x", "type": {"kind": "option", "inner": {"kind": "double"}}, "description": ""}
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "by-group",
+      "description": "By group: a result that a double holds is right where the sum of the numbers or a square on the way to it is beyond the doubles, or so small that it loses digits; a result beyond the greatest double is `Inf`; equal numbers have the deviation 0; and a missing cell is left out by `skip_missing` alone.",
+      "op": "summarize",
+      "type": "ns::Numbers",
+      "input": {
+        "$length": 20,
+        "g": ["large", "large", "large", "equal", "equal", "opposite", "opposite", "tiny", "tiny", "tiny", "small", "small", "small", "usual", "usual", "usual", "missing", "missing", "missing", "missing"],
+        "x": [1e+300, -1e+300, 3.0, 1.7e+308, 1.7e+308, 1.7e+308, -1.7e+308, 1e-300, 2e-300, 4e-300, 1e-160, 2e-160, 4e-160, 1.0, 2.0, 4.0, 1e+300, null, -1e+300, 3.0]
+      },
+      "options": {
+        "by": ["g"],
+        "entries": [
+          {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
+          {"name": "sd_present", "expr": {"sd": [{"na_rm": [{"val": ["x"]}]}]}},
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}},
+          {"name": "var_present", "expr": {"variance": [{"na_rm": [{"val": ["x"]}]}]}}
+        ]
+      },
+      "expect": {
+        "keys": {"g": {"cells": ["equal", "large", "missing", "opposite", "small", "tiny", "usual"]}},
+        "types": {
+          "g": "character",
+          "sd": "double or missing",
+          "sd_present": "double or missing",
+          "var": "double or missing",
+          "var_present": "double or missing"
+        },
+        "first": [3, 0, 16, 5, 10, 7, 13],
+        "columns": {
+          "sd": {
+            "kind": "double",
+            "cells": [0.0, 1e+300, null, "Infinity", 1.5275252316519466e-160, 1.5275252316519467e-300, 1.5275252316519468]
+          },
+          "sd_present": {
+            "kind": "double",
+            "cells": [0.0, 1e+300, 1e+300, "Infinity", 1.5275252316519466e-160, 1.5275252316519467e-300, 1.5275252316519468]
+          },
+          "var": {
+            "kind": "double",
+            "cells": [0.0, "Infinity", null, "Infinity", 2.3335e-320, 0.0, 2.3333333333333335]
+          },
+          "var_present": {
+            "kind": "double",
+            "cells": [0.0, "Infinity", "Infinity", "Infinity", 2.3335e-320, 0.0, 2.3333333333333335]
+          }
+        }
+      }
+    },
+    {
+      "id": "of-the-table-large",
+      "description": "Of a whole table, numbers whose squares are beyond the doubles.",
+      "op": "summarize",
+      "type": "ns::Numbers",
+      "input": {"$length": 3, "g": ["a", "a", "a"], "x": [1e+300, -1e+300, 3.0]},
+      "options": {
+        "entries": [
+          {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}}
+        ]
+      },
+      "expect": {
+        "types": {"sd": "double or missing", "var": "double or missing"},
+        "columns": {
+          "sd": {"kind": "double", "cells": [1e+300]},
+          "var": {"kind": "double", "cells": ["Infinity"]}
+        }
+      }
+    },
+    {
+      "id": "of-the-table-equal",
+      "description": "Of a whole table, equal numbers whose sum is beyond the doubles.",
+      "op": "summarize",
+      "type": "ns::Numbers",
+      "input": {"$length": 2, "g": ["a", "a"], "x": [1.7e+308, 1.7e+308]},
+      "options": {
+        "entries": [
+          {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}}
+        ]
+      },
+      "expect": {
+        "types": {"sd": "double or missing", "var": "double or missing"},
+        "columns": {"sd": {"kind": "double", "cells": [0.0]}, "var": {"kind": "double", "cells": [0.0]}}
+      }
+    },
+    {
+      "id": "of-the-table-tiny",
+      "description": "Of a whole table, numbers whose squares are below the least double.",
+      "op": "summarize",
+      "type": "ns::Numbers",
+      "input": {"$length": 3, "g": ["a", "a", "a"], "x": [1e-300, 2e-300, 4e-300]},
+      "options": {
+        "entries": [
+          {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}}
+        ]
+      },
+      "expect": {
+        "types": {"sd": "double or missing", "var": "double or missing"},
+        "columns": {
+          "sd": {"kind": "double", "cells": [1.5275252316519467e-300]},
+          "var": {"kind": "double", "cells": [0.0]}
+        }
+      }
+    },
+    {
+      "id": "of-the-table-small",
+      "description": "Of a whole table, numbers whose squares are so small that they lose digits.",
+      "op": "summarize",
+      "type": "ns::Numbers",
+      "input": {"$length": 3, "g": ["a", "a", "a"], "x": [1e-160, 2e-160, 4e-160]},
+      "options": {
+        "entries": [
+          {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}}
+        ]
+      },
+      "expect": {
+        "types": {"sd": "double or missing", "var": "double or missing"},
+        "columns": {
+          "sd": {"kind": "double", "cells": [1.5275252316519466e-160]},
+          "var": {"kind": "double", "cells": [2.3335e-320]}
+        }
+      }
+    },
+    {
+      "id": "in-each-row",
+      "description": "The result written into each row of the table.",
+      "op": "calc",
+      "type": "ns::Numbers",
+      "input": {"$length": 3, "g": ["a", "a", "a"], "x": [1e+300, -1e+300, 3.0]},
+      "options": {
+        "entries": [
+          {"name": "sd", "expr": {"sd": [{"val": ["x"]}]}},
+          {"name": "var", "expr": {"variance": [{"val": ["x"]}]}}
+        ]
+      },
+      "expect": {
+        "columns": {
+          "sd": {"kind": "double", "cells": [1e+300, 1e+300, 1e+300]},
+          "var": {"kind": "double", "cells": ["Infinity", "Infinity", "Infinity"]}
+        }
+      }
+    }
+  ]
+}
