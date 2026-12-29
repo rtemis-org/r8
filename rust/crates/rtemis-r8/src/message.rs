@@ -376,6 +376,17 @@ pub(crate) fn in_backticks(code: &str) -> String {
     }
 }
 
+/// `text` with its first letter in upper case, where that is an ASCII letter. For
+/// text that may begin with code, [`crate::rules::fault::Fault::capitalized()`]
+/// tells the two apart.
+pub(crate) fn capitalized(text: &str) -> String {
+    let mut out = text.to_string();
+    if let Some(c) = out.get_mut(..1) {
+        c.make_ascii_uppercase();
+    }
+    out
+}
+
 /// `count -> text`: the count of the items that a list leaves out, `994 more`.
 pub fn more_items(n: u64) -> String {
     format!("{} more", group_digits(n))

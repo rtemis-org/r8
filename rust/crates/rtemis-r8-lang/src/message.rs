@@ -186,9 +186,7 @@ impl Condition for Worded<'_> {
     fn headline(&self, s: &dyn Syntax) -> String {
         let requirement = self.fault.requirement(s);
         let sentence = requirement.unwrap_or_else(|| self.fault.first_sentence(s));
-        let mut chars = sentence.chars();
-        let first = chars.next().map(|c| c.to_ascii_uppercase());
-        first.into_iter().chain(chars).chain(['.']).collect()
+        self.fault.capitalized(&sentence) + "."
     }
 
     fn detail(&self, _: &dyn Syntax) -> Option<String> {

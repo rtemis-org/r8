@@ -648,12 +648,8 @@ impl Message for BuildError {
                 string_literal(s, "Rbf")
             ),
             BuildError::Rule(f) => {
-                let sentence = f.fault().sentence(s);
-                let mut chars = sentence.chars();
-                match chars.next() {
-                    Some(c) => format!("{}{}.", c.to_uppercase(), chars.as_str()),
-                    None => sentence,
-                }
+                let fault = f.fault();
+                format!("{}.", fault.capitalized(&fault.sentence(s)))
             }
         }
     }

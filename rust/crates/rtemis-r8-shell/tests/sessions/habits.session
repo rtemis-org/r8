@@ -752,3 +752,21 @@ The shell has no function `DataFrame`. [function_unknown]
     DataFrame({site: ["A", "B"]})
     ^^^^^^^^^
   Suggestion: r8 makes no table from values yet; read one from a file, as in `labs = read_table("labs.csv")`
+r8> eggs = read_table("labs.csv") |> set({`Date Egg`: visit})
+eggs: 8 rows × 6 columns
+r8> eggs |> set({days: `Date Egg` - min(`Date Egg`)})
+`days` cannot be computed. [expression_problems]
+    eggs |> set({days: `Date Egg` - min(`Date Egg`)})
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  `days` [rule_type]
+    `Date Egg` must be a number, not a date.
+  `days` [rule_type]
+    min(`Date Egg`) must be a number, not a date.
+r8> eggs |> filter(-min(`Date Egg`) > 1)
+min(`Date Egg`) must be a number, not a date. [expression_problems]
+    eggs |> filter(-min(`Date Egg`) > 1)
+                   ^^^^^^^^^^^^^^^^^^^^
+r8> eggs |> filter(max(`Date Egg`))
+The rule max(`Date Egg`) must be a logical condition, not a date. [expression_problems]
+    eggs |> filter(max(`Date Egg`))
+                   ^^^^^^^^^^^^^^^
