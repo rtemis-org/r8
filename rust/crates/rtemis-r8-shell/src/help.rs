@@ -1620,6 +1620,12 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("filter" | MAP, "x") => "the table or the array to work on",
         (f, "x") if ChartKind::of_function(f).is_none() => "the table to work on",
         ("read" | "read_table", "file") => "the file to read: a path or a `File`",
+        ("read_table", "categorical_text_max_levels") => {
+            "the most levels of an inferred column of text that is read as categorical"
+        }
+        ("read_table", "categorical_integer_max_levels") => {
+            "the most levels of an inferred column of integer codes that is read as categorical"
+        }
         (FILE, "path") => {
             "the file; a path from the working directory, or from `~`, your home directory"
         }
@@ -2029,6 +2035,10 @@ mod tests {
             .chain(topics::helps().map(|h| h.function))
         {
             let text = session.help(topic).expect("a help").to_string();
+            // r8's word for the type of a column with levels is "categorical".
+            let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let words = words.to_lowercase();
+            assert!(!words.contains("a factor"), "{topic}: {text}");
             // `set()` and `join()` take ten arguments, `draw_histogram()` sixteen,
             // `read_table()` and `draw_bar()` seventeen, `draw_boxplot()` eighteen,
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
