@@ -616,6 +616,11 @@ fn of_statement<'a>(s: &'a Statement, take: &mut impl FnMut(Part<'a>)) {
                 }
             }
         }
+        StatementKind::Assertion(a) => {
+            a.conditions()
+                .iter()
+                .for_each(|c| of_value(c.value(), take));
+        }
         StatementKind::Namespace(_) => {}
         _ => take(Part::Unknown(s.span())),
     }

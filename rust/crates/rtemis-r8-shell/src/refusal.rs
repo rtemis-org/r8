@@ -1280,6 +1280,27 @@ pub(crate) fn not_finite(written: &str, nan: Option<bool>, at: SourceSpan) -> Re
     result(written, found, None, None, at)
 }
 
+/// The condition `written` over values of the session, whose value `found` is not `true` or
+/// `false`. `example` is a condition that is one, and `lead` the words before it.
+pub(crate) fn not_one_logical(
+    written: &str,
+    found: &Value,
+    (lead, example): (&'static str, &str),
+    at: SourceSpan,
+) -> Refusal {
+    let subject = phrase(["the condition ".into(), code(written)]);
+    let expected = phrase([Part::Token("true"), " or ".into(), Part::Token("false")]);
+    let refusal = must(ARGUMENT, at, subject, "must be", expected);
+    let found = match found {
+        Value::Table(_) => "a table".into(),
+        Value::Rule(_) => "a rule".into(),
+        Value::Typed(x) if x.is_array() => "an array".into(),
+        Value::Typed(x) if x.is_sensitive() => "a sensitive value".into(),
+        found => (found.printed_kind()).map_or_else(|| code(&found.text()), Part::Words),
+    };
+    hinted(found_as(refusal, found), write_as_in(lead, example))
+}
+
 /// The calculation `written`, whose result, the one cell of `column`, is of a type that no
 /// name and no list holds.
 pub(crate) fn not_saved(written: &str, column: &OwnedColumn, at: SourceSpan) -> Refusal {

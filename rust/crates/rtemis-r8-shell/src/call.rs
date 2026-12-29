@@ -42,6 +42,7 @@ use rtemis_r8_parser::{ParsedExpr, ParsedExprKind};
 use rtemis_r8_run::tables::{Entries, TableArguments};
 
 use crate::arrays::{arguments_of, expression_of, function_written};
+use crate::assert::ASSERT;
 use crate::calculation::{bare_names, over_rows, with_names, with_summaries};
 use crate::complete::bare;
 use crate::file_values::{self, DIRECTORY, FILE, makes_file};
@@ -1080,6 +1081,9 @@ impl Session {
     /// then those that share a word with its name, and else every function.
     fn instead(&self, c: &Call, piped: bool, run: &Run<'_>) -> String {
         let name = c.name().name();
+        if name == ASSERT && c.namespace().is_none() {
+            return self.assertion_of(c, piped, run);
+        }
         if makes_table(c, piped) {
             return self.habitual(c, Habit::Table, piped, run);
         }

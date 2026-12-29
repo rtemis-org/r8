@@ -1,0 +1,237 @@
+The statement `assert`: conditions over the rows of a table, and over values of the session.
+
+r8> cohort = read_table("labs.csv")
+cohort: 8 rows × 5 columns
+r8> assert cohort { crp >= 0 || is_missing(crp) }
+`cohort` meets the condition in all 8 rows.
+r8> assert cohort {
+  >   n() >= 5
+  >   id != ""
+  > }
+`cohort` meets the 2 conditions in all 8 rows.
+r8> assert cohort { n() == 8 }
+`cohort` meets the condition.
+r8> assert cohort { age >= 40 }
+`cohort` failed the condition of this block. [assertion_failed]
+    assert cohort { age >= 40 }
+                    ^^^^^^^^^
+    Received: `age >= 40` is false in 1 of 8 rows: row 7 (`age` 35); it is missing in 1 row because `age` is missing in it: row 5
+  Suggestion: show these rows with `cohort |> filter(!(age >= 40) || is_missing(age))`;
+              accept missing values with the condition `is_missing(age) || age >= 40`
+r8> assert cohort { crp < 30 && site != "east" }
+`cohort` failed the condition of this block. [assertion_failed]
+    assert cohort { crp < 30 && site != "east" }
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Received: `crp < 30 && site != "east"` is false in 3 of 8 rows: rows 4 (`crp` 27.1, `site` "east"), 6 (`crp` 33.4, `site` "north"), and 7 (`crp` 6, `site` "east"); it is missing in 1 row because `crp` is missing in it: row 3
+  Suggestion: show these rows with `cohort |> filter(!(crp < 30 && site != "east") || is_missing(crp))`;
+              accept missing values with the condition `is_missing(crp) || crp < 30 && site != "east"`
+r8> min_age = 50
+min_age: 50
+r8> adult = rule(age >= 18, when = site != "south", description = "Children follow another protocol.")
+adult: rule(age >= 18, when = site != "south", description = "Children follow another protocol.")
+r8> assert cohort { @adult }
+`cohort` meets the condition in all 8 rows.
+r8> assert cohort {
+  >   /// The protocol admits patients from this age.
+  >   age >= @min_age
+  >   n() >= 100
+  >   n_distinct(id) == n()
+  >   mean(crp) < @min_age
+  > }
+`cohort` failed 3 of the 4 conditions of this block. [assertion_failed]
+    3 |   age >= @min_age
+      |   ^^^^^^^^^^^^^^^
+    The protocol admits patients from this age.
+    Received: `age >= @min_age` is false in 2 of 8 rows: rows 1 (`age` 41) and 7 (`age` 35); it is missing in 1 row because `age` is missing in it: row 5
+  Suggestion: show these rows with `cohort |> filter(!(age >= @min_age) || is_missing(age))`;
+              accept missing values with the condition `is_missing(age) || age >= @min_age`
+    4 |   n() >= 100
+      |   ^^^^^^^^^^
+    Received: `n() >= 100` is false: `n()` is 8
+    6 |   mean(crp) < @min_age
+      |   ^^^^^^^^^^^^^^^^^^^^
+    Received: `mean(crp) < @min_age` is missing because `crp` has missing values
+  Suggestion: leave out the missing values with `mean(crp, skip_missing = true)`
+r8> assert cohort { age }
+The rule `age` must be a logical condition, not a number. [expression_problems]
+    assert cohort { age }
+                    ^^^
+r8> assert cohort { agee >= 18 }
+The table has no column `agee`. [expression_problems]
+    assert cohort { agee >= 18 }
+                    ^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `agee`
+  Suggestion: use `age`, whose name is nearest
+r8> assert cohort { age >= min_age }
+The table has no column `min_age`. [expression_problems]
+    assert cohort { age >= min_age }
+                           ^^^^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `min_age`
+  Suggestion: write `age >= @min_age` for the value that you named `min_age`
+r8> assert cohort { age >= @min_ag }
+`@min_ag` must name a value that the session holds. [session_value_unknown]
+    assert cohort { age >= @min_ag }
+                           ^^^^^^^
+  Suggestion: write `@min_age`
+r8> assert cohort { crp == missing }
+A comparison with `missing` is missing in every row, so the condition is true in none. [expression_problems]
+    assert cohort { crp == missing }
+                    ^^^^^^^^^^^^^^
+  Suggestion: to find the missing values, write `is_missing(crp)`
+r8> assert cohort { site > 3 }
+`site > 3` must compare two numbers, two dates, or two date-times: `site` is a string, and `3` is a number. [expression_problems]
+    assert cohort { site > 3 }
+                    ^^^^^^^^
+r8> assert cohort { summ(crp) > 3 }
+`summ` must be a function that an operator can follow, such as `sum`. [call_as_operand]
+    assert cohort { summ(crp) > 3 }
+                    ^^^^^^^^^
+  Suggestion: assert cohort { sum(crp) > 3 }
+r8> assert cohort { all(crp > 3) }
+`all()` must read a list, not the rows of a column. [argument_form]
+    assert cohort { all(crp > 3) }
+                    ^^^^^^^^^^^^
+  Suggestion: write `crp > 3`, which is tested in every row
+r8> assert cohort { crp }
+The rule `crp` must be a logical condition, not a number. [expression_problems]
+    assert cohort { crp }
+                    ^^^
+r8> known = cohort |> filter(!is_missing(crp))
+known: 7 rows × 5 columns
+r8> assert known { log(crp - 5) > 0 }
+`known` failed the condition of this block. [assertion_failed]
+    assert known { log(crp - 5) > 0 }
+                   ^^^^^^^^^^^^^^^^
+    Received: `log(crp - 5) > 0` is false in 1 of 7 rows: row 6 (`crp` 6, `log(crp - 5)` 0); it has no value in 1 row because of a logarithm of a number that is not positive: row 1 (`crp` 4.2)
+  Suggestion: keep the rows where it has a value with `filter()`, save them under a name, and write that name after `assert`
+r8> assert cohrt { age >= 18 }
+`cohrt` must name a value that the session holds. [session_value_unknown]
+    assert cohrt { age >= 18 }
+           ^^^^^
+  Suggestion: write `cohort`
+r8> assert min_age { age >= 18 }
+`min_age` must be a table, not `50`. [argument_form]
+    assert min_age { age >= 18 }
+           ^^^^^^^
+  Suggestion: give a table, such as `cohort`
+r8> old = cohort |> filter(age > 100, verbosity = 0)
+old: 0 rows × 5 columns
+r8> assert old { age >= 18 }
+`old` has no rows, so `age >= 18` was not tested and counts as met.
+r8> assert old { n() > 0 }
+`old` failed the condition of this block. [assertion_failed]
+    assert old { n() > 0 }
+                 ^^^^^^^
+    Received: `n() > 0` is false: `n()` is 0
+r8> weights = [0.5, 0.25, 0.5]
+weights: 3 values
+r8> assert { sum(weights) == 1 }
+The values failed the condition of this block. [assertion_failed]
+    assert { sum(weights) == 1 }
+             ^^^^^^^^^^^^^^^^^
+    Received: `sum(weights) == 1` is false: `sum(weights)` is 1.25
+r8> assert {
+  >   length(weights) == 3
+  >   min_age * 2 > 10
+  > }
+The values meet the 2 conditions.
+r8> assert { min_age > 100 }
+The values failed the condition of this block. [assertion_failed]
+    assert { min_age > 100 }
+             ^^^^^^^^^^^^^
+    Received: `min_age > 100` is false: `min_age` is 50
+r8> assert { weights > 0.3 }
+`weights` must be one value for `>`, not an array. [rule_type]
+    assert { weights > 0.3 }
+             ^^^^^^^^^^^^^
+  Suggestion: to test the items, write `any(weights, .x > 0.3)` or `all(weights, .x > 0.3)`
+r8> assert { min_age }
+The condition `min_age` must be `true` or `false`, not `50`. [argument_form]
+    assert { min_age }
+             ^^^^^^^
+  Suggestion: compare it with a value, as in `min_age > 10`
+r8> assert { weights }
+The condition `weights` must be `true` or `false`, not an array. [argument_form]
+    assert { weights }
+             ^^^^^^^
+  Suggestion: test every item, as in `all(weights, .x > 1)`
+r8> assert { cohort }
+The condition `cohort` must be `true` or `false`, not a table. [argument_form]
+    assert { cohort }
+             ^^^^^^
+  Suggestion: test its rows, as in `assert cohort { n() > 0 }`
+r8> assert { adult }
+The condition `adult` must be `true` or `false`, not a rule. [argument_form]
+    assert { adult }
+             ^^^^^
+  Suggestion: test it in the rows of a table, as in `assert cohort { @adult }`
+r8> assert { age >= 18 }
+`age` must name a value that the session holds. [session_value_unknown]
+    assert { age >= 18 }
+             ^^^
+  Suggestion: write `assert cohort { age >= 18 }`
+r8> assert { mean(cohort[crp]) < 200 }
+The values failed the condition of this block. [assertion_failed]
+    assert { mean(cohort[crp]) < 200 }
+             ^^^^^^^^^^^^^^^^^^^^^^^
+    Received: `mean(cohort[crp]) < 200` is missing because `cohort[crp]` has missing values
+  Suggestion: leave out the missing values with `mean(cohort[crp], skip_missing = true)`
+r8> assert { mean(cohort[crp], skip_missing = true) < 10 }
+The values failed the condition of this block. [assertion_failed]
+    assert { mean(cohort[crp], skip_missing = true) < 10 }
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Received: `mean(cohort[crp], skip_missing = true) < 10` is false: `mean(cohort[crp], skip_missing = true)` is 15.957142857142857
+r8> low = missing
+low: missing
+r8> assert(cohort, age >= 18)
+The shell has no function `assert`. [function_unknown]
+    assert(cohort, age >= 18)
+    ^^^^^^
+  Suggestion: write `assert cohort { age >= 18 }`
+r8> assert(cohort, age >= 18, crp > 3)
+The shell has no function `assert`. [function_unknown]
+    assert(cohort, age >= 18, crp > 3)
+    ^^^^^^
+  Suggestion: write the conditions in braces after the name of the table, each on its own line, as in `assert labs { crp > 0 }`
+r8> assert(min_age > 18)
+The shell has no function `assert`. [function_unknown]
+    assert(min_age > 18)
+    ^^^^^^
+  Suggestion: write `assert { min_age > 18 }`
+r8> cohort |> assert(age >= 18)
+The shell has no function `assert`. [function_unknown]
+    cohort |> assert(age >= 18)
+              ^^^^^^
+  Suggestion: write the conditions in braces after the name of the table, each on its own line, as in `assert labs { crp > 0 }`
+r8> kept = set(cohort, sensitive = {crp: true})
+kept: 8 rows × 5 columns
+r8> assert kept { crp < 20 }
+`kept` failed the condition of this block. [assertion_failed]
+    assert kept { crp < 20 }
+                  ^^^^^^^^
+    Received: `crp < 20` is false in 2 of 8 rows: rows 4 and 6; it is missing in 1 row because `crp` is missing in it: row 3; `crp` is marked sensitive, so its values are not shown
+  Suggestion: show these rows with `kept |> filter(!(crp < 20) || is_missing(crp))`;
+              accept missing values with the condition `is_missing(crp) || crp < 20`
+r8> m = mean(kept[crp], skip_missing = true)
+m: <sensitive>
+r8> assert { m < 3 }
+The values failed the condition of this block. [assertion_failed]
+    assert { m < 3 }
+             ^^^^^
+    Received: `m < 3` is false; `m` is marked sensitive, so its values are not shown
+r8> assert cohort { crp < @m }
+`cohort` failed the condition of this block. [assertion_failed]
+    assert cohort { crp < @m }
+                    ^^^^^^^^
+    Received: `crp < @m` is false in 3 of 8 rows: rows 2 (`crp` 18.5), 4 (`crp` 27.1), and 6 (`crp` 33.4); it is missing in 1 row because `crp` is missing in it: row 3
+  Suggestion: show these rows with `cohort |> filter(!(crp < @m) || is_missing(crp))`;
+              accept missing values with the condition `is_missing(crp) || crp < @m`
+r8> assert cohort { n() < @m }
+`cohort` meets the condition.
+r8> assert cohort { mean(crp - @m) < 1 }
+`cohort` failed the condition of this block. [assertion_failed]
+    assert cohort { mean(crp - @m) < 1 }
+                    ^^^^^^^^^^^^^^^^^^
+    Received: `mean(crp - @m) < 1` is missing

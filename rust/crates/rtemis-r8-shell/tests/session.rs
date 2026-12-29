@@ -177,10 +177,22 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`Kernel::Linear` must be left out, since r8 cannot make a value of an enum yet.",
     ),
     (
-        "assert { 1 < 2 }",
-        "statement_unsupported",
-        "assert { 1 < 2 }",
-        "`assert` must be left out, since this version of r8 cannot run it yet.",
+        "assert { length([1, 2]) }",
+        "argument_form",
+        "length([1, 2])",
+        "The condition `length([1, 2])` must be `true` or `false`, not `2`.",
+    ),
+    (
+        "assert cutoff { crp > 1 }",
+        "argument_form",
+        "cutoff",
+        "`cutoff` must be a table, not `10`.",
+    ),
+    (
+        "assert { cutoff > 20 }",
+        "assertion_failed",
+        "cutoff > 20",
+        "The values failed the condition of this block.",
     ),
     (
         "open table Visits { day: integer }",
@@ -583,14 +595,92 @@ fn a_text_is_read_whole_before_it_runs() {
     assert!(ran.is_err() && out.is_empty() && session.get("a").is_none());
 }
 
+/// The session that `text` leaves after the read of eight patients as `cohort`.
+fn over_patients(mut session: Session, text: &str) -> (Session, String, Option<Failure>) {
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+    let read = format!("cohort = read_table({:?})", format!("{files}/labs.csv"));
+    run(&mut session, &read).1.expect("a table");
+    let (out, ran) = run(&mut session, text);
+    (session, out, ran.err().map(|f| *f))
+}
+
+/// A script goes on after an assertion that holds, without a line for it, and ends at the first
+/// that fails, at the condition.
+#[test]
+fn an_assertion_ends_a_script_where_it_fails() {
+    let holds = "assert cohort { n() == 8 }\nassert { 1 < 2 }\na = 1";
+    let (_, out, failure) = over_patients(Session::of_file(), holds);
+    assert_eq!((out.as_str(), failure.is_none()), ("a: 1\n", true));
+    let fails = "a = 1\nassert cohort {\n  n() == 8\n  crp < 30 || is_missing(crp)\n}\nb = 2";
+    let (session, out, failure) = over_patients(Session::of_file(), fails);
+    let failure = failure.expect("a condition that fails");
+    assert_eq!(out, "a: 1\n");
+    assert!(session.get("a").is_some() && session.get("b").is_none());
+    assert_eq!(failure.error.code, "assertion_failed");
+    let at = failure.at.start as usize..failure.at.end as usize;
+    assert_eq!(&fails[at], "crp < 30 || is_missing(crp)");
+    // The statement that failed has no entry in the log.
+    let entries = session.log().entries().iter();
+    assert_eq!(entries.filter(|e| e.name().is_none()).count(), 0);
+}
+
+/// A script says that no row was tested, since a condition of rows then holds.
+#[test]
+fn an_assertion_over_no_rows_is_told_in_a_script() {
+    let text = "old = cohort |> filter(age > 100, verbosity = 0)\nassert old { age >= 18 }";
+    let (_, out, failure) = over_patients(Session::of_file(), text);
+    assert!(failure.is_none());
+    let told = "`old` has no rows, so `age >= 18` was not tested and counts as met.\n";
+    assert!(out.ends_with(told), "{out}");
+}
+
+/// The log of a session holds an assertion with the statement that made its table, and the
+/// saved script runs.
+#[test]
+fn an_assertion_reads_its_table_and_the_values_of_its_conditions() {
+    let text = "low = 1\nassert cohort { crp > @low || is_missing(crp) }\nassert { low == 1 }";
+    let (session, _, failure) = over_patients(Session::new(), text);
+    assert!(failure.is_none());
+    let reads: Vec<_> = (session.log().entries().iter())
+        .map(|e| e.reads().to_vec())
+        .collect();
+    assert_eq!(reads, [vec![], vec![], vec![0, 1], vec![1]]);
+}
+
+/// No message of an assertion shows a value that comes from a sensitive column.
+#[test]
+fn an_assertion_shows_no_sensitive_value() {
+    let before = "kept = set(cohort, sensitive = {age: true})\n\
+                  oldest = max(kept[age], skip_missing = true)\n";
+    for condition in [
+        "assert { oldest < 50 }",
+        "assert { oldest * 2 < 50 }",
+        "assert { !(oldest > 50) }",
+        "assert kept { age < 50 || is_missing(age) }",
+        "assert kept { max(age, skip_missing = true) < 50 }",
+        "assert kept { n() > @oldest }",
+        "assert cohort { !(n() < @oldest) }",
+        "assert cohort { crp > @oldest || is_missing(crp) }",
+        "assert cohort { max(crp - @oldest) < 5 }",
+        "assert cohort {\n  crp < @oldest\n  n() + @oldest < 2\n}",
+        "assert kept { unknown > @oldest }",
+        "assert cohort { site > @oldest }",
+    ] {
+        let (_, _, failure) = over_patients(Session::new(), &[before, condition].concat());
+        let text = message_text(&failure.expect(condition).error);
+        // The oldest patient is 70, and the doubled age is 140.
+        assert!(!text.contains("70") && !text.contains("140"), "{text}");
+    }
+}
+
 /// Each code of the shell is one that a test of this file reaches.
 #[test]
 fn each_code_of_the_shell_is_reached() {
     for e in SHELL_ENTRIES {
         let reached = REFUSED.iter().any(|(_, code, ..)| *code == e.code);
         // The tests of the warnings, and those of what a chart, a rank, and an extreme
-        // refuse, are beside them; the core's tests reach those of an assertion.
-        let is_of_columns = ["assertion_", "chart_", "extreme_", "rank_"]
+        // refuse, are beside them.
+        let is_of_columns = ["chart_", "extreme_", "rank_"]
             .iter()
             .any(|of| e.code.starts_with(of));
         let is_warning = e.severity == Severity::Warning;
@@ -600,7 +690,9 @@ fn each_code_of_the_shell_is_reached() {
                 || is_of_columns
                 || matches!(
                     e.code,
-                    "constant_kept"
+                    "assertion_met"
+                        | "assertion_untested"
+                        | "constant_kept"
                         | "names_outdated"
                         | "value_bound"
                         | "value_hidden"

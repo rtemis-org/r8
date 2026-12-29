@@ -206,7 +206,9 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             let labs = "labs = read_table(\"labs.csv\")";
             session.run(labs, &mut Transcript::default()).expect(labs);
         }
-        session.run(line, &mut Transcript::default()).is_ok()
+        let ran = session.run(line, &mut Transcript::default());
+        // An assertion that is tested runs, whatever the rows are.
+        ran.map_or_else(|f| f.error.code == "assertion_failed", |()| true)
     };
     let written = hint.strip_prefix("write ");
     let written = written.filter(|c| !c.starts_with('`') && rtemis_r8_lang::parse(c).is_ok());

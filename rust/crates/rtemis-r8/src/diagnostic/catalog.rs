@@ -1054,6 +1054,7 @@ pub static SHELL_ENTRIES: &[Entry] = &[
     record("argument_form", Syntax, Severity::Error),
     record("argument_undescribed", Syntax, Severity::Warning),
     record("assertion_failed", Operation, Severity::Error),
+    record("assertion_met", Progress, Severity::Info),
     record("assertion_untested", Progress, Severity::Info),
     record("branch_unreached", Syntax, Severity::Warning),
     record("chart_arguments", Argument, Severity::Error),
