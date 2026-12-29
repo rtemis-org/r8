@@ -1514,8 +1514,9 @@ index_names <- function(e) {
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
 #'   the message of the rules of `x` that the result leaves (`rules_dropped`)
 #'   and, for `r8filter()`, of the rows left out because `rule` is missing in them
-#'   (`rule_rows_missing`), or of its aggregates whose value is missing
-#'   (`rule_aggregate_na`).
+#'   (`rule_rows_missing`), of its aggregates whose value is missing
+#'   (`rule_aggregate_na`), or that it reads no column
+#'   (`rule_reads_no_column`).
 #'
 #' @return A value of the type of `x`. `r8select()` without a column that the type
 #'   requires gives a [Raven], which keeps the declared types of the columns it
@@ -1536,6 +1537,12 @@ index_names <- function(e) {
 #' `age > 40 | is.na(age)`, and the one that leaves them out without a message,
 #' `age > 40 & !is.na(age)`. A write by a rule, `x[rule, "high"] <- TRUE`, counts
 #' the rows that it leaves as they are.
+#'
+#' @section A rule without a column:
+#' A rule that reads no column, such as the `TRUE` by which a program states that
+#' it filters nothing, keeps every row or none. An information message says so
+#' (`rule_reads_no_column`, of the condition class `r8_cost`), and `verbosity = 0`
+#' leaves it out.
 #'
 #' @section Missing aggregates:
 #' An aggregate of `rule` without `na.rm = TRUE`, such as `mean(age)`, is

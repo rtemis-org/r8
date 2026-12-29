@@ -6,6 +6,7 @@ use crate::diagnostic::{Diagnostic, MISSING_VALUES, Severity, Suggestion};
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Syntax, series};
+use crate::rules::no_column::{NoColumnRead, is_of_no_row};
 use crate::rules::reads;
 use crate::rules::rows_missing::{ChosenFor, MissingRows, RowsMissing};
 use crate::rules::text::text_in;
@@ -54,8 +55,9 @@ impl Chosen {
     /// The rows, and the message of the call of `function`, by its qualified
     /// name, which chose them by `condition` over a table of `rows` rows, for
     /// `chosen_for`: `rule_aggregate_na` where an aggregate is missing, which
-    /// states the cause of the rows left out, and otherwise `rule_rows_missing`
-    /// where the condition is missing in a row.
+    /// states the cause of the rows left out; `rule_rows_missing` where the
+    /// condition is missing in a row; and otherwise `rule_reads_no_column` where
+    /// it has one value for every row.
     pub fn into_parts(
         self,
         function: &str,
@@ -65,7 +67,18 @@ impl Chosen {
     ) -> (Vec<u32>, Option<RowsNote>) {
         let function = || function.to_string();
         let note = if self.na_aggregates.is_empty() {
-            self.missing.map(|missing| {
+            let is_true = !self.rows.is_empty();
+            let without_column = || {
+                (rows > 0 && is_of_no_row(condition)).then(|| {
+                    RowsNote::NoColumn(NoColumnRead {
+                        function: function(),
+                        chosen_for,
+                        is_true,
+                        rows,
+                    })
+                })
+            };
+            let missing = self.missing.map(|missing| {
                 RowsNote::Missing(RowsMissing {
                     function: function(),
                     chosen_for,
@@ -75,7 +88,8 @@ impl Chosen {
                     rows,
                     skipped: 0,
                 })
-            })
+            });
+            missing.or_else(without_column)
         } else {
             Some(RowsNote::Aggregates(AggregatesNa {
                 function: function(),
@@ -88,13 +102,16 @@ impl Chosen {
     }
 }
 
-/// The message of a call that chose rows by a condition with a missing value.
+/// The message of a call that chose rows by a condition with a missing value, or by one
+/// that reads no column.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RowsNote {
     /// An aggregate of the condition is missing.
     Aggregates(AggregatesNa),
     /// The condition is missing in some rows.
     Missing(RowsMissing),
+    /// The condition has one value for every row.
+    NoColumn(NoColumnRead),
 }
 
 impl RowsNote {
@@ -112,6 +129,7 @@ impl RowsNote {
     pub fn of_read(mut self, function: &str, skipped: u64) -> RowsNote {
         match &mut self {
             RowsNote::Aggregates(a) => a.function = function.to_string(),
+            RowsNote::NoColumn(c) => c.function = function.to_string(),
             RowsNote::Missing(m) => {
                 m.function = function.to_string();
                 m.skipped = skipped;
@@ -144,6 +162,7 @@ impl RowsNote {
         match &mut self {
             RowsNote::Aggregates(a) => a.rows = rows,
             RowsNote::Missing(m) => m.rows = rows,
+            RowsNote::NoColumn(c) => c.rows = rows,
         }
         self
     }
@@ -153,6 +172,7 @@ impl RowsNote {
         match self {
             RowsNote::Aggregates(a) => a.record(s),
             RowsNote::Missing(m) => m.record(s),
+            RowsNote::NoColumn(c) => c.record(s),
         }
     }
 }

@@ -97,7 +97,8 @@ pub struct Notes {
     /// The change of the result to a raven, for `type_changed`.
     pub type_changed: Option<TypeChanged>,
     /// The missing values of the condition that chose the rows, for
-    /// `rule_aggregate_na` or `rule_rows_missing`.
+    /// `rule_aggregate_na` or `rule_rows_missing`, or that it reads no column, for
+    /// `rule_reads_no_column`.
     pub rows_missing: Option<RowsNote>,
     /// The items that each `filter()` in the function of a map leaves out, for
     /// `rule_items_missing`.

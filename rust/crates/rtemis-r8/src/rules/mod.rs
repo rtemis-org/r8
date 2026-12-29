@@ -52,6 +52,7 @@ mod guarded;
 mod items_missing;
 mod kernel;
 pub mod key_cells;
+mod no_column;
 pub mod parallel;
 pub(crate) mod parse;
 pub(crate) mod parse_fault;
@@ -79,6 +80,7 @@ pub use aggregate_na::{
 };
 pub use blocks::CellBounds;
 pub use items_missing::ItemsMissing;
+pub use no_column::{NoColumnRead, repeated as no_column_repeated};
 pub use rows_missing::{ChosenFor, MissingRows, RowsMissing, repeated as rows_missing_repeated};
 
 pub use closures::{Closures, of_function};
