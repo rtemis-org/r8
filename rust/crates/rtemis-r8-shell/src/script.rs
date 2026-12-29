@@ -1413,7 +1413,10 @@ pub(crate) mod tests {
         );
         let labs = "labs = read_table(\"L\")".replace(
             'L',
-            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files/labs.csv"),
+            &crate::tests::path_text(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/sessions/files/labs.csv"
+            )),
         );
         let write = format!("labs |> filter(age > @a) |> write_table(\"{csv}\")");
         let (message, ..) = saved(&["const a = 50", &labs, &write, "const a = 0"]).expect("a file");

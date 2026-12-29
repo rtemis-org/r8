@@ -709,7 +709,7 @@ mod tests {
             (
                 "args { x: File }",
                 &["--x=/nowhere/labs.csv"],
-                "/nowhere/labs.csv",
+                "There is no file `",
             ),
         ] {
             let refused = ran(text, words).map(|(_, said)| said).expect_err(text);
