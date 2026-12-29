@@ -222,9 +222,10 @@ class DeclaredMeta(type):
 @dataclass_transform(
     kw_only_default=True,
     frozen_default=True,
+    # `optional()` is none of them: a type checker then reads it as the field's default, and
+    # a call may leave the field out.
     field_specifiers=(
         _types.field,
-        _types.optional,
         _types.type_array,
         _types.type_btree_map,
         _types.type_character,

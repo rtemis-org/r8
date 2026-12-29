@@ -5,9 +5,7 @@
 //! scalars as `bool`, `i32`, `f64`, and `&str` (`String` as a result), bytes
 //! and vectors of logicals, integers, and doubles as slices borrowed for the
 //! call (`&[u8]`, `&[bool]`, `&[i32]`, `&[f64]`; `Vec<T>` as a result), and
-//! `option()` of one of these as `Option<T>`, as is a parameter whose default
-//! the function decides, which receives `None` where a call omits its
-//! argument. A parameter without a type, and one of any other type, is
+//! `option()` of one of these as `Option<T>`. A parameter without a type, and one of any other type, is
 //! `r8::Sexp`, an R value; `...` is `r8::Dots`. A declared constraint and a
 //! rule are written as a comment, since R8 checks them before the body runs.
 
@@ -122,20 +120,12 @@ pub fn function_signature(f: &FunctionDef) -> String {
             renamed = true;
         }
         taken.push(id.clone());
-        let decided = matches!(p, crate::ir::ParamDef::Full(q) if q.decided_default);
-        let ty = p
-            .ty()
-            .and_then(|t| rust_type(t, Place::Param))
-            .map(|t| if decided { format!("Option<{t}>") } else { t });
+        let ty = p.ty().and_then(|t| rust_type(t, Place::Param));
         if let Some(t) = p.ty() {
-            checks.push(if decided {
-                format!(
-                    "`{name}` is {}, or `None` where a call omits it and the body decides it",
-                    notation(t, &crate::problem::Neutral)
-                )
-            } else {
-                format!("`{name}` is {}", notation(t, &crate::problem::Neutral))
-            });
+            checks.push(format!(
+                "`{name}` is {}",
+                notation(t, &crate::problem::Neutral)
+            ));
         }
         if ty.is_none() {
             host.push(format!("`{name}`"));
@@ -243,7 +233,6 @@ mod tests {
             ty: Some(ty),
             default: None,
             host_default: None,
-            decided_default: false,
             compute: None,
             description: "".into(),
             columns_of: None,

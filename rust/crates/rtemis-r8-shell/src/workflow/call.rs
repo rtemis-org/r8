@@ -198,7 +198,7 @@ impl Session {
                 if takes_doubles(of.ty) {
                     to_doubles(&mut l);
                 }
-                if takes_list && !matches!(l, Literal::List(_) | Literal::Null) {
+                if takes_list && !matches!(l, Literal::List(_) | Literal::Null | Literal::Missing) {
                     return Err(one(l.kind()));
                 }
                 match l {
@@ -314,7 +314,7 @@ mod tests {
         session.set_script(&Path::new(FILES).join("align.r8"));
         let text = "workflow align(reads: Array<File>, report: File(format = \"csv\") = \
                     File(\"labs.csv\"), n: integer(min = 1) = 4, cutoff: double = 0.5, \
-                    index: optional(File) = missing) -> File {\n\
+                    index: optional(File) = nothing) -> File {\n\
                     program(\"a\", [reads, report, n, cutoff], stdout = output_file(\"a\"))\n}";
         let ran = session.run(text, &mut Transcript::default());
         ran.unwrap_or_else(|f| panic!("{}", f.error.headline));
@@ -377,8 +377,10 @@ mod tests {
             given("align([], n = nothing, index = File(\"<files>/low.csv\"))").expect("arguments");
         assert_eq!(basename(&none.0[4]), "low.csv");
         assert!(matches!(none.0[2], Cell::Integer(4)));
-        let left_out = given("align([], index = missing)").expect("arguments");
+        let left_out = given("align([], index = nothing)").expect("arguments");
         assert!(matches!(left_out.0[4], Cell::Absent));
+        let refused = given("align([], index = missing)").expect_err("refused");
+        assert_eq!(refused.1, "`index` must be a file.");
     }
 
     /// A whole double given for an integer is stored as one, with a message.

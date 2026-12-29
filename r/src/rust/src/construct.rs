@@ -500,7 +500,13 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
     use rtemis_r8::rules::Scalar;
     let inner = ft.present();
     let (element, items): (&FieldType, Vec<&Scalar>) = match (inner, v) {
-        (_, Scalar::Null) => return Ok(null_of(ft)),
+        // The result of a calculation is missing where its type admits it, and never absent.
+        (_, Scalar::Null) => {
+            return Ok(null_of(match ft {
+                FieldType::Option { inner } if inner.is_missing_whole() => inner,
+                t => t,
+            }));
+        }
         (FieldType::Vec { element, .. }, Scalar::Array(a)) => {
             (element.present(), a.iter().collect())
         }
@@ -670,14 +676,10 @@ pub(crate) fn null_of(ft: &FieldType) -> Robj {
 }
 
 /// The stored form of a valid value `x` of the field type `ft`, or `None`
-/// when `x` is in it; `NULL` at a scalar type that admits a missing value is stored as
-/// that value.
+/// when `x` is in it.
 pub(crate) fn normalize(x: SEXP, ft: &FieldType, lookup: &dyn TypeLookup) -> Result<Option<Robj>> {
     if is_null(x) {
-        return Ok(match ft {
-            FieldType::AllowMissing { inner } if inner.is_scalar() => Some(missing_value(inner)),
-            _ => None,
-        });
+        return Ok(None);
     }
     Ok(match ft {
         FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {

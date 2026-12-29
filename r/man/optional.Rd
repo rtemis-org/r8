@@ -7,34 +7,34 @@
 optional(type)
 }
 \arguments{
-\item{type}{An \code{r8_field_type} or an R8 type other than an atomic type: The
-type when present.}
+\item{type}{An \code{r8_field_type} or an R8 type: The type when present.}
 }
 \value{
 An \code{r8_field_type}.
 }
 \description{
-\code{optional(T)} states that a field, a parameter, a result, or an element
-takes a value of the type \code{T} or \code{NULL}, where the value of \code{T} is a whole
-object, such as a vector, a factor, a matrix, a table, or a struct. A field
-or a parameter of \code{optional(T)} that a call leaves out is \code{NULL}, and \code{NULL}
-is the one default that it takes. A field may declare who fills an absent
+\code{optional(T)} states that a field, a parameter, or a result takes a value of
+the type \code{T} or \code{NULL}, the absent value: \code{optional(type_double(min = 0))},
+\code{optional(type_vec(type_double()))}, or \code{optional(Patient)}. A field or a
+parameter of \code{optional(T)} that a call leaves out is \code{NULL}, and \code{NULL} is
+the one default that it takes. A field may declare who fills an absent
 value, with \code{\link[=field]{field()}}'s \code{compute} or \code{context}. Where another attached
 package exports a function \code{optional()}, the call is \code{R8::optional()}.
 }
 \details{
-One value of an atomic type, a logical, an integer, a double, a character, a
-date, a date-time, or a civil date-time, is missing as R's typed \code{NA}, such
-as \code{NA_real_}, which \code{allow_missing = TRUE} in the type's constructor admits:
-\code{type_double(min = 0, allow_missing = TRUE)}. A logical \code{NA} given for it is stored as
-the typed \code{NA}. \code{optional()} of an atomic type is refused with that call
-(\code{option_atomic}). The elements of a vector, the values of a map, and the
-cells of a table's column of such a type may be \code{NA}, and
-\code{type_factor(levels, allow_missing = TRUE)} admits \code{NA} among a factor's codes.
+\code{NULL} states that no value is given, and \code{NA} that a value is not known.
+\code{allow_missing = TRUE} in the constructor of an atomic or a factor type
+admits \code{NA}, such as \code{type_double(min = 0, allow_missing = TRUE)}, and a
+logical \code{NA} given for it is stored as the typed \code{NA}, such as \code{NA_real_}.
+A field of \code{optional(type_double(allow_missing = TRUE))} takes both.
+
+An element of a vector, a matrix, or an array, a value of a map, and a cell
+of a table's column are never absent, and \code{optional()} as the type of one is
+refused (\code{optional_misplaced}): \code{type_vec(type_double(allow_missing = TRUE))} declares a vector with missing elements.
 }
 \examples{
+optional(type_integer(min = 1L))
 optional(type_vec(type_double()))
-type_integer(min = 1L, allow_missing = TRUE)
-try(optional(type_integer(min = 1L)))
+optional(type_date(allow_missing = TRUE))
 
 }

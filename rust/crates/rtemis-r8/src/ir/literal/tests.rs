@@ -138,7 +138,7 @@ fn expected() -> Literal {
         ("civil", Literal::CivilDatetime(1_704_110_400_000_000)),
         (
             "f",
-            Literal::List(Box::new([s("b"), Literal::Null, s("a")])),
+            Literal::List(Box::new([s("b"), Literal::Missing, s("a")])),
         ),
         (
             "fo",
@@ -162,7 +162,7 @@ fn expected() -> Literal {
             "v",
             Literal::List(Box::new([
                 Literal::double(1.0),
-                Literal::Null,
+                Literal::Missing,
                 Literal::double(2.5),
             ])),
         ),
@@ -190,7 +190,7 @@ fn expected() -> Literal {
                 ),
             ])),
         ),
-        ("o", Literal::Null),
+        ("o", Literal::Missing),
         (
             "e",
             Literal::Variant {
@@ -274,7 +274,7 @@ fn a_document_builds_its_literal_by_type() {
     )));
     assert_eq!(
         Literal::from_tree(&na, &double, &doc).unwrap(),
-        Literal::Null
+        Literal::Missing
     );
     // A non-finite double reads from its string.
     for (text, x) in [

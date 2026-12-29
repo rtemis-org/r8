@@ -408,7 +408,7 @@ fn fields_of<'a>(
 
 /// The fields that `t`, a value of `ft`, leaves to their defaults.
 fn collect_defaults(l: &Literal, ft: &FieldType, lookup: &dyn TypeLookup, out: &mut Vec<Applied>) {
-    if matches!(l, Literal::Null) {
+    if !l.is_value() {
         return;
     }
     let named = |q: &QualifiedName, l: &Literal, out: &mut Vec<Applied>| {

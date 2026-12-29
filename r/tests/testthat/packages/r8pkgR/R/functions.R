@@ -49,15 +49,13 @@ tally <- R8::new_function(
     label = R8::arg(R8::type_character(), "n"),
     flags = R8::arg(R8::optional(R8::type_vec(R8::type_logical())), NULL),
     bytes = R8::arg(
-      R8::type_raw(),
-      NULL,
+      R8::optional(R8::type_raw()),
       description = "The bytes; three where omitted."
     ),
     na.rm = R8::arg(R8::type_logical(), FALSE),
     data = NULL,
     k = R8::arg(
-      R8::type_integer(),
-      NULL,
+      R8::optional(R8::type_integer()),
       description = "The count; the length of `x` where omitted."
     ),
     ...

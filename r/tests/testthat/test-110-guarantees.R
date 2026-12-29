@@ -169,16 +169,14 @@ test_that("a guarantee that no value can meet is refused before the body runs", 
 })
 
 test_that("a guarantee over a missing value has no answer, and names it", {
-  # `most` is NULL where omitted, a default that the function decides; `limit`
-  # is NA, the missing value of its type.
+  # `most` is NULL where omitted, the absent value of its type; `limit` is NA, the missing value of its type.
   below <- declare_in("gu12", {
     new_function(
       "below",
       function(
         x = arg(type_double()),
         most = arg(
-          type_double(),
-          NULL,
+          optional(type_double()),
           description = "The most; none where omitted."
         ),
         limit = arg(type_double(allow_missing = TRUE), NA)

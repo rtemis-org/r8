@@ -684,9 +684,6 @@ pub enum ArgValue {
     /// The parameter's constant default, a literal of its type, which the
     /// call omits.
     Default(Box<crate::ir::Literal>),
-    /// The parameter's default that the function decides, which the call
-    /// omits: the function receives the host's null.
-    Decided,
 }
 
 /// What the names of an expression are.
@@ -713,7 +710,7 @@ enum NoValue {
     Absent,
     /// A column of a table that a path reads as a vector of cells.
     Cells,
-    /// The type admits neither, or states nothing.
+    /// The type admits both or neither, or states nothing.
     Unstated,
 }
 
@@ -721,7 +718,7 @@ impl NoValue {
     fn of(ty: &FieldType) -> Self {
         match ty {
             t if t.admits_missing() => NoValue::Missing,
-            FieldType::Option { .. } => NoValue::Absent,
+            FieldType::Option { inner } if !inner.admits_missing() => NoValue::Absent,
             _ => NoValue::Unstated,
         }
     }
@@ -2876,10 +2873,6 @@ impl Compiler<'_> {
                     (Some(d), _) => out.push(CallArg {
                         name: pname.into(),
                         value: ArgValue::Default(d.clone()),
-                    }),
-                    (None, None) if full.decided_default => out.push(CallArg {
-                        name: pname.into(),
-                        value: ArgValue::Decided,
                     }),
                     (None, Some(_)) => {
                         return self.error(

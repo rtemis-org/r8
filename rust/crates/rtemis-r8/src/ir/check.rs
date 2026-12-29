@@ -14,7 +14,7 @@ use super::decl::{
     ColumnDef, FieldDef, FunctionDef, MethodDef, ParamDef, ReturnType, RuleDef, StructDef,
     TableDef, TraitDef, VariantKind,
 };
-use super::decl_error::{Bounds, DeclErrorKind, DeclErrorKind as K, Item, Owner};
+use super::decl_error::{Bounds, DeclErrorKind, DeclErrorKind as K, Item, Owner, Placed};
 use super::document::{IrDocument, TypeDef};
 use super::files;
 use super::types::{FieldType, Resolve};
@@ -1157,6 +1157,10 @@ impl Checker<'_> {
                 self.file_list(files::MUST_CONTAIN, must_contain, path);
             }
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
+                if let Some(inner) = option_of(element) {
+                    self.misplaced(inner, Placed::Element, &format!("{path}/element"));
+                    return;
+                }
                 let ok = element.split_missing().0.is_scalar();
                 if is_position(element) || !ok {
                     let ty = element.clone();
@@ -1185,7 +1189,7 @@ impl Checker<'_> {
                 {
                     self.report(path, K::BoundsInverted(Bounds::Length(*lo, *hi)));
                 }
-                self.field_type(element, &format!("{path}/element"), false);
+                self.part_type(element, Placed::Element, &format!("{path}/element"));
             }
             FieldType::AllowMissing { inner } => self.field_type(inner, path, false),
             FieldType::Option { inner } => {
@@ -1200,6 +1204,10 @@ impl Checker<'_> {
                 self.field_type(inner, &format!("{path}/inner"), false);
             }
             FieldType::SparseMatrix { element, .. } => {
+                if let Some(inner) = option_of(element) {
+                    self.misplaced(inner, Placed::Element, &format!("{path}/element"));
+                    return;
+                }
                 // An option admits a missing stored value; an entry that is not
                 // stored is zero.
                 let item = element.as_ref().present();
@@ -1210,11 +1218,11 @@ impl Checker<'_> {
             }
             FieldType::IndexMap { value, keys } => {
                 self.pattern(keys.pattern_text(), &format!("{path}/keys"));
-                self.field_type(value, &format!("{path}/value"), false);
+                self.part_type(value, Placed::MapValue, &format!("{path}/value"));
             }
             FieldType::BtreeMap { value, keys } => {
                 self.pattern(keys.pattern_text(), &format!("{path}/keys"));
-                self.field_type(value, &format!("{path}/value"), false);
+                self.part_type(value, Placed::MapValue, &format!("{path}/value"));
             }
             FieldType::Logical
             | FieldType::Raw
@@ -1243,6 +1251,21 @@ impl Checker<'_> {
                 }
             }
         }
+    }
+
+    /// The type `ty` of an element of an array or of a value of a map, `place`, which is
+    /// never absent.
+    fn part_type(&mut self, ty: &FieldType, place: Placed, path: &str) {
+        match option_of(ty) {
+            Some(inner) => self.misplaced(inner, place, path),
+            None => self.field_type(ty, path, false),
+        }
+    }
+
+    /// `optional(inner)` declared for a cell, an element, or a value of a map.
+    fn misplaced(&mut self, inner: &FieldType, place: Placed, path: &str) {
+        let inner = Box::new(inner.clone());
+        self.report(path, K::OptionalMisplaced { inner, place });
     }
 
     /// The faults of the list `items` of the type of a file or a directory
@@ -1561,7 +1584,6 @@ impl Checker<'_> {
             && q.ty.is_none()
             && q.default.is_none()
             && q.host_default.is_none()
-            && !q.decided_default
             && q.compute.is_none()
             && q.description.is_empty()
             && q.columns_of.is_none()
@@ -1576,12 +1598,7 @@ impl Checker<'_> {
         if q.dispatch && q.name == "..." {
             self.report(&format!("{path}/dispatch"), K::DispatchDots);
         }
-        if q.name == "..."
-            && (q.ty.is_some()
-                || q.default.is_some()
-                || q.host_default.is_some()
-                || q.decided_default)
-        {
+        if q.name == "..." && (q.ty.is_some() || q.default.is_some() || q.host_default.is_some()) {
             self.report(path, K::ParamDots);
         }
         if let Some(t) = &q.ty {
@@ -1632,16 +1649,13 @@ impl Checker<'_> {
         }
     }
 
-    /// The kind of a parameter's default: one of a value (`default`), a
-    /// default that the function decides (`decided_default`), with its rule in the
-    /// description, at a type that is no option, and, for a parameter
-    /// without a type, an expression of a host's language (`host_default`).
-    /// An option of a type other than a scalar takes `null` alone.
+    /// The kind of a parameter's default: a value (`default`), or, for a
+    /// parameter without a type, an expression of a host's language
+    /// (`host_default`). An option takes `null` alone.
     fn param_defaults(&mut self, q: &super::decl::Param, path: &str) {
         let kinds: Vec<&'static str> = [
             (q.default.is_some(), "default"),
             (q.host_default.is_some(), "host_default"),
-            (q.decided_default, "decided_default"),
         ]
         .into_iter()
         .filter(|(given, _)| *given)
@@ -1666,32 +1680,6 @@ impl Checker<'_> {
                     ty: Box::new(ty.clone()),
                 },
             );
-        }
-        if q.decided_default {
-            match &q.ty {
-                None => self.report(
-                    &format!("{path}/decided_default"),
-                    K::DecidedUntyped {
-                        param: q.name.to_string(),
-                    },
-                ),
-                Some(ty) if ty.nullable().is_some() => self.report(
-                    &format!("{path}/decided_default"),
-                    K::DecidedOption {
-                        param: q.name.to_string(),
-                        scalar: ty.is_missing_whole(),
-                    },
-                ),
-                Some(_) => {}
-            }
-            if q.description.trim().is_empty() {
-                self.report(
-                    &format!("{path}/description"),
-                    K::DecidedDescription {
-                        param: q.name.to_string(),
-                    },
-                );
-            }
         }
         if let (Some(ty), Some(d)) = (&q.ty, &q.default) {
             self.option_default(&q.name, ty, d, path);
@@ -1718,6 +1706,7 @@ impl Checker<'_> {
                 K::OptionDefault {
                     name: name.to_string(),
                     inner: inner.clone(),
+                    missing: matches!(default, crate::ir::Literal::Missing),
                 },
             );
         }
@@ -1747,7 +1736,10 @@ impl Checker<'_> {
         self.fields(&fields, &format!("{path}/columns"), FieldsAt::Column);
         self.rules(rules, &fields, Scope::Rows, &format!("{path}/rules"));
         for (i, c) in columns.iter().enumerate() {
-            if !is_column_type(&c.ty) {
+            if let Some(inner) = option_of(&c.ty) {
+                let place = Placed::Cell(c.name.to_string());
+                self.misplaced(inner, place, &format!("{path}/columns/{i}/type"));
+            } else if !is_column_type(&c.ty) {
                 self.report(
                     &format!("{path}/columns/{i}/type"),
                     K::TableColumn {
@@ -2206,6 +2198,17 @@ pub fn is_nominal(t: &FieldType) -> bool {
 /// type".
 pub(crate) const POSITION_COLUMN: &str =
     "`type_position()`; hold positions in a struct field of `type_vec(type_position())`";
+
+/// The type `T` of `optional(T)`. An option of a class of a host is none: its
+/// refusal is that of the class (`host_outside_option`).
+fn option_of(ty: &FieldType) -> Option<&FieldType> {
+    match ty {
+        FieldType::Option { inner } => {
+            (!matches!(**inner, FieldType::HostClass { .. })).then_some(inner)
+        }
+        _ => None,
+    }
+}
 
 /// `true` for `type_position()`, which may admit a missing value.
 pub(super) fn is_position(ty: &FieldType) -> bool {

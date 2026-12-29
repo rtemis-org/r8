@@ -936,32 +936,21 @@ fn r8_ft_r(kind: &str) -> extendr_api::Result<Robj> {
     Ok(field_type_list(&t))
 }
 
-/// Whether the field type `x` of R is of an atomic kind.
-fn is_atomic_type(x: SEXP) -> bool {
-    crate::rview::list_member(x, "kind")
-        .and_then(crate::rview::first_string)
-        .is_some_and(|k| build::ATOMIC_KINDS.contains(&&*k))
-}
-
-/// Whether `x` is a field type of `optional()`, whose missing value is `NULL`.
-pub(crate) fn is_whole_option(x: SEXP) -> bool {
+/// Whether `x` is a field type of `optional()`, whose absent value is `NULL`.
+pub(crate) fn is_option(x: SEXP) -> bool {
     inherits(x, "r8_field_type")
-        && crate::rview::list_member(x, "inner").is_some_and(|inner| !is_atomic_type(inner))
+        && crate::rview::list_member(x, "kind")
+            .and_then(crate::rview::first_string)
+            .is_some_and(|k| &*k == "option")
 }
 
-/// `optional()`, which refuses an atomic type with its own call and
-/// `allow_missing = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
-/// type of an atomic kind is read, since a container may hold a large type.
+/// `optional()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_ft_option(r#type: Robj) -> Robj {
     let built = (|| {
         let inner = element(unsafe { r#type.get() })?;
-        let x = unsafe { inner.get() };
-        if is_atomic_type(x) || crate::rview::list_member(x, "inner").is_some_and(is_atomic_type) {
-            build::check_option(&field_type(x)?)?;
-        }
         Ok(container(
             "option",
             &[("inner", Some(Member::Object(&inner)))],

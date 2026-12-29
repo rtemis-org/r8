@@ -1985,14 +1985,23 @@ impl<'l> Validator<'l, '_> {
         self.report_with("missing_value", path, expected, None, None, suggestion);
     }
 
-    /// [`Validator::value`] of a type whose nesting is counted.
+    /// Checks `v`, the value of an entry of a map, of the type `ft`. The host's null there is
+    /// the missing value of a type that admits it, as an entry is never absent.
+    fn entry<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) {
+        if !(ft.is_missing_whole() && v.is_absent()) {
+            self.value(ft, v, path);
+        }
+    }
+
+    /// [`Validator::value`] of a type whose nesting is counted. An option and a type that
+    /// admits a missing value are read here, apart from the types that [`Validator::whole`]
+    /// reads, whose frame is large: a value that nests holds one of those a level.
     fn value_of<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) {
         match ft {
             FieldType::Option { inner } => {
-                if !v.is_absent() {
+                if !v.is_absent_of(inner) {
                     self.value(inner, v, path);
                 }
-                return;
             }
             FieldType::AllowMissing { inner } if inner.is_scalar() => {
                 // `NaN` is a missing value of a double.
@@ -2001,13 +2010,20 @@ impl<'l> Validator<'l, '_> {
                 };
                 if v.is_null_of(inner) {
                     self.nan_as_missing(inner, v, 1, path);
+                } else if v.is_absent() {
+                    // The host's null: a value of the type is there, or it is missing.
+                    self.absent(ft, path, None);
                 } else if !is_nan() {
                     self.value(inner, v, path);
                 }
-                return;
             }
-            _ => {}
+            _ => self.whole(ft, v, path),
         }
+    }
+
+    /// Checks `v`, a value of the type `ft`, which is no option and no type of one value that
+    /// admits a missing one.
+    fn whole<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) {
         if v.is_absent() {
             self.absent(ft, path, None);
             return;
@@ -2524,7 +2540,7 @@ impl<'l> Validator<'l, '_> {
                     seen.insert(k.clone(), i);
                 }
                 self.key(keys, &k, &name);
-                self.value(value, x, &P::Raw(&at, "/value"));
+                self.entry(value, x, &P::Raw(&at, "/value"));
             } else {
                 if check_order {
                     unsorted |= previous
@@ -2548,7 +2564,7 @@ impl<'l> Validator<'l, '_> {
                     self.duplicate_key(&k, &p);
                 }
                 self.key(keys, &k, &p);
-                self.value(value, x, &p);
+                self.entry(value, x, &p);
             }
         });
         self.covered -= u32::from(covered);
@@ -4315,7 +4331,7 @@ impl<'l> Validator<'l, '_> {
                     self.replay(o.default_faults(index), path);
                     by_default.get_or_insert_with(|| vec![false; fields.len()])[index] = true;
                 }
-            } else if x.is_absent() && !option {
+            } else if x.is_absent() && !takes_null(x, &f.ty) {
                 // A host's null is a value, which a field of a type other
                 // than an option lacks; the member is omitted to take a
                 // default, as in a document of a call.
@@ -4953,6 +4969,17 @@ pub(crate) struct DefaultsFound {
     pub over: Box<[Option<Box<[ValueError]>>]>,
 }
 
+/// `(x, type) -> bool`: whether the null `x` stands for a value of a field of the type `ty`:
+/// any null at an option, and the missing value at an atomic type that admits it. A host's
+/// own null, such as Python's `None`, is absent and none of the second.
+fn takes_null<'a, A: Access<'a>>(x: A, ty: &FieldType) -> bool {
+    match ty {
+        FieldType::Option { .. } => true,
+        FieldType::AllowMissing { inner } => inner.is_scalar() && x.is_null_of(inner),
+        _ => false,
+    }
+}
+
 /// The faults of each default of `fields`, and the outcome of each rule of
 /// `rules` that reads only fields with a default or of an option, over
 /// the defaults: what the compile of a type finds for
@@ -4995,7 +5022,7 @@ pub(crate) fn defaults_found(
                 let mut l = match &f.default {
                     Some(d) => (**d).clone(),
                     None if f.is_required() => return None,
-                    None => crate::ir::Literal::Null,
+                    None => f.ty.no_value(),
                 };
                 l.fill_defaults(&f.ty, lookup);
                 Some((Box::from(f.name.as_str()), l))

@@ -71,32 +71,28 @@ arg_default <- function(default) {
 #' such as `arg(type_double(min = 0), 1)`.
 #'
 #' @section Defaults:
-#' A typed parameter without a default is required. Its default is one of
-#' three kinds:
+#' A typed parameter without a default is required, except one of
+#' [optional()]. Its default is one of two kinds:
 #'
 #' - A value of its type, a constant such as `500L`, `"gini"`, or `c(1, 2)`,
 #'   which the formals show in its stored form: `n_trees =
-#'   arg(type_integer(min = 1L), 500)` gives `n_trees = 500L`.
-#' - `NULL`, with a `description` that states its rule, for a default that the
-#'   function decides: `mtry = arg(type_integer(min = 1L), NULL, description =
-#'   "...")` shows `mtry = NULL`. The body receives `NULL` where a call omits
-#'   the argument or gives `NULL`, and decides the value, as in `if
-#'   (is.null(mtry)) mtry <- ...`; a value given is checked against the type,
-#'   so `mtry = NA_integer_` is refused.
-#' - At an option of a scalar type, its missing value `NA`, or a value of the
-#'   type: `min_gain = arg(type_double(allow_missing = TRUE), NA)` shows `min_gain =
-#'   NA_real_`, and the body tests it with `is.na()`. At an option of another
-#'   type, such as `optional(type_vec(type_double()))`, the one default is
-#'   `NULL`, the option's value null.
+#'   arg(type_integer(min = 1L), 500)` gives `n_trees = 500L`. The missing
+#'   value `NA` is one where the type admits it: `min_gain =
+#'   arg(type_double(allow_missing = TRUE), NA)` shows `min_gain = NA_real_`,
+#'   and the body tests it with `is.na()`.
+#' - `NULL`, the absent value, at a parameter of [optional()], whose one
+#'   default it is: `mtry = arg(optional(type_integer(min = 1L)))` shows
+#'   `mtry = NULL`, as `arg(optional(type_integer(min = 1L)), NULL)` does. The
+#'   body receives `NULL` where a call leaves the argument out or gives `NULL`,
+#'   and can set the value itself, as in `if (is.null(mtry)) mtry <- ...`,
+#'   whose rule the `description` states. A value given is checked against the
+#'   type, so `mtry = NA_integer_` is refused.
 #'
-#' `NULL` given at a call means the argument not given wherever `NULL` is no
-#' value of the parameter's type: it takes a value as the default, so
-#' `f(n_trees = NULL)` gives `500L` and `f(min_gain = NULL)` gives `NA_real_`;
-#' the body receives it where the function decides the default; and it is a
-#' missing required argument, `missing_argument`, where the parameter has no
-#' default. A parameter of [optional()] takes `NULL` as a value, and as its
-#' default where it states none: `arg(optional(T))` and
-#' `arg(optional(T), NULL)` are one declaration.
+#' At a parameter of any other type, `NULL` as the default is refused
+#' (`default_null`), and `NULL` given at a call means the argument not given:
+#' it takes the default, so `f(n_trees = NULL)` gives `500L` and
+#' `f(min_gain = NULL)` gives `NA_real_`, and it is a missing required
+#' argument, `missing_argument`, where the parameter has no default.
 #'
 #' At an atomic type with `allow_missing = TRUE` whose default is a value, such as `gain =
 #' arg(type_double(allow_missing = TRUE), 0.5)`, R's `NULL` and Python's `None`
@@ -108,7 +104,7 @@ arg_default <- function(default) {
 #'
 #' A typed parameter takes no default that R alone evaluates: `n =
 #' arg(type_integer(), length(x))` is refused, with the form `n =
-#' arg(type_integer(), NULL, description = "...")` and the line `if
+#' arg(optional(type_integer()), description = "...")` and the line `if
 #' (is.null(n)) n <- length(x)` in the body. A parameter without a type keeps a
 #' default written in R, such as `n = length(x)` in [params()], evaluated at
 #' each call that omits the argument. `arg(default = expr)` gives a parameter

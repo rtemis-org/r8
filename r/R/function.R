@@ -89,8 +89,8 @@
 #' guarantees, return type, help page, and [r8to_json_schema()]. Each call checks and converts the
 #' arguments, evaluates every parameter, the default of an untyped parameter
 #' written in R included, and passes the values to the Rust function in the
-#' order of the parameters, `...` as a list, and `NULL` of a default that the
-#' function decides as `None` of its `Option<T>`; the result is checked as an R
+#' order of the parameters, `...` as a list, and `NULL` of a
+#' parameter of [optional()] as `None` of its `Option<T>`; the result is checked as an R
 #' body's is. An error that the Rust
 #' function returns is an `r8_compiled_error`. When the package loads, R8
 #' compares the Rust function's signature with the declaration

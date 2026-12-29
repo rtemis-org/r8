@@ -413,7 +413,7 @@ pub fn field_default_null(
         K::DefaultNull {
             param: field.to_string(),
             missing,
-            whole: (!missing && !ty.is_scalar() && !in_table).then(|| Box::new(ty.clone())),
+            whole: (!missing && !in_table).then(|| Box::new(ty.clone())),
         },
     ))
 }
@@ -639,25 +639,16 @@ pub struct Param {
     pub ty: Option<FieldType>,
     /// The parameter's default, a literal of its type ([`Literal`]), for a
     /// typed parameter: a value of its type, or [`Literal::Null`] at a
-    /// parameter of type `option()`, which is the missing value of an option
-    /// of a scalar type and no value of an option of another type, whose one
-    /// default it is. At a workflow's parameter of a file or of a directory it holds the
+    /// parameter of type `option()`, whose one default is absence. At a workflow's parameter of a file or of a directory it holds the
     /// arguments of the call that makes the value ([`crate::ir::FileCall`]), which is no
-    /// value yet. A parameter with none of `default`, `decided_default`,
-    /// and `host_default` is required.
+    /// value yet. A parameter with neither `default` nor `host_default` is
+    /// required.
     pub default: Option<Box<Literal>>,
     /// The parameter's default as an expression of one host's language,
     /// evaluated at each call that omits the argument, for a parameter
     /// without a type. A call from that host may omit the argument; a call
     /// from any other host supplies it.
     pub host_default: Option<HostDefault>,
-    /// The function decides the value of the argument where a call omits
-    /// it: the body receives the host's null (R's `NULL`, Python's `None`)
-    /// and decides the value from the other arguments and the system it
-    /// runs on, by the rule that `description` states. A parameter so
-    /// marked has a type that is no option, a description, and no other
-    /// default; the IR holds no expression of the value.
-    pub decided_default: bool,
     /// The parameter's default as an expression of the rule dialect over the
     /// typed parameters, which every host evaluates the same; reserved, and
     /// refused by the check.
@@ -676,61 +667,48 @@ pub enum NullArgument {
     /// A value: the null of the parameter's option, or, at a parameter
     /// without a type, the host's null itself.
     Value,
-    /// The argument not given: the parameter's default where it has a
-    /// value as its default, the host's null that the function's body
-    /// receives where the function decides it (`decided_default`), and a
-    /// missing required argument where it has no default.
+    /// The argument not given: the parameter's default, or a missing
+    /// required argument where it has none.
     NotGiven,
 }
 
 impl Param {
-    /// The parameter has none of `default`, `decided_default`, and
-    /// `host_default`, and a call gives its argument
+    /// The parameter has neither `default` nor `host_default`, and a call gives its argument
     /// ([`crate::diagnostic::relations::argument_missing`]).
     pub fn is_required(&self) -> bool {
-        self.default.is_none() && self.host_default.is_none() && !self.decided_default
+        self.default.is_none() && self.host_default.is_none()
     }
 
     /// What the host's null given as this parameter's argument means: a
     /// value where the parameter's type is an option whose null the host's
     /// null spells, or where it has no type, and the argument not given
-    /// otherwise. `scalar_null`: the host's null is the null of an option of
-    /// a scalar type, as Python's `None` is; R's `NULL` is not, since R spells
-    /// that null `NA`.
-    pub fn null_argument(&self, scalar_null: bool) -> NullArgument {
+    /// otherwise.
+    pub fn null_argument(&self) -> NullArgument {
         match &self.ty {
             None => NullArgument::Value,
             Some(FieldType::Option { .. }) => NullArgument::Value,
-            Some(ty) if scalar_null && ty.is_missing_whole() => NullArgument::Value,
             Some(_) => NullArgument::NotGiven,
         }
     }
 }
 
 /// The default of the parameter `param` of type `ty`, declared at `path`,
-/// whose default is the host's null: the null of `ty`'s option, or `None`
-/// where `ty` is no option and the function decides the default
-/// (`decided_default`). `scalar_null`: the host's null is the null of an
-/// option of a scalar type, as Python's `None` is; R's `NULL` is not, and as
-/// the default of an option of a scalar type it is refused (`default_null`),
-/// since R spells that null `NA` ([`Param::null_argument`]).
-pub fn null_default(
-    ty: &FieldType,
-    scalar_null: bool,
-    param: &str,
-    path: &str,
-) -> Result<Option<Literal>, DeclError> {
+/// whose default is the host's null: the absent value of an option, and the
+/// null of a semi-structured value. Another type refuses it
+/// (`default_null`) with `optional()` of the type to write, or, at a type that
+/// admits a missing value, with that value.
+pub fn null_default(ty: &FieldType, param: &str, path: &str) -> Result<Literal, DeclError> {
+    let missing = ty.is_missing_whole();
     match ty {
-        ty if !scalar_null && ty.is_missing_whole() => Err(DeclError::of_kind(
+        FieldType::Option { .. } | FieldType::SemiStructured => Ok(Literal::Null),
+        _ => Err(DeclError::of_kind(
             path,
             K::DefaultNull {
                 param: param.to_string(),
-                missing: true,
-                whole: None,
+                missing,
+                whole: (!missing).then(|| Box::new(ty.clone())),
             },
         )),
-        ty if ty.nullable().is_some() => Ok(Some(Literal::Null)),
-        _ => Ok(None),
     }
 }
 
@@ -786,7 +764,6 @@ impl From<Param> for ParamDef {
             && p.ty.is_none()
             && p.default.is_none()
             && p.host_default.is_none()
-            && !p.decided_default
             && p.compute.is_none()
             && p.description.is_empty()
             && p.columns_of.is_none()

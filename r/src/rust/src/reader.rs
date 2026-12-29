@@ -93,8 +93,8 @@ pub(crate) fn names_of(x: SEXP) -> Vec<String> {
 /// The default `x` of `name`, a field or parameter of type `ty`, as the
 /// literal of its type (`rtemis_r8::ir::Literal::of()`): an R value of the
 /// type, read through the value-access trait after validation.
-/// `NULL` at an option, and `NULL` and the missing value, R's `NA` of any type included, at
-/// a scalar type that admits it are [`Literal::Null`].
+/// `NULL` at an option is [`Literal::Null`], and `NA`, of any type, at a scalar type that
+/// admits it is [`Literal::Missing`].
 pub(crate) fn default_value(
     x: SEXP,
     ty: &FieldType,
@@ -103,11 +103,11 @@ pub(crate) fn default_value(
     name: &str,
 ) -> Read<Literal> {
     match ty {
-        ty if is_null(x) && ty.nullable().is_some() => Ok(Literal::Null),
+        FieldType::Option { .. } if is_null(x) => Ok(Literal::Null),
         FieldType::AllowMissing { inner }
             if inner.is_scalar() && crate::rview::missing_one(x, inner) =>
         {
-            Ok(Literal::Null)
+            Ok(Literal::Missing)
         }
         FieldType::Option { inner } => {
             default_value(x, inner, lookup, path, name).map_err(DeclError::of_option)
@@ -731,7 +731,7 @@ fn struct_formals(
 fn missing_shown(f: &FieldDef) -> Option<Robj> {
     use rtemis_r8::ir::Literal;
     match (&f.ty, f.default.as_deref()) {
-        (FieldType::AllowMissing { inner }, None | Some(Literal::Null))
+        (FieldType::AllowMissing { inner }, None | Some(Literal::Missing))
             if inner.is_scalar() && !f.is_required() =>
         {
             Some(crate::construct::missing_formal(inner))
@@ -915,9 +915,7 @@ pub(crate) fn read_back(
     let value = evaluated(text).ok_or(DefaultUnwritable::NotEvaluated)?;
     let back = match context {
         DefaultContext::Parameter if is_null(unsafe { value.get() }) => {
-            rtemis_r8::ir::null_default(ty, false, "", "")
-                .ok()
-                .flatten()
+            rtemis_r8::ir::null_default(ty, "", "").ok()
         }
         _ => default_value(unsafe { value.get() }, ty, lookup, "", "").ok(),
     };

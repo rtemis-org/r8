@@ -8,11 +8,12 @@ use std::io::Write;
 use std::path::Path;
 
 use super::{
-    Buffer, Form, HEAD, NA_REAL, Nest, R8dError, STAGE, Step, TRAILER, column_place, decode_footer,
-    encode_footer, is_scalar, place_of, pointer,
+    ABSENT, Buffer, Form, HEAD, MISSING, NA_REAL, Nest, PRESENT, R8dError, STAGE, Step, TRAILER,
+    column_place, decode_footer, encode_footer, is_scalar, place_of, pointer,
 };
 use crate::access::{
-    Access, Dimnames, Form as HostForm, HostZone, MISSING_CODE, Storage, Unnamed, column_type,
+    Access, Dimnames, Form as HostForm, HostZone, MISSING_CODE, State, Storage, Unnamed,
+    column_type, state_at,
 };
 use crate::file::{Replacement, WriteError, page_stem, table_format};
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef};
@@ -566,25 +567,30 @@ impl<'l, S: Write> Describe<'l, S> {
         match ft {
             // The byte states whether a value stands here. A factor's missing values are
             // among its codes.
-            FieldType::AllowMissing { inner } if inner.is_scalar() => {
-                let is_present = !v.is_null_of(inner);
-                self.desc.u8(u8::from(is_present));
-                match is_present {
-                    true => self.node(inner, v),
-                    false => Ok(()),
+            FieldType::AllowMissing { inner } if inner.is_scalar() => match state_at(v, ft) {
+                State::Value => {
+                    self.desc.u8(PRESENT);
+                    self.node(inner, v)
                 }
-            }
+                _ => {
+                    self.desc.u8(MISSING);
+                    Ok(())
+                }
+            },
             FieldType::Option { inner } => {
-                if v.is_absent() {
-                    self.desc.u8(0);
+                if v.is_absent_of(inner) {
+                    self.desc.u8(ABSENT);
                     return Ok(());
+                }
+                if inner.is_missing_whole() {
+                    return self.node_of(inner, v);
                 }
                 if matches!(**inner, FieldType::HostClass { .. }) {
                     self.host_only.push(pointer(&self.path));
-                    self.desc.u8(0);
+                    self.desc.u8(ABSENT);
                     return Ok(());
                 }
-                self.desc.u8(1);
+                self.desc.u8(PRESENT);
                 self.node(inner, v)
             }
             FieldType::HostClass { .. } => {

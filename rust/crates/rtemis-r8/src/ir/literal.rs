@@ -37,9 +37,12 @@ pub type Members = Box<[(Box<str>, Literal)]>;
 /// A value of the IR in R8's kinds.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Literal {
-    /// No value, by its position: the `null` of a member, which is the
-    /// missing value of an option, or a missing item of a sequence.
+    /// No value: the absent value of an option, the names of a dimension without names, or
+    /// the null of a value of `type_semi_structured()`.
     Null,
+    /// The missing value of a type that admits one: that of an atomic type, or a missing item
+    /// of a sequence.
+    Missing,
     /// A value of `type_logical()`.
     Logical(bool),
     /// A whole number of R8's integer domain, -2147483647 to 2147483647: a
@@ -178,11 +181,17 @@ impl Literal {
         members.iter().find(|(k, _)| &**k == name).map(|(_, x)| x)
     }
 
+    /// Whether the literal is a value, neither [`Literal::Null`] nor [`Literal::Missing`].
+    pub fn is_value(&self) -> bool {
+        !matches!(self, Literal::Null | Literal::Missing)
+    }
+
     /// The kind of the literal, for a message: "null", "an integer", and so
     /// on.
     pub fn kind(&self) -> &'static str {
         match self {
             Literal::Null => "null",
+            Literal::Missing => "a missing value",
             Literal::Logical(_) => "a logical",
             Literal::Integer(_) => "an integer",
             Literal::Double(_) => "a double",

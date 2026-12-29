@@ -47,8 +47,8 @@ use super::search::{Items, SCAN, Searches};
 use super::sought::Sought;
 use super::ty::{Ty, TypeLookup};
 use crate::access::{
-    Access, Dense, Dimnames, Names, Read, SemiNode, Sparse, Table, absent_at, infer_column_type,
-    valid_civil_datetime, valid_date, valid_posixct,
+    Access, Dense, Dimnames, Names, Read, SemiNode, Sparse, State, Table, absent_at,
+    infer_column_type, state_at, valid_civil_datetime, valid_date, valid_posixct,
 };
 use crate::canonical::{
     civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
@@ -879,7 +879,9 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 let element = matches!(root, Root::Element(_)) && steps.is_empty();
                 let missing = self.var_as(*root, steps, |cur, ty| {
                     let atomic = element && ty.is_some_and(|t| t.present().is_scalar());
-                    present(Scalar::Bool(atomic || !cur.is_absent()))
+                    let state = ty.map(|t| state_at(cur, t));
+                    let is_null = cur.is_absent() && state != Some(State::Missing);
+                    present(Scalar::Bool(atomic || !is_null))
                 });
                 matches!(missing, Ok(Ok(Val::V(Scalar::Bool(true)))))
             }
@@ -889,6 +891,23 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             },
             _ => true,
         }
+    }
+
+    /// `e -> state?`: what the field that `e` names holds, where its type admits an absent
+    /// and a missing value, which `is_nothing()` and `is_missing()` tell apart. `None` for any
+    /// other expression, whose type states which of the two it lacks.
+    fn of_both(&self, e: &Expr) -> Option<State> {
+        let (root, steps) = match e {
+            Expr::Var { root, steps } => (*root, steps),
+            Expr::Kept { part, .. } if self.exit.is_none() => return self.of_both(part),
+            _ => return None,
+        };
+        let mut state = None;
+        let _ = self.var_as(root, steps, |cur, ty| {
+            state = ty.filter(|t| t.holds_both()).map(|t| state_at(cur, t));
+            Ok(Err(Absent))
+        });
+        state
     }
 
     /// The value of a path as `last` gives it of the value read at its end and
@@ -1030,7 +1049,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     present(Scalar::Bool(factor_is_na(a, ft)?))
                 }
                 Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
-                Err(Absent) => present(Scalar::Bool(true)),
+                Err(Absent) => present(Scalar::Bool(self.of_both(inner) != Some(State::Absent))),
             },
             Expr::IsNan(inner) => match self.eval(inner)? {
                 Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
@@ -1039,7 +1058,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             // `is.null()` asks whether an open table has the column.
             Expr::IsNull(inner) => present(Scalar::Bool(match self.eval(inner) {
                 Err(e) if matches!(*e, EvalError::NoColumn { .. }) => true,
-                v => v?.is_err(),
+                v => v?.is_err() && self.of_both(inner) != Some(State::Missing),
             })),
             Expr::IsVariant {
                 value,

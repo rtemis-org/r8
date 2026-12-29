@@ -19,8 +19,7 @@ clip_of <- function(ns) {
         lo = arg(type_double(), 0, description = "The lower bound."),
         hi = arg(type_double()),
         n = arg(
-          type_integer(),
-          NULL,
+          optional(type_integer()),
           description = "The count of `x`; its length where omitted."
         ),
         w = arg(optional(Range)),
@@ -91,7 +90,7 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
       function(
         x = arg(type_vec(type_double()), description = "The values."),
         lo = arg(type_double(), 0),
-        n = arg(type_integer(), NULL, description = "The length of `x`."),
+        n = arg(optional(type_integer()), description = "The length of `x`."),
         z = arg(type_double(allow_missing = TRUE), NA)
       ) {
         x
@@ -109,7 +108,9 @@ test_that("r8to_json_schema() writes the schema of a function's arguments", {
   has('"description":"Thevalues."')
   # A double's default is written with its fraction.
   has('"lo":{"type":"number","default":0.0}')
-  has('"x-r8":{"decided_default":true}')
+  has(
+    '{"type":"null"}],"description":"Thelengthof`x`.","default":null}'
+  )
   has('"z":{"anyOf":[{"type":"number"},{"type":"null"}],"default":null}')
   dots <- declare_in("call2", {
     new_function("dots", function(x = arg(type_double()), ...) x)
@@ -141,21 +142,20 @@ test_that("r8check_call() reports every problem of a document", {
     )
   )
   # The rules, with a constant default of an omitted argument; a rule over an
-  # argument whose value the function decides is unchecked.
+  # absent argument holds.
   rules <- r8check_call(
     list(clip),
     doc_of("call3", '{"x": [1], "hi": -1, "w": null}')
   )
   expect_identical(rules[["code"]], "rule_violation")
   expect_identical(rules[["rule"]], "order")
-  expect_identical(attr(rules, "unchecked")[["rule"]], "count")
-  # A call that holds has no rows, and its unchecked rules apart.
+  expect_identical(NROW(attr(rules, "unchecked")), 0L)
+  # A call that holds has no rows.
   held <- r8check_call(
     list(clip),
     doc_of("call3", '{"x": [1], "hi": 1, "w": null}')
   )
   expect_identical(nrow(held), 0L)
-  expect_identical(attr(held, "unchecked")[["code"]], "rule_unchecked")
   # A name from the document is written with its control characters escaped
   # and cut.
   long <- r8check_call(
@@ -217,8 +217,7 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
   )
   expect_match(conditionMessage(e), "`hi` is required.", fixed = TRUE)
   expect_identical(e[["problems"]][["code"]], "missing_argument")
-  # A rule over an argument whose value the function decides holds where the
-  # call omits it, and the body decides the value.
+  # A rule over an absent argument holds, and the body gives the value.
   out <- r8call_from_json(
     list(clip),
     doc_of("call4", '{"x": [], "hi": 1, "w": null}')
@@ -233,33 +232,19 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
     ),
     class = "r8_error_value_problems_argument"
   )
-  expect_identical(
-    e[["problems"]][["path"]],
-    c("/arguments/lo", "/arguments/n")
-  )
+  expect_identical(e[["problems"]][["path"]], "/arguments/lo")
   expect_match(
     conditionMessage(e),
     "omit `lo` to take its default",
-    fixed = TRUE
-  )
-  expect_match(
-    conditionMessage(e),
-    "omit `n`, whose value the function decides",
     fixed = TRUE
   )
   # Each problem's sentence states the omission as an action, and the column
   # `suggestion` holds a nearest name alone.
   expect_identical(
     e[["problems"]][["message"]],
-    c(
-      "`lo` must be a number; omit `lo` to take its default.",
-      "`n` must be an integer; omit `n`, whose value the function decides."
-    )
+    "`lo` must be a number; omit `lo` to take its default."
   )
-  expect_identical(
-    e[["problems"]][["suggestion"]],
-    c(NA_character_, NA_character_)
-  )
+  expect_identical(e[["problems"]][["suggestion"]], NA_character_)
 })
 
 test_that("r8call_to_json() writes a document that reads back", {
@@ -358,7 +343,10 @@ test_that("r8call_to_json() signals the message of the call that it writes", {
     fn <- eval(bquote(function(
       v = arg(type_vec(type_double())),
       n = arg(type_integer()),
-      w = arg(type_btree_map(type_double()), NULL, description = "Weights."),
+      w = arg(
+        optional(type_btree_map(type_double())),
+        description = "Weights."
+      ),
       verbosity = arg(
         type_integer(min = 0L, whole_doubles = TRUE),
         .(default),
@@ -381,12 +369,10 @@ test_that("r8call_to_json() signals the message of the call that it writes", {
   expect_identical(same(f, 1:3, 2), 1L)
   expect_identical(same(f, n = 2, w = c(b = 2, a = 1), v = 1:3), 1L)
   expect_identical(same(f, c(1, 2), 2L), 0L)
-  # The parameter `verbosity` of the function: given, a default
-  # of 0, and a default that the function decides, which is 1.
+  # The parameter `verbosity` of the function: given, and a default of 0.
   expect_identical(same(f, 1:3, 2, verbosity = 0), 0L)
   expect_identical(same(f, 1:3, 2, verbosity = 2L), 1L)
   expect_identical(same(verbose("quiet", 0L), 1:3, 2), 0L)
-  expect_identical(same(verbose("decides", NULL), 1:3, 2), 1L)
   # A function without the parameter signals its changes.
   g <- declare_in("call8", {
     new_function("g", function(x = arg(type_double())) x)

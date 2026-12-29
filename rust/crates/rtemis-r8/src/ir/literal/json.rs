@@ -119,7 +119,7 @@ impl Writer<'_> {
         };
         let lookup = self.lookup;
         match (ft, l) {
-            (_, Literal::Null) => Ok(Tree::Null),
+            (_, Literal::Null | Literal::Missing) => Ok(Tree::Null),
             (FieldType::Option { inner } | FieldType::AllowMissing { inner }, _) => {
                 self.write(l, inner)
             }
@@ -159,7 +159,7 @@ impl Writer<'_> {
                 .iter()
                 .enumerate()
                 .map(|(i, x)| match x {
-                    Literal::Null => Ok(Tree::Null),
+                    Literal::Null | Literal::Missing => Ok(Tree::Null),
                     Literal::Character(s) => Ok(text(s)),
                     other => Err(LiteralError::new(Reason::Kind {
                         expected: "a level",
@@ -399,7 +399,8 @@ impl Writer<'_> {
         }
     }
 
-    /// The members of a record of `fields`, in the literal's order.
+    /// The members of a record of `fields`, in the literal's order. An absent member is left
+    /// out where a `null` is the missing value of the field's type.
     fn fields(
         &self,
         fields: &[FieldDef],
@@ -409,11 +410,15 @@ impl Writer<'_> {
         // each member's field without a scan of the fields.
         let index = crate::name_index::NameIndex::new(fields.len());
         m.iter()
-            .map(|(k, x)| {
+            .filter_map(|(k, x)| {
                 let Some(i) = index.find(k, |i| fields[i].name.as_str()).first() else {
-                    return Err(Reason::UnknownMember(k.clone()).into());
+                    return Some(Err(Reason::UnknownMember(k.clone()).into()));
                 };
-                Ok((k.clone(), self.member(x, &fields[i].ty, k)?))
+                let ty = &fields[i].ty;
+                if matches!(x, Literal::Null) && ty.holds_both() {
+                    return None;
+                }
+                Some(self.member(x, ty, k).map(|x| (k.clone(), x)))
             })
             .collect()
     }

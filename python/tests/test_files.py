@@ -279,7 +279,7 @@ def test_a_field_that_python_does_not_build(tmp_path: Path) -> None:
 def test_a_missing_value_is_not_read_as_none(tmp_path: Path) -> None:
     vector = {"kind": "vec", "element": {"kind": "double", "allow_missing": True}}
     declared = [struct("Gaps", field("x", vector), field("y", OPTION, default=1.0))]
-    value = {"x": [1.0, None, 3.0], "y": None}
+    value = {"x": [1.0, None, 3.0], "y": r8.missing}
     x = r8.read(far_file(tmp_path / "gaps.r8d", "far::Gaps", value, declared))
     assert repr(x.x) == "Vec([1.0, missing, 3.0])"
     assert x.x[0] == 1.0 and x.x[2] == 3.0
@@ -291,7 +291,7 @@ def test_a_field_takes_and_gives_the_missing_value(tmp_path: Path) -> None:
     vector = {"kind": "vec", "element": {"kind": "double"}}
     ldl = {"kind": "option", "inner": vector}
     fields = [field("bmi", OPTION), field("ldl", ldl), field("age", "integer")]
-    value = {"bmi": None, "ldl": None, "age": 1}
+    value = {"bmi": r8.missing, "ldl": None, "age": 1}
     file = far_file(tmp_path / "x.r8d", "far::Visit", value, [struct("Visit", *fields)])
     x: Any = r8.read(file)
     assert x.bmi is r8.missing and x.ldl is None

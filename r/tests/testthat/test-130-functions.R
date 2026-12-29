@@ -38,15 +38,14 @@ test_that("a typed function checks and converts its arguments", {
   })
   expect_identical(converted(n_of(2)), 2L)
   expect_error(n_of(0L), class = "r8_error_value_problems_argument")
-  # A default that the function decides is `NULL` in the body.
+  # An argument that the call leaves out is `NULL` in the body.
   first <- declare_in("fn1", {
     new_function(
       "first",
       function(
         x = arg(type_vec(type_double())),
         n = arg(
-          type_integer(min = 1L),
-          NULL,
+          optional(type_integer(min = 1L)),
           description = "The elements to keep; all of `x` where omitted."
         )
       ) {

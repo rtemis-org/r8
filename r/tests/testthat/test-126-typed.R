@@ -142,27 +142,42 @@ test_that("an argument of optional() that a call leaves out is NULL", {
     expect_identical(call(p, c(1, 2)), list(c(1, 2)))
     expect_error(call(p, "a"), class = "r8_error_value_problems_argument")
   }
-  # Any other default is refused, and so is `optional()` of an atomic type,
-  # whose missing value is `NA`.
+  # Any other default is refused.
   expect_error(
     of("opt3", quote(arg(optional(type_vec(type_double())), 1))),
     class = "r8_error_declaration_failed"
   )
-  e <- expect_error(optional(type_double()), class = "r8_error_option_atomic")
-  expect_match(
-    conditionMessage(e),
-    "type_double(allow_missing = TRUE)",
-    fixed = TRUE
-  )
-  # A result and an element.
+  # One value too: `NULL` is absent, and `NA` is no value of the type.
+  one <- of("opt5", quote(arg(optional(type_double()))))
+  p <- one[["P"]]()
+  call <- one[["f"]]
+  expect_identical(call(p), list(NULL))
+  expect_identical(call(p, NULL), list(NULL))
+  expect_identical(call(p, 1), list(1))
+  expect_error(call(p, NA), class = "r8_error_value_problems_argument")
+  # With a missing value, the two states are apart in the body.
+  both <- of("opt6", quote(arg(optional(type_double(allow_missing = TRUE)))))
+  p <- both[["P"]]()
+  call <- both[["f"]]
+  expect_identical(call(p), list(NULL))
+  expect_identical(call(p, NA), list(NA_real_))
+  # A result, and an element, which is never absent.
   first <- declare_in("opt4", {
     new_function(
       "first",
-      function(x = arg(type_vec(optional(type_vec(type_double()))))) x[[1L]],
+      function(x = arg(type_vec(type_vec(type_double())))) {
+        if (length(x)) x[[1L]]
+      },
       return_type = optional(type_vec(type_double()))
     )
   })
-  expect_null(first(list(NULL, 1)))
+  expect_null(first(list()))
+  expect_error(
+    declare_in("opt7", {
+      new_function("g", function(x = arg(type_vec(optional(type_date())))) x)
+    }),
+    "optional_misplaced"
+  )
   expect_identical(first(list(c(1, 2))), c(1, 2))
 })
 
@@ -176,8 +191,7 @@ test_that("NULL is no argument where the type holds no NULL", {
         n = arg(type_integer(min = 1L), 2L),
         gain = arg(type_double(allow_missing = TRUE), NA),
         mtry = arg(
-          type_integer(min = 1L),
-          NULL,
+          optional(type_integer(min = 1L)),
           description = "The variables tried at each split; `n` where omitted."
         ),
         w = arg(optional(type_vec(type_double())), NULL),
@@ -192,9 +206,8 @@ test_that("NULL is no argument where the type holds no NULL", {
   })
   f <- t[["f"]]
   a <- t[["a"]]
-  # Omitted or `NULL`: a constant default, the missing value of an option of
-  # a scalar, `NULL` for a default that the function decides, and `NULL` for
-  # an option of a vector.
+  # Omitted or `NULL`: a constant default, the missing value of a type
+  # that admits it, and `NULL` for an option of one value and of a vector.
   out <- list(n = 2L, gain = NA_real_, mtry = NULL, w = NULL)
   expect_identical(f(a, k = 1L), out)
   expect_identical(f(a, NULL, NULL, NULL, NULL, k = 1L), out)
@@ -502,14 +515,12 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
           NULL
         ),
         w = arg(
-          type_btree_map(type_double()),
-          NULL,
+          optional(type_btree_map(type_double())),
           description = "The weights by name; `c(a = 1)` where omitted."
         ),
         fn = arg(optional(host_class("function")), NULL),
         df = arg(
-          host_class("data.frame"),
-          NULL,
+          optional(host_class("data.frame")),
           description = "The data; a table of no rows where omitted."
         )
       )

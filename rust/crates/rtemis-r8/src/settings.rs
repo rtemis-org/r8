@@ -1,5 +1,5 @@
-//! R8's settings: the values that R8's functions take where an argument whose
-//! default the function decides is `NULL`, such as `n_threads`, and the
+//! R8's settings: the values that R8's functions take where an optional
+//! argument is absent, such as `n_threads`, and the
 //! settings of a session that no argument takes, such as `string_writes`.
 //!
 //! The list is fixed. Each setting has a key, the name of the argument whose

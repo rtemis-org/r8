@@ -1480,7 +1480,7 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
         // What the reader takes where the declaration states no value.
         ("read_table", "encoding") => Some("\"UTF-8\"".to_string()),
         ("read_table", "descriptor") => Some("true".to_string()),
-        _ => default.filter(|l| **l != Literal::Null).map(written),
+        _ => default.filter(|l| l.is_value()).map(written),
     };
     ArgumentHelp {
         name: p.name().to_string(),
@@ -2197,7 +2197,7 @@ mod tests {
                 let of = of.filter(|p| (p.name() == "verbosity") == (ps == "last"));
                 let of = of.map(|p| {
                     let default = match p {
-                        ParamDef::Full(d) => d.default.as_deref().filter(|l| **l != Literal::Null),
+                        ParamDef::Full(d) => d.default.as_deref().filter(|l| l.is_value()),
                         ParamDef::Name(_) => None,
                     };
                     match (default, (f, p.name())) {

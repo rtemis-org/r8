@@ -17,7 +17,6 @@ from rtemis.r8._core import Rule
     frozen_default=True,
     field_specifiers=(
         _types.field,
-        _types.optional,
         _types.type_array,
         _types.type_btree_map,
         _types.type_character,

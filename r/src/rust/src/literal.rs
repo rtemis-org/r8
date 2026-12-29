@@ -3,7 +3,7 @@
 //! form that `values::Decoder` gives a value of the same type read from a
 //! document. A literal is normalized through its type where the IR is built,
 //! so each arm here reads the arm of `Literal` that its type holds, and a
-//! missing item, `Literal::Null`, is R's `NA` of the vector's type.
+//! missing item, `Literal::Missing`, is R's `NA` of the vector's type.
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
@@ -106,8 +106,9 @@ fn kind(l: &Literal, ft: &FieldType) -> Error {
 impl Literals<'_> {
     fn value(&self, l: &Literal, ft: &FieldType) -> Result<Robj> {
         match ft {
+            FieldType::Option { inner } if matches!(l, Literal::Missing) => self.value(l, inner),
             FieldType::Option { inner } | FieldType::AllowMissing { inner } => match l {
-                Literal::Null => Ok(crate::construct::null_of(ft)),
+                Literal::Null | Literal::Missing => Ok(crate::construct::null_of(ft)),
                 _ => self.value(l, inner),
             },
             _ if matches!(l, Literal::Null) => Ok(().into()),
@@ -182,7 +183,7 @@ impl Literals<'_> {
     }
 
     /// An atomic vector of the scalar type `element` from the literals
-    /// `items`, [`Literal::Null`] as `NA`.
+    /// `items`, [`Literal::Missing`] as `NA`.
     fn atomic(&self, items: &[Literal], element: &FieldType) -> Result<Robj> {
         let inner = element.present();
         Ok(match inner {

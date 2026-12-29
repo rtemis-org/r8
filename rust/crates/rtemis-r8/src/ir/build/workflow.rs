@@ -653,8 +653,7 @@ impl Constants<'_> {
                 return None;
             }
             ConstantSpec::Null => {
-                let null = (of.ty)
-                    .and_then(|ty| null_default(ty, self.observed.scalar_null(), "", "").ok()?);
+                let null = of.ty.and_then(|ty| null_default(ty, "", "").ok());
                 match (null, of.ty) {
                     (Some(value), Some(ty)) => {
                         let ty = ty.clone();

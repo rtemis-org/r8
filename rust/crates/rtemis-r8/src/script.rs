@@ -19,7 +19,7 @@
 
 use std::sync::LazyLock;
 
-use crate::ir::{FieldDef, FieldType, IR_VERSION, IrDocument, Literal, StructDef, TypeDef, build};
+use crate::ir::{FieldDef, FieldType, IR_VERSION, IrDocument, StructDef, TypeDef, build};
 use crate::name::{Name, QualifiedName};
 use crate::rules::{ExprPlace, NoSession, parse};
 
@@ -172,10 +172,11 @@ fn structure<const N: usize>(
 
 /// The field `field` of the type `ty`, which a value can leave out.
 fn optional(field: &str, ty: FieldType, description: &str) -> FieldDef {
+    let ty = FieldType::of_option(ty);
     FieldDef {
         name: name(field),
-        ty: FieldType::of_option(ty),
-        default: Some(Box::new(Literal::Null)),
+        default: Some(Box::new(ty.no_value())),
+        ty,
         description: description.into(),
         sensitive: false,
         unit: None,
@@ -203,7 +204,7 @@ fn qualified(n: &str) -> QualifiedName {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::LiteralRef;
+    use crate::ir::{Literal, LiteralRef};
     use crate::validate::{RuleCache, validate_access};
 
     /// The codes of the problems of a block with `members`.

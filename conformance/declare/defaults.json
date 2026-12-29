@@ -1,10 +1,10 @@
 {
   "$corpus": 1,
-  "description": "The kinds of a parameter's default: a constant, a default that the function decides (`decided_default`), an atomic option's missing value or value, and null at an option of another type, with the refusals of each; and the rules that the constant defaults of a function, a trait method, or a struct violate (`default_violates_rule`), each rule that reads a parameter or a field without a constant default left to each use; and `null` as a field's default, which an option's field holds as no default and a field of another type refuses; and a default of a type that holds no literal, a table or a sparse matrix.",
+  "description": "The kinds of a parameter's default: a constant, the missing value of a type that admits it, and null, the absent value, at an option, with the refusals of each; and the rules that the constant defaults of a function, a trait method, or a struct violate (`default_violates_rule`), each rule that reads a parameter or a field without a constant default left to each use; and `null` as a field's default, which an option's field holds as no default and a field of another type refuses; and a default of a type that holds no literal, a table or a sparse matrix.",
   "cases": [
     {
       "id": "kinds-of-default",
-      "description": "A constant default; a default that the function decides, with its rule in the description; an atomic option whose default is its missing value or a value; and an option of a vector whose default is null.",
+      "description": "A constant default; an option of one value whose default is null; a type that admits a missing value, whose default is that value or another; and an option of a vector whose default is null.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -34,10 +34,13 @@
               {
                 "name": "mtry",
                 "type": {
-                  "kind": "integer",
-                  "min": 1
+                  "kind": "option",
+                  "inner": {
+                    "kind": "integer",
+                    "min": 1
+                  }
                 },
-                "decided_default": true,
+                "default": null,
                 "description": "The square root of the number of columns of `x`, rounded down."
               },
               {
@@ -78,148 +81,8 @@
       }
     },
     {
-      "id": "decided-description",
-      "description": "A default that the function decides without a description of its rule.",
-      "op": "declare",
-      "input": {
-        "$ir": 1,
-        "namespace": "ns",
-        "functions": [
-          {
-            "name": "f",
-            "description": "",
-            "params": [
-              {
-                "name": "mtry",
-                "type": {
-                  "kind": "integer",
-                  "min": 1
-                },
-                "decided_default": true
-              }
-            ]
-          }
-        ]
-      },
-      "expect": {
-        "errors": [
-          {
-            "code": "decided_description",
-            "path": "/functions/0/params/0/description"
-          }
-        ]
-      }
-    },
-    {
-      "id": "decided-untyped",
-      "description": "A default that the function decides at a parameter without a type, as a dispatched parameter of a trait method is.",
-      "op": "declare",
-      "input": {
-        "$ir": 1,
-        "namespace": "ns",
-        "traits": [
-          {
-            "name": "Fit",
-            "description": "",
-            "methods": [
-              {
-                "name": "fit",
-                "description": "",
-                "params": [
-                  "x",
-                  {
-                    "name": "y",
-                    "dispatch": true,
-                    "decided_default": true,
-                    "description": "The rule."
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        "functions": [
-          {
-            "name": "f",
-            "description": "",
-            "params": [
-              {
-                "name": "x",
-                "decided_default": true,
-                "description": "The rule."
-              }
-            ]
-          }
-        ]
-      },
-      "expect": {
-        "errors": [
-          {
-            "code": "decided_untyped",
-            "path": "/traits/0/methods/0/params/1/decided_default"
-          },
-          {
-            "code": "decided_untyped",
-            "path": "/functions/0/params/0/decided_default"
-          }
-        ]
-      }
-    },
-    {
-      "id": "decided-option",
-      "description": "A default that the function decides at an option of a scalar type, whose default is its missing value, and at an option of a vector, whose one default is null.",
-      "op": "declare",
-      "input": {
-        "$ir": 1,
-        "namespace": "ns",
-        "functions": [
-          {
-            "name": "f",
-            "description": "",
-            "params": [
-              {
-                "name": "min_gain",
-                "type": {
-                  "kind": "double",
-                  "allow_missing": true
-                },
-                "decided_default": true,
-                "description": "The rule."
-              },
-              {
-                "name": "weights",
-                "type": {
-                  "kind": "option",
-                  "inner": {
-                    "kind": "vec",
-                    "element": {
-                      "kind": "double"
-                    }
-                  }
-                },
-                "decided_default": true,
-                "description": "The rule."
-              }
-            ]
-          }
-        ]
-      },
-      "expect": {
-        "errors": [
-          {
-            "code": "decided_option",
-            "path": "/functions/0/params/0/decided_default"
-          },
-          {
-            "code": "decided_option",
-            "path": "/functions/0/params/1/decided_default"
-          }
-        ]
-      }
-    },
-    {
       "id": "param-defaults",
-      "description": "A parameter with two kinds of default: a constant and one that the function decides.",
+      "description": "A parameter with two kinds of default: a constant and one written in R.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -236,8 +99,10 @@
                   "min": 1
                 },
                 "default": 1,
-                "decided_default": true,
-                "description": "The rule."
+                "host_default": {
+                  "host": "r",
+                  "text": "2"
+                }
               }
             ]
           }
@@ -248,6 +113,10 @@
           {
             "code": "param_defaults",
             "path": "/functions/0/params/0"
+          },
+          {
+            "code": "param_host_default",
+            "path": "/functions/0/params/0/host_default"
           }
         ]
       }
@@ -491,7 +360,7 @@
     },
     {
       "id": "rules-checked-at-calls",
-      "description": "Rules that each call checks alone: a rule that reads a required parameter, one that reads a default that the function decides, and one that holds over the defaults, of which the missing value of an atomic option is one.",
+      "description": "Rules that each call checks alone: a rule that reads a required parameter, one that reads an option of one value whose default is null, and one that holds over the defaults, of which a missing value is one.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -517,9 +386,12 @@
               {
                 "name": "mtry",
                 "type": {
-                  "kind": "integer"
+                  "kind": "option",
+                  "inner": {
+                    "kind": "integer"
+                  }
                 },
-                "decided_default": true,
+                "default": null,
                 "description": "The rule."
               },
               {
@@ -955,6 +827,41 @@
           {
             "code": "default_invalid",
             "path": "/types/0/fields/1/default"
+          }
+        ]
+      }
+    },
+    {
+      "id": "option-of-one-value-default",
+      "description": "A default other than null at an option of one value, whose one default is null.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "functions": [
+          {
+            "name": "f",
+            "description": "",
+            "params": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "integer"
+                  }
+                },
+                "default": 1
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "option_default",
+            "path": "/functions/0/params/0/default"
           }
         ]
       }

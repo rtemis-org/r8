@@ -122,7 +122,7 @@ fn a_derived_child_is_the_lowering_of_its_own_members() {
         &mut lowered,
         &Window::qualified_name(),
         &window,
-        &[change("unit", Some(Some(Literal::Null)))],
+        &[change("unit", Some(Some(Literal::Missing)))],
     )
     .unwrap();
     assert_eq!(pane, lowered);
@@ -147,7 +147,7 @@ fn a_derived_child_is_the_lowering_of_its_own_members() {
     let field =
         |n: &str| -> &FieldDef { pane.fields.iter().find(|f| f.name.as_str() == n).unwrap() };
     assert_eq!(field("lo").default.as_deref(), Some(&Literal::double(0.0)));
-    assert_eq!(field("unit").default.as_deref(), Some(&Literal::Null));
+    assert_eq!(field("unit").default.as_deref(), Some(&Literal::Missing));
     assert!(field("hi").sensitive);
     assert_eq!(&*field("hi").description, "The upper end of the window.");
     assert_eq!(pane.rules.len(), 2);
@@ -503,7 +503,7 @@ fn a_none_field_is_a_null_member_and_an_omitted_one_reads_as_none() {
         ["lo", "hi", "unit", "label"],
         "the base's members first"
     );
-    assert_eq!(m[2].1, Literal::Null);
+    assert_eq!(m[2].1, Literal::Missing);
     assert_eq!(
         Window::from_literal(Literal::Record(m.clone())),
         Ok(w.clone())

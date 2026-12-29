@@ -62,35 +62,35 @@ fn r8_not_value_text() -> String {
 }
 
 /// `(x, i) -> literal`: element `i` of the logical, integer, double, or
-/// character vector `x`, `Literal::Null` for R's `NA`.
+/// character vector `x`, `Literal::Missing` for R's `NA`.
 fn item(xs: SEXP, i: usize) -> Literal {
     match sexptype(xs) {
         SEXPTYPE::LGLSXP => match crate::rview::int_elt(xs, i) {
-            i32::MIN => Literal::Null,
+            i32::MIN => Literal::Missing,
             v => Literal::Logical(v != 0),
         },
         SEXPTYPE::INTSXP => match crate::rview::int_elt(xs, i) {
-            i32::MIN => Literal::Null,
+            i32::MIN => Literal::Missing,
             v => Literal::Integer(v),
         },
         SEXPTYPE::REALSXP => match crate::rview::real_elt(xs, i) {
-            x if crate::rview::is_na_real(x) => Literal::Null,
+            x if crate::rview::is_na_real(x) => Literal::Missing,
             x => Literal::Double(rtemis_r8::ir::Double::value(x)),
         },
         SEXPTYPE::STRSXP => {
-            string_elt(xs, i).map_or(Literal::Null, |s| Literal::Character(s.into()))
+            string_elt(xs, i).map_or(Literal::Missing, |s| Literal::Character(s.into()))
         }
-        _ => Literal::Null,
+        _ => Literal::Missing,
     }
 }
 
 /// `(x, of) -> literals`: the items of the vector `x`, each a number read
-/// by `of`, `Literal::Null` for one that is not finite.
+/// by `of`, `Literal::Missing` for one that is not finite.
 fn numbers(xs: SEXP, of: impl Fn(f64) -> Literal) -> Vec<Literal> {
     (0..xlen(xs))
         .map(|i| match crate::rview::number_elt(xs, i) {
             Some(x) if x.is_finite() => of(x),
-            _ => Literal::Null,
+            _ => Literal::Missing,
         })
         .collect()
 }
@@ -133,7 +133,7 @@ fn factor_text(xs: SEXP) -> Option<String> {
         .collect::<Option<_>>()?;
     let cells: Vec<Literal> = (0..xlen(xs))
         .map(|i| match crate::rview::int_elt(xs, i) {
-            i32::MIN => Some(Literal::Null),
+            i32::MIN => Some(Literal::Missing),
             c => (usize::try_from(c).ok())
                 .and_then(|c| levels.get(c.checked_sub(1)?))
                 .map(|l| Literal::Character(l.clone())),

@@ -25,7 +25,7 @@ refused, naming the parameter to use.}
 
 \item{default}{Optional: The default value, used when the field is absent: a
 value of the type, or \code{NA} where the type has \code{allow_missing = TRUE}. \code{NULL} is
-refused for a type that does not admit it (\code{default_null}). A field of
+refused for a type that is not \code{\link[=optional]{optional()}} (\code{default_null}). A field of
 \code{\link[=optional]{optional()}} takes no default but \code{NULL} (\code{option_default}): a call that
 leaves it out gives \code{NULL}.}
 

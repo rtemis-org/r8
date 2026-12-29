@@ -2395,13 +2395,13 @@ test_that("a refusal names the side, the way to a value, and the document's writ
       of_n(quote(arg(type_double(), sqrt(2)))),
       paste0(
         "- the default of parameter `n` must be a constant, such as 1 or c(1, 2), ",
-        "not the expression `sqrt(2)`; write `arg(type, NULL, description = \"...\")`, ",
+        "not the expression `sqrt(2)`; write `arg(optional(type))`, ",
         "and `if (is.null(n)) n <- sqrt(2)` in the body ["
       )
     )
     has(
       of_n(quote(arg(type_double(allow_missing = TRUE), sqrt(2)))),
-      "write `arg(type, NA, description = \"...\")`, and `if (is.na(n)) n <- sqrt(2)` in the body ["
+      "write `arg(type, NA)`, and `if (is.na(n)) n <- sqrt(2)` in the body ["
     )
     decided <- new_function(
       "decided",

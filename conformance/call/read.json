@@ -67,9 +67,12 @@
           {
             "name": "n",
             "type": {
-              "kind": "integer"
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
             },
-            "decided_default": true,
+            "default": null,
             "description": "The length of `x`."
           },
           {
@@ -142,7 +145,7 @@
   "cases": [
     {
       "id": "valid",
-      "description": "A call with the required arguments; the rule over an argument whose value the function decides is unchecked.",
+      "description": "A call with the required arguments; the rule over an absent argument holds.",
       "op": "call",
       "type": "ns::clip",
       "input": {
@@ -158,14 +161,7 @@
         }
       },
       "expect": {
-        "errors": [],
-        "unchecked": [
-          {
-            "code": "rule_unchecked",
-            "path": "/arguments",
-            "rule": "count"
-          }
-        ]
+        "errors": []
       }
     },
     {
@@ -282,7 +278,7 @@
     },
     {
       "id": "null-with-default",
-      "description": "null for a parameter that is not option() is the value null, which its type refuses, at a constant default and at a default that the function decides; a document omits the argument to take its default.",
+      "description": "null for a parameter that is not option() is the value null, which its type refuses; a document omits the argument to take its default. At option() it is the absent value.",
       "op": "call",
       "type": "ns::clip",
       "input": {
@@ -302,10 +298,6 @@
           {
             "code": "missing_value",
             "path": "/arguments/lo"
-          },
-          {
-            "code": "missing_value",
-            "path": "/arguments/n"
           }
         ]
       }
@@ -359,37 +351,6 @@
             "code": "rule_violation",
             "path": "/arguments",
             "rule": "order"
-          }
-        ]
-      }
-    },
-    {
-      "id": "rule-violation-unchecked",
-      "description": "A call that violates a rule lists the rules that the check could not decide among its problems.",
-      "op": "call",
-      "type": "ns::clip",
-      "input": {
-        "$function": "ns::clip",
-        "arguments": {
-          "x": [
-            1
-          ],
-          "lo": 2,
-          "hi": 1,
-          "w": null
-        }
-      },
-      "expect": {
-        "errors": [
-          {
-            "code": "rule_violation",
-            "path": "/arguments",
-            "rule": "order"
-          },
-          {
-            "code": "rule_unchecked",
-            "path": "/arguments",
-            "rule": "count"
           }
         ]
       }

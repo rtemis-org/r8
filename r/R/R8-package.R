@@ -71,8 +71,8 @@
 #' vector of doubles ([type_vec()]). A factor, a matrix, a table, and a map are
 #' each one value of their type, and a column's type is the type of one cell.
 #' `allow_missing = TRUE` in the constructor of an atomic type or a factor type admits R's
-#' typed `NA`, such as `NA_real_`, and [optional()] of any other type admits
-#' `NULL`.
+#' typed `NA`, such as `NA_real_`: a value is there to record, and is not known.
+#' [optional()] of any type admits `NULL`: no value is given.
 #'
 #' @section Names:
 #' A function that a declaration is written with takes no prefix:

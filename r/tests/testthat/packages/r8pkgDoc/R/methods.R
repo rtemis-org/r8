@@ -126,8 +126,7 @@ label_of <- R8::generic(
   R8::params(
     x,
     sep = R8::arg(
-      R8::type_character(),
-      NULL,
+      R8::optional(R8::type_character()),
       description = "The separator; a hyphen where omitted."
     ),
     n = R8::arg(R8::type_integer(min = 1L), 2L),

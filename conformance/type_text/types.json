@@ -982,17 +982,19 @@
     },
     {
       "id": "optional-of-one-value",
-      "description": "Refused at the part of the text that is wrong.",
+      "description": "An option of one value.",
       "op": "type_text",
       "input": {
         "text": "optional(string)"
       },
       "expect": {
-        "code": "option_atomic",
-        "at": [
-          9,
-          15
-        ]
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "character"
+          }
+        },
+        "text": "optional(string)"
       }
     }
   ]

@@ -164,6 +164,10 @@ impl<'py> Build for Objects<'py, '_> {
         Ok(self.none())
     }
 
+    fn missing(&mut self, _: &FieldType) -> Result<Object<'py>, R8dError> {
+        crate::missing::missing(self.py).map_err(refused)
+    }
+
     fn vector(&mut self, cells: Cells<'_>) -> Result<Object<'py>, R8dError> {
         let py = self.py;
         let (n, scalar, form) = (cells.len(), cells.scalar(), cells.form());

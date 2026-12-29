@@ -37,8 +37,7 @@ is stored as \code{NA_real_}: \code{x$stage <- NA}, and \code{default = NA} in \
 \code{logical(0)} is the empty factor of the declared levels for either value of
 \code{allow_missing}. \code{\link[=type_factor_open]{type_factor_open()}} takes a factor, whose levels it holds.
 A factor is one value, as a vector is: \code{\link[=optional]{optional()}} of
-a factor admits \code{NULL} for the whole factor. A column has no \code{NULL}, and
-refuses \code{optional()} of a factor type (\code{table_column}).
+a factor admits \code{NULL} for the whole factor.
 
 A character vector whose texts name levels of a factor type, ordered or
 not, is stored as the factor of the type's levels, at construction, at a

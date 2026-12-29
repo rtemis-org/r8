@@ -9,14 +9,14 @@ impl Literal {
     /// Gives each field of this literal, a valid literal of `ft`, that has a
     /// default its default where its member is omitted, at every depth, a
     /// default given included; each record keeps its members in declared
-    /// order. A null stays the option's missing value. `lookup` holds the
+    /// order. A null stays absent. `lookup` holds the
     /// named types; a type that it does not hold is left as it is.
     ///
     /// The compile of a type evaluates its rules over its defaults filled so
     /// (`validate::defaults_found()`), as the read of a document fills a
     /// value (`canonical::fill_defaults()`).
     pub(crate) fn fill_defaults(&mut self, ft: &FieldType, lookup: &dyn TypeLookup) {
-        if matches!(self, Literal::Null) || !crate::canonical::holds_named_type(ft) {
+        if !self.is_value() || !crate::canonical::holds_named_type(ft) {
             return;
         }
         match (ft, self) {

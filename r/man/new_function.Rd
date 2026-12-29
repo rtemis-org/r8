@@ -148,8 +148,8 @@ the function's: its parameters, types, defaults, descriptions, rules,
 guarantees, return type, help page, and \code{\link[=r8to_json_schema]{r8to_json_schema()}}. Each call checks and converts the
 arguments, evaluates every parameter, the default of an untyped parameter
 written in R included, and passes the values to the Rust function in the
-order of the parameters, \code{...} as a list, and \code{NULL} of a default that the
-function decides as \code{None} of its \verb{Option<T>}; the result is checked as an R
+order of the parameters, \code{...} as a list, and \code{NULL} of a
+parameter of \code{\link[=optional]{optional()}} as \code{None} of its \verb{Option<T>}; the result is checked as an R
 body's is. An error that the Rust
 function returns is an \code{r8_compiled_error}. When the package loads, R8
 compares the Rust function's signature with the declaration

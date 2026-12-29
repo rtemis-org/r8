@@ -168,8 +168,8 @@ test_that("NULL is refused as the default of a field whose type does not admit i
     )
     expect_problem_at(e, "default_null at /fields/0/default")
   }
-  # The refusal names `optional(T)` where it is the option of the type: not at
-  # an atomic type, whose missing value is `NA`, nor in a column.
+  # The refusal names `optional(T)` at a type that admits no missing value, whose
+  # own is `NA`, and not in a column.
   names_option <- function(make) {
     e <- expect_error(
       declare_in("miss1e", {
@@ -194,7 +194,7 @@ test_that("NULL is refused as the default of a field whose type does not admit i
   )
   expect_identical(at(quote(Dose)), "optional(Dose)")
   expect_identical(at(quote(type_matrix(type = type_double()))), "optional()")
-  expect_null(at(quote(type_double())))
+  expect_identical(at(quote(type_double())), "optional(type_double())")
   expect_null(at(quote(type_double(allow_missing = TRUE))))
   expect_null(names_option(quote(new_table_type(
     "Tab",
@@ -507,20 +507,77 @@ test_that("a column of NA alone takes the type given for it", {
   expect_identical(x$day, as.Date(c(NA, NA)))
 })
 
-test_that("optional() of an atomic type is refused with the type's own call", {
-  e <- refuses(optional(type_double(min = 0)), "option_atomic")
+test_that("a field of optional() of one value is absent as NULL, apart from its missing value", {
+  P <- declare_in("miss12", {
+    new_struct(
+      "P",
+      fields = list(
+        dose = optional(type_double(min = 0)),
+        seen = optional(type_date(allow_missing = TRUE))
+      )
+    )
+  })
+  p <- P()
+  expect_null(p$dose)
+  expect_null(p$seen)
+  expect_identical(P(dose = 1)$dose, 1)
+  expect_identical(P(seen = NA)$seen, as.Date(NA))
+  refuses(P(dose = NA), "value_problems")
+  refuses(P(dose = -1), "value_problems")
+  p$dose <- 2
+  p$dose <- NULL
+  expect_null(p$dose)
+})
+
+test_that("an absent and a missing value of one field stay apart", {
+  Plan <- declare_in("miss13", {
+    new_struct(
+      "Plan",
+      fields = list(
+        mg = optional(type_double(allow_missing = TRUE)),
+        absent = type_logical(),
+        missing = type_logical()
+      ),
+      rules = list(rule(is.null(mg) == absent), rule(is.na(mg) == missing))
+    )
+  })
+  states <- list(
+    Plan(absent = TRUE, missing = FALSE),
+    Plan(mg = NA, absent = FALSE, missing = TRUE),
+    Plan(mg = NaN, absent = FALSE, missing = TRUE),
+    Plan(mg = 1.5, absent = FALSE, missing = FALSE)
+  )
+  expect_null(states[[1]]$mg)
+  expect_identical(states[[2]]$mg, NA_real_)
+  expect_false(r8equal(states[[1]], states[[2]]))
+  expect_length(unique(vapply(states, r8hash, "")), 4L)
+  expect_false(grepl('"mg"', r8to_json(states[[1]]), fixed = TRUE))
+  expect_match(r8to_json(states[[2]]), '"mg":null', fixed = TRUE)
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  for (x in states) {
+    unlink(file)
+    r8write(x, file, verbosity = 0L)
+    expect_identical(suppressMessages(r8read(file))$mg, x$mg)
+    expect_identical(r8from_json(Plan, r8to_json(x))$mg, x$mg)
+  }
+})
+
+test_that("optional() is refused where a value is never absent", {
+  e <- refuses(
+    declare_in("miss11", {
+      new_struct(
+        "V",
+        fields = list(v = type_vec(optional(type_double(min = 0))))
+      )
+    }),
+    "declaration_failed"
+  )
   expect_match(
     conditionMessage(e),
-    "write `type_double(min = 0, allow_missing = TRUE)`.",
+    "because an element is never absent; write `type_double(min = 0, allow_missing = TRUE)` to admit missing elements [optional_misplaced]",
     fixed = TRUE
   )
-  e <- refuses(optional(type_date(allow_missing = TRUE)), "option_atomic")
-  expect_match(
-    conditionMessage(e),
-    "`type_date(allow_missing = TRUE)` admits its missing value already.",
-    fixed = TRUE
-  )
-  expect_s3_class(optional(type_vec(type_double())), "r8_field_type")
 })
 
 test_that("NA is refused where the type admits no missing value", {

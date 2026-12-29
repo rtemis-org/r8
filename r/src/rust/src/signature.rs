@@ -524,9 +524,8 @@ struct Slot {
 /// What `NULL` given as a parameter's argument means
 /// (`Param::null_argument()`): R's `NULL` is no value of an atomic type.
 enum OnNull {
-    /// It passes as it is: the value null of an option of a type other than
-    /// a scalar, or the argument of a default that the function decides,
-    /// which the body receives.
+    /// It passes as it is: the absent value of an option, which the body
+    /// receives.
     Passes,
     /// The parameter's default, a literal of its type, which the frame binds
     /// in its stored form: the missing value of an option of a scalar type
@@ -541,11 +540,10 @@ impl OnNull {
         let ParamDef::Full(q) = p else {
             return OnNull::Passes;
         };
-        match q.null_argument(false) {
+        match q.null_argument() {
             rtemis_r8::ir::NullArgument::Value => OnNull::Passes,
             rtemis_r8::ir::NullArgument::NotGiven => match &q.default {
                 Some(d) => OnNull::Default(d.clone()),
-                None if q.decided_default => OnNull::Passes,
                 None => OnNull::Required,
             },
         }
@@ -553,8 +551,7 @@ impl OnNull {
 }
 
 impl Slot {
-    /// The outcome of the test of `x`; `NULL` passes where it means a value
-    /// or the function's own choice, and goes to the validator otherwise,
+    /// The outcome of the test of `x`; `NULL` passes where it means a value, and goes to the validator otherwise,
     /// which binds the default or refuses a missing required argument.
     fn run(&self, x: SEXP) -> c_int {
         if is_null(x) {

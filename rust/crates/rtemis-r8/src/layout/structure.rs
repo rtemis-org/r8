@@ -418,7 +418,7 @@ fn typed<'a, A: Access<'a>>(
         let null = absent(options);
         return match ft {
             FieldType::SemiStructured => (vec![null], Values::None, Vec::new()),
-            ft if ft.is_missing_whole() => {
+            ft if state_at(x, ft) == State::Missing => {
                 let missing = Span::new(words.missing, Role::Muted);
                 (stated(ft, options), text(missing, options), Vec::new())
             }

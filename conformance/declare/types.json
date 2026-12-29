@@ -2559,7 +2559,7 @@
     },
     {
       "id": "factor-missing",
-      "description": "A factor of `missing: true` in a field, in `option()`, and as a table column with missing cells; `option()` of a factor type, an absent factor, is no column type.",
+      "description": "A factor of `missing: true` in a field, in `option()`, and as a table column with missing cells; `option()` of a factor type, an absent factor, is misplaced as a column's type.",
       "op": "declare",
       "input": {
         "$ir": 1,
@@ -2638,7 +2638,7 @@
       "expect": {
         "errors": [
           {
-            "code": "table_column",
+            "code": "optional_misplaced",
             "path": "/types/0/fields/2/type/columns/1/type"
           }
         ]
@@ -4347,6 +4347,225 @@
           {
             "code": "resolve_option",
             "path": "/types/0/fields/0/resolve"
+          }
+        ]
+      }
+    },
+    {
+      "id": "option-of-one-value",
+      "description": "An option of one value, with and without a missing value, as a field's type.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double"
+                  }
+                }
+              },
+              {
+                "name": "b",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double",
+                    "allow_missing": true
+                  }
+                }
+              },
+              {
+                "name": "c",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "logical"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "option-misplaced",
+      "description": "An option as the type of a cell, of an element of a vector, a matrix, an array, and a sparse matrix, and of a value of a map: none of them is ever absent.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "P",
+            "version": 1,
+            "fields": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "v",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "s",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "named",
+                      "name": "ns::P"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "m",
+                "type": {
+                  "kind": "matrix",
+                  "element": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "a",
+                "type": {
+                  "kind": "array",
+                  "element": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "z",
+                "type": {
+                  "kind": "sparse_matrix",
+                  "element": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "i",
+                "type": {
+                  "kind": "index_map",
+                  "value": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "b",
+                "type": {
+                  "kind": "btree_map",
+                  "value": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "named",
+                      "name": "ns::P"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "t",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "c",
+                      "type": {
+                        "kind": "option",
+                        "inner": {
+                          "kind": "double"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "optional_misplaced",
+            "path": "/types/1/fields/0/type/element"
+          },
+          {
+            "code": "optional_misplaced",
+            "path": "/types/1/fields/1/type/element"
+          },
+          {
+            "code": "optional_misplaced",
+            "path": "/types/1/fields/2/type/element"
+          },
+          {
+            "code": "optional_misplaced",
+            "path": "/types/1/fields/3/type/element"
+          },
+          {
+            "code": "optional_misplaced",
+            "path": "/types/1/fields/4/type/element"
+          },
+          {
+            "code": "optional_misplaced",
+            "path": "/types/1/fields/5/type/value"
+          },
+          {
+            "code": "optional_misplaced",
+            "path": "/types/1/fields/6/type/value"
+          },
+          {
+            "code": "optional_misplaced",
+            "path": "/types/1/fields/7/type/columns/0/type"
           }
         ]
       }

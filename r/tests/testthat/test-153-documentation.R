@@ -268,7 +268,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   # The types of the parameters, a documented type as a link, and the return
   # types of the generic and of the method.
   for (text in c(
-    "\\item{sep}{Character: The separator; a hyphen where omitted.}",
+    "\\item{sep}{Optional character: The separator; a hyphen where omitted.}",
     "\\item{n}{Integer [1, Inf): The number of marks.}",
     "\\item{method}{Optional \\code{\\link{Method}}: The method.}",
     "\\value{\nCharacter.\n\nThe method for struct 'Resampler': Character.\n}"

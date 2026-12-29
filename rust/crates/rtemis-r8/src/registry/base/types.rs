@@ -101,7 +101,7 @@ fn field(name: &str, ty: FieldType) -> FieldDef {
 /// A field whose default is the missing value of its type `ty`.
 fn missing(name: &str, ty: FieldType) -> FieldDef {
     FieldDef {
-        default: Some(Box::new(Literal::Null)),
+        default: Some(Box::new(Literal::Missing)),
         ..field(name, na(ty))
     }
 }

@@ -276,7 +276,7 @@ fn the_null_default_is_held_at_an_option_of_a_scalar_type_and_dropped_at_another
     // At an option of a scalar type, the declaration with the default and the
     // one without it are two forms, and the text keeps the default.
     let scalar = field(json!({"kind": "double", "allow_missing": true}));
-    assert_eq!(default(&scalar).as_deref(), Some(&Literal::Null));
+    assert_eq!(default(&scalar).as_deref(), Some(&Literal::Missing));
     assert!(written(&scalar).contains(r#""default":null"#));
     assert_eq!(default(&written(&scalar)), default(&scalar));
     let hash = |text: &str| {

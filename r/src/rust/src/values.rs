@@ -296,6 +296,8 @@ impl Decoder<'_> {
         match ft {
             FieldType::Option { inner, .. } | FieldType::AllowMissing { inner, .. } => {
                 if v.is_null() {
+                    // A `null` is missing where the type inside the option admits it.
+                    let ft = if ft.holds_both() { inner } else { ft };
                     Ok(crate::construct::null_of(ft))
                 } else {
                     self.value(v, inner)

@@ -412,7 +412,9 @@ fn chain(n: usize, leaf: &Every) -> Every {
 }
 
 /// A document at the depth limit writes and reads back, and one level beyond
-/// it is refused as `too_deep` on the write and on the read.
+/// it is refused as `too_deep` on the write and on the read. The thread of a test has 2 MiB
+/// of stack, half of that of the module of a browser, so a level whose frames outgrow it
+/// in a debug build aborts the test.
 #[test]
 fn the_paths_keep_the_depth_limit() {
     let leaf = Every {
@@ -1032,7 +1034,10 @@ fn a_parameters_default_is_its_values_literal() {
     use rtemis_r8::derive::param_default;
     use rtemis_r8::ir::Literal;
     assert_eq!(*param_default("by", 1.0_f64), 1.0_f64.to_literal().unwrap());
-    assert_eq!(*param_default::<Option<f64>>("frame", None), Literal::Null);
+    assert_eq!(
+        *param_default::<Option<f64>>("frame", None),
+        Literal::Missing
+    );
     let p = std::panic::catch_unwind(|| param_default("n", i32::MIN)).unwrap_err();
     assert_eq!(
         p.downcast_ref::<String>().unwrap(),

@@ -17,9 +17,7 @@ use crate::ir::build::{
     DoubleSpec, character, directory, double, file, index_map, integer, named_type, posixct, vec,
     with_missing,
 };
-use crate::ir::{
-    EnumDef, FieldDef, FieldType, Literal, StructDef, TypeDef, VariantDef, VariantKind,
-};
+use crate::ir::{EnumDef, FieldDef, FieldType, StructDef, TypeDef, VariantDef, VariantKind};
 use crate::name::{Name, QualifiedName};
 use crate::problem::{Syntax, and_list};
 use crate::r8d;
@@ -288,7 +286,7 @@ fn member(name: &str, lines: &[&str], ty: FieldType) -> FieldDef {
     let optional = ty.nullable().is_some();
     FieldDef {
         description: description(lines).into(),
-        default: optional.then(|| Box::new(Literal::Null)),
+        default: optional.then(|| Box::new(ty.no_value())),
         ..FieldDef::new(named(name), ty)
     }
 }

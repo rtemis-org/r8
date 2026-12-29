@@ -306,7 +306,6 @@ mod tests {
                 ty: Some(FieldType::Logical),
                 default: None,
                 host_default: None,
-                decided_default: false,
                 compute: None,
                 description: "".into(),
                 columns_of: None,

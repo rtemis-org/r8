@@ -166,6 +166,9 @@ impl<'a> Access<'a> for Arg<'a> {
     fn is_absent(self) -> bool {
         !self.is_call() && read!(self, |v| v.is_absent())
     }
+    fn is_absent_of(self, inner: &FieldType) -> bool {
+        !self.is_call() && read!(self, |v| v.is_absent_of(inner))
+    }
     fn is_null_of(self, inner: &FieldType) -> bool {
         !self.is_call() && read!(self, |v| v.is_null_of(inner))
     }

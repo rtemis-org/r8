@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from rtemis import r8
 from rtemis.r8._core import Declarations, R8Error, math_library, read_r8d
 
 # The `NaN` that R's `NA_real_` is.
@@ -61,7 +62,8 @@ def test_the_order_of_the_keys_changes_nothing() -> None:
 def test_a_member_whose_type_admits_a_missing_value_is_given() -> None:
     c = {"kind": "double", "allow_missing": True}
     assert codes(struct(a={"kind": "integer"}, c=c), a=1) == ["missing_field"]
-    assert codes(struct(a={"kind": "integer"}, c=c), a=1, c=None) == []
+    assert codes(struct(a={"kind": "integer"}, c=c), a=1, c=r8.missing) == []
+    assert codes(struct(a={"kind": "integer"}, c=c), a=1, c=None) == ["missing_value"]
 
 
 def test_a_datetime_is_no_date() -> None:

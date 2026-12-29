@@ -2386,7 +2386,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         },
                         (ArgValue::Constant(c), _) => Argument::Constant(c),
                         (ArgValue::Default(d), _) => Argument::Default(d),
-                        (ArgValue::Decided, _) => Argument::Decided,
                         (ArgValue::Cells { .. }, None) => unreachable!("gathered above"),
                     };
                     (&*a.name, arg)

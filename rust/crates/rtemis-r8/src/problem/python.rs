@@ -360,7 +360,13 @@ pub fn annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation>
                 false => "None",
             };
             let other = Annotation::Class(other.to_string());
-            return Some(Annotation::Union(vec![annotation(inner, lookup)?, other]));
+            // An optional value that can be missing is of one union of three parts.
+            let mut parts = match annotation(inner, lookup)? {
+                Annotation::Union(parts) => parts,
+                one => vec![one],
+            };
+            parts.push(other);
+            return Some(Annotation::Union(parts));
         }
         FieldType::Named { name } => {
             let value = match lookup.find(name) {

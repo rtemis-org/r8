@@ -1701,7 +1701,7 @@
           "description": "The parameter's type, which every argument satisfies."
         },
         "default": {
-          "description": "The parameter's default in its JSON form, for a typed parameter: a\nvalue of its type, or `null` at a parameter of type `option()`, which\nis the missing value of an option of a scalar type and no value of an\noption of another type, whose one default it is. A parameter with\nnone of `default`, `decided_default`, and `host_default` is\nrequired."
+          "description": "The parameter's default in its JSON form, for a typed parameter: a\nvalue of its type, or `null` at a parameter of type `option()`, whose\none default is absence. A parameter with neither `default` nor\n`host_default` is required."
         },
         "host_default": {
           "anyOf": [
@@ -1713,10 +1713,6 @@
             }
           ],
           "description": "The parameter's default as an expression of one host's language,\nevaluated at each call that omits the argument, for a parameter\nwithout a type. A call from that host may omit the argument; a call\nfrom any other host supplies it."
-        },
-        "decided_default": {
-          "type": "boolean",
-          "description": "The function decides the value of the argument where a call omits\nit: the body receives the host's null (R's `NULL`, Python's `None`)\nand decides the value from the other arguments and the system it\nruns on, by the rule that `description` states. A parameter so\nmarked has a type that is no option, a description, and no other\ndefault; the IR holds no expression of the value."
         },
         "compute": {
           "anyOf": [
@@ -2564,13 +2560,12 @@
               "description": "The value's type."
             },
             "value": {
-              "description": "The value in the document form of its type."
+              "description": "The value in the document form of its type; left out for the absent value of an\noption whose type admits a missing value, which `null` is."
             }
           },
           "required": [
             "kind",
-            "type",
-            "value"
+            "type"
           ],
           "description": "A value."
         },

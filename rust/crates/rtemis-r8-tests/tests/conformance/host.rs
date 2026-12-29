@@ -626,11 +626,15 @@ impl<'a> Access<'a> for HostJson<'a> {
         !self.untyped_na() && self.j.is_absent()
     }
 
+    fn is_absent_of(self, inner: &FieldType) -> bool {
+        !self.untyped_na() && self.j.is_absent_of(inner)
+    }
+
     fn is_null_of(self, inner: &FieldType) -> bool {
         if self.untyped_na() {
             return inner.is_scalar();
         }
-        (self.is_nan() && matches!(inner, FieldType::Integer(_))) || self.j.is_absent()
+        (self.is_nan() && matches!(inner, FieldType::Integer(_))) || self.j.is_null_of(inner)
     }
 
     fn all_missing(self) -> bool {

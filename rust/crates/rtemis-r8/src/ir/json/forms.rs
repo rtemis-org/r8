@@ -427,11 +427,9 @@ pub struct ParamForm {
     #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
     pub ty: Option<FieldTypeForm>,
     /// The parameter's default in its JSON form, for a typed parameter: a
-    /// value of its type, or `null` at a parameter of type `option()`, which
-    /// is the missing value of an option of a scalar type and no value of an
-    /// option of another type, whose one default it is. A parameter with
-    /// none of `default`, `decided_default`, and `host_default` is
-    /// required.
+    /// value of its type, or `null` at a parameter of type `option()`, whose
+    /// one default is absence. A parameter with neither `default` nor
+    /// `host_default` is required.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -445,14 +443,6 @@ pub struct ParamForm {
     /// from any other host supplies it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_default: Option<HostDefault>,
-    /// The function decides the value of the argument where a call omits
-    /// it: the body receives the host's null (R's `NULL`, Python's `None`)
-    /// and decides the value from the other arguments and the system it
-    /// runs on, by the rule that `description` states. A parameter so
-    /// marked has a type that is no option, a description, and no other
-    /// default; the IR holds no expression of the value.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub decided_default: bool,
     /// The parameter's default as an expression of the rule dialect over the
     /// typed parameters, which every host evaluates the same; reserved, and
     /// refused by the check.
@@ -978,10 +968,15 @@ pub enum ConstantForm {
         /// The value's type.
         #[serde(rename = "type")]
         ty: FieldTypeForm,
-        /// The value in the document form of its type.
-        #[serde(deserialize_with = "exact")]
+        /// The value in the document form of its type; left out for the absent value of an
+        /// option whose type admits a missing value, which `null` is.
+        #[serde(
+            default,
+            deserialize_with = "exact_given",
+            skip_serializing_if = "Option::is_none"
+        )]
         #[cfg_attr(feature = "schema", schemars(with = "Value"))]
-        value: Tree,
+        value: Option<Tree>,
     },
     /// `rule()`.
     Rule {
@@ -1052,6 +1047,11 @@ pub struct CalcForm {
 /// kept as written.
 fn exact<'de, D: Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
     crate::tree::Exact::deserialize(d).map(|e| e.0)
+}
+
+/// [`exact`] of a member that a document can leave out.
+fn exact_given<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Tree>, D::Error> {
+    exact(d).map(Some)
 }
 
 /// The path of a value: at least one name, each a name that a column can

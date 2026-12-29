@@ -176,18 +176,9 @@ fn call_of<'c>(d: &'c Declaration, members: Option<&Bound<'_, PyDict>>) -> PyRes
 }
 
 /// Whether a field of the type `ty` can be absent: an option of a whole object. That of a
-/// single value can be missing ([`missing_as_such()`]).
+/// single value can be missing ([`Cell::Missing`]).
 pub(crate) fn is_optional(ty: &FieldType) -> bool {
     matches!(ty, FieldType::Option { .. })
-}
-
-/// The cell `x` of a field of the type `ty` as Python reads it. The core's `null` of a single
-/// value that can be missing, as a default and a document hold it, is the missing value.
-pub(crate) fn missing_as_such<'a>(x: &'a Cell, ty: &FieldType) -> &'a Cell {
-    match (x, ty) {
-        (Cell::Absent, ty) if ty.is_missing_whole() => &Cell::Missing,
-        _ => x,
-    }
 }
 
 /// The cell of the object `n` for a field of the type `ty`, where it has the class that
@@ -195,7 +186,7 @@ pub(crate) fn missing_as_such<'a>(x: &'a Cell, ty: &FieldType) -> &'a Cell {
 fn same_form(n: &Node, ty: &FieldType) -> Option<Cell> {
     /// The integers to which every double nearer 0 is exact.
     const EXACT: u64 = 1 << 53;
-    let (is_option, is_missing) = (is_optional(ty), ty.is_missing_whole());
+    let (is_option, is_missing) = (is_optional(ty), ty.is_missing_whole() || ty.holds_both());
     let ty = ty.present();
     let whole = |x: i64| i32::try_from(x).ok().filter(|&x| x != i32::MIN);
     Some(match (n, ty) {
@@ -555,7 +546,6 @@ impl Value {
         let builds = d.get().builds.iter();
         let field =
             |(((f, x), attribute), builds): (((&FieldDef, &Cell), &Py<PyString>), &bool)| {
-                let x = missing_as_such(x, &f.ty);
                 let text = match f.sensitive {
                     true => None,
                     false if !builds && !matches!(x, Cell::Absent | Cell::Missing) => {
@@ -617,7 +607,6 @@ fn field_object<'py>(
     builds: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (name, ty, of) = (f.name.as_str(), &f.ty, Declares::Struct);
-    let x = missing_as_such(x, ty);
     match x {
         Cell::Absent | Cell::Missing => object(py, x),
         _ if !builds => Err(unbuilt_error(py, Unbuilt::Read { name, ty, of })),

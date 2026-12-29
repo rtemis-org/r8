@@ -579,13 +579,13 @@ test_that("a factor column with missing cells is declared with allow_missing = T
   )
   expect_match(
     conditionMessage(e),
-    "[table_column]",
+    "[optional_misplaced]",
     fixed = TRUE
   )
-  expect_problem_at(e, "table_column at /columns/0/type")
+  expect_problem_at(e, "optional_misplaced at /columns/0/type")
   expect_match(
     conditionMessage(e),
-    "allow_missing = TRUE) declares a factor column whose cells may be missing",
+    "allow_missing = TRUE)` to admit missing cells",
     fixed = TRUE
   )
   e <- expect_error(

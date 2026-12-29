@@ -1604,9 +1604,9 @@ impl<'a> Access<'a> for RView<'a> {
 
     fn is_null_of(self, inner: &FieldType) -> bool {
         match self {
-            RView::Whole(x) => is_null(x) || (inner.is_scalar() && missing_one(x, inner)),
+            RView::Whole(x) => inner.is_scalar() && missing_one(x, inner),
             RView::Elem(x, i) => self.is_absent() || is_nan_as_missing(x, i, inner),
-            _ => self.is_absent(),
+            _ => false,
         }
     }
 

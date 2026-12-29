@@ -268,7 +268,7 @@ fn place(w: &Workflow, path: &str) -> SourceSpan {
         _ => match i.and_then(|i| w.parameters().get(i)) {
             Some(p) => match (next(), p.default()) {
                 ("type", _) => p.ty().span,
-                ("default" | "host_default" | "decided_default", Some(default)) => {
+                ("default" | "host_default", Some(default)) => {
                     Part::of(default).at(&keys.collect::<Vec<_>>())
                 }
                 _ => p.name().span(),
@@ -568,8 +568,8 @@ impl<'a> Walk<'a, '_> {
         })
     }
 
-    /// The default `v` of a parameter of the type `ty`: `missing` is the null of an option,
-    /// an integer for a double the double of its value, and a call of constants, such as
+    /// The default `v` of a parameter of the type `ty`: `nothing` is the absent value of an
+    /// option, an integer for a double the double of its value, and a call of constants, such as
     /// `File("plot.R")`, the call, which the core reads for the type of a file or a folder.
     fn default(&self, v: &Value, ty: &FieldType) -> Result<DefaultSpec<LiteralRef<'a>>, Refusal> {
         let constant = |form: Form<Constant<'a>>| match form {
@@ -583,10 +583,10 @@ impl<'a> Walk<'a, '_> {
                 let args = args.collect();
                 DefaultValue::Call { function, args }
             }
+            Form::Constant(ConstantSpec::Null) => DefaultValue::Null,
             Form::Constant(ConstantSpec::Value { value, kinds, .. })
             | Form::List(_, Some(ConstantSpec::Value { value, kinds, .. })) => {
                 match value.literal() {
-                    Some(Literal::Null) if ty.nullable().is_some() => DefaultValue::Null,
                     Some(l) if takes_doubles(ty) => {
                         let mut l = l.clone();
                         to_doubles(&mut l);
@@ -815,7 +815,7 @@ impl<'a> Walk<'a, '_> {
             true => Received::of(match value {
                 Literal::Character(_) => Object::Text,
                 Literal::Logical(_) => Object::Logical,
-                Literal::Null => Object::Null,
+                Literal::Null | Literal::Missing => Object::Null,
                 _ => Object::Number,
             }),
             false => Received::elements(Object::List, items.len() as u64),

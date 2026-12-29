@@ -148,12 +148,8 @@ impl Build for Builder<'_> {
         Ok(Made::Cell(Cell::Absent))
     }
 
-    /// The missing value of a scalar type, and the absence of any other.
-    fn null_of(&mut self, ft: &FieldType) -> Result<Made, R8dError> {
-        Ok(Made::Cell(match ft.is_missing_whole() {
-            true => Cell::Missing,
-            false => Cell::Absent,
-        }))
+    fn missing(&mut self, _: &FieldType) -> Result<Made, R8dError> {
+        Ok(Made::Cell(Cell::Missing))
     }
 
     fn vector(&mut self, cells: Cells<'_>) -> Result<Made, R8dError> {

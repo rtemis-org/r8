@@ -17,7 +17,7 @@
 
 use std::borrow::Cow;
 
-use crate::access::{Access, Read, SemiNode, same_dimnames};
+use crate::access::{Access, Read, SemiNode, State, same_dimnames, state_at};
 use crate::hash::Digests;
 use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::name::QualifiedName;
@@ -191,14 +191,11 @@ impl Eq<'_> {
         if a.same(b) {
             return true;
         }
-        match (
-            crate::access::absent_at(a, ft),
-            crate::access::absent_at(b, ft),
-        ) {
-            (true, true) => return true,
-            (true, false) => return !self.reasons && is_nan_of(ft, b),
-            (false, true) => return !self.reasons && is_nan_of(ft, a),
-            _ => {}
+        match (state_at(a, ft), state_at(b, ft)) {
+            (State::Value, State::Value) => {}
+            (State::Missing, State::Value) => return !self.reasons && is_nan_of(ft, b),
+            (State::Value, State::Missing) => return !self.reasons && is_nan_of(ft, a),
+            (x, y) => return x == y,
         }
         let lookup = self.lookup;
         match ft {

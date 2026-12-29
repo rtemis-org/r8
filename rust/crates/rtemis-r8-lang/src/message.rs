@@ -169,8 +169,7 @@ impl Condition for Worded<'_> {
             "type_unknown"
             | "type_members_invalid"
             | "type_limit_unknown"
-            | "type_limit_invalid"
-            | "option_atomic" => StateKind::Declaration,
+            | "type_limit_invalid" => StateKind::Declaration,
             _ => StateKind::Syntax,
         }
     }

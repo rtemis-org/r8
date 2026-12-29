@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from test_objects import codes, struct, vec
 
+from rtemis import r8
 from rtemis.r8._core import Declarations, R8Error, read_r8d
 
 finding = pytest.mark.xfail(strict=True)
@@ -103,12 +104,12 @@ def test_the_floats_among_the_ints_of_a_vector_are_reported() -> None:
     assert [(c["code"], c["count"]) for c in changes] == [("stored_as_integer", 1)]
 
 
-def test_none_at_an_option_with_a_default_is_the_missing_value() -> None:
+def test_a_missing_value_at_a_field_with_a_default_is_kept() -> None:
     option = {"kind": "integer", "allow_missing": True}
     x = {"name": "x", "type": option, "default": 20}
     s = {"kind": "struct", "name": "S", "version": 1, "fields": [x]}
     d = Declarations([json.dumps({"$ir": 1, "namespace": "p", "types": [s]})])
     assert d.canonical("p::S", {}) == '{"x":20}'
-    assert d.canonical("p::S", {"x": None}) == '{"x":null}'
-    assert d.hash("p::S", {"x": None}) != d.hash("p::S", {"x": 20})
-    assert read_r8d(d.write_r8d("p::S", {"x": None}))[1] == {"x": None}
+    assert d.canonical("p::S", {"x": r8.missing}) == '{"x":null}'
+    assert d.hash("p::S", {"x": r8.missing}) != d.hash("p::S", {"x": 20})
+    assert read_r8d(d.write_r8d("p::S", {"x": r8.missing}))[1] == {"x": r8.missing}

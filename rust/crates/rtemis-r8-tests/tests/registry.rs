@@ -963,9 +963,9 @@ fn the_record_of_a_workflow_holds_the_traits_of_its_types() {
                 "type": {"kind": "named", "name": "pa::Of"}}]}]}],
         "functions": [
             {"name": "count", "version": 1, "params": ["x",
-                {"name": "all", "type": {"kind": "vec",
-                    "element": {"kind": "dyn", "trait": "pa::Shape"}},
-                 "decided_default": true, "description": "All of them."},
+                {"name": "all", "type": {"kind": "option", "inner": {"kind": "vec",
+                    "element": {"kind": "dyn", "trait": "pa::Shape"}}},
+                 "default": null, "description": "All of them."},
                 {"name": "one", "type": {"kind": "option",
                     "inner": {"kind": "dyn", "trait": "R8::Table"}}, "default": null}],
              "return_type": {"kind": "double"}}]"#);

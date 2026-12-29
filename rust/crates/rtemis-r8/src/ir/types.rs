@@ -996,6 +996,25 @@ impl FieldType {
         matches!(self, FieldType::AllowMissing { inner } if inner.is_scalar())
     }
 
+    /// `ty -> bool`: whether a value of the type can be absent and can be missing: an option
+    /// of an atomic type that admits a missing value.
+    pub fn holds_both(&self) -> bool {
+        matches!(self, FieldType::Option { inner } if inner.is_missing_whole())
+    }
+
+    /// `ty -> literal`: what stands where a value of the type is not there:
+    /// [`Literal::Missing`] at an atomic type that admits it, and [`Literal::Null`] at any
+    /// other type.
+    ///
+    /// [`Literal::Missing`]: crate::ir::Literal::Missing
+    /// [`Literal::Null`]: crate::ir::Literal::Null
+    pub fn no_value(&self) -> crate::ir::Literal {
+        match self.is_missing_whole() {
+            true => crate::ir::Literal::Missing,
+            false => crate::ir::Literal::Null,
+        }
+    }
+
     /// `ty -> type?`: `T` where one null stands for the whole value: that of
     /// `optional(T)`, and that of an atomic type `T` with its missing value. `None` for
     /// another type.
