@@ -9,7 +9,7 @@ use rtemis_r8_parser::ParsedExprKind;
 
 use rtemis_r8::chart::ChartKind;
 
-use crate::call::{DATA, FUNCTIONS, MAP, RULE, Takes, is_required};
+use crate::call::{CALCS, DATA, FUNCTIONS, MAP, RULE, Takes, is_required};
 use crate::complete::fit;
 use crate::file_values::{DIRECTORY, FILE};
 use crate::files;
@@ -78,7 +78,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 34] = [
+const HELP: [About; 35] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -461,6 +461,22 @@ const HELP: [About; 34] = [
         "The line, a string, for sh, bash, and zsh. No program starts. In place of a name, such as `threads`, the line holds the value of the name, and in place of a file its whole path. The line leaves out the variables of `pass_env`, which your terminal gives to the programs by itself, and the file of `result`, which the program names in its own arguments.",
     ),
     about(
+        CALCS,
+        "keeps named calculations for later, without computing them",
+        [
+            "summaries = calcs({n: n(), mean_crp: mean(crp)})",
+            "more = calcs({@summaries, oldest: max(age)})",
+        ],
+        "The calculations. `@summaries` reads them in `summarize()` and `set()`, over the columns of the table there. `@cutoff` in a calculation is the value that `cutoff` holds when the calculations are kept.",
+    )
+    .more(
+        "The name gives all of them, alone or beside others in the same braces, in the order in which they are written:",
+        &[
+            "labs |> summarize(@summaries, by = site)",
+            "labs |> summarize({@summaries, oldest: max(age)}, by = site)",
+        ],
+    ),
+    about(
         RULE,
         "keeps a condition for later, without testing it",
         [
@@ -643,6 +659,8 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("read_table", "write_table"),
     ("write", "write_table"),
     ("filter", RULE),
+    ("summarize", CALCS),
+    ("set", CALCS),
     ("filter", "map"),
     ("filter", "select"),
     ("filter", "sort"),
@@ -1545,6 +1563,7 @@ fn result_of(function: &str) -> Option<&'static str> {
         "filter" | MAP => "table or array",
         "write" | "write_table" | "type_of" | FORMAT_SHELL => "`string`",
         RULE => "rule",
+        CALCS => "calculations",
         crate::call::DISTRIBUTION => "distribution",
         FILE | OUTPUT_FILE => "`File`",
         DIRECTORY | OUTPUT_DIRECTORY => "`Directory`",
@@ -1600,6 +1619,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
             "the name of the program, its arguments, and the file of its result, as a step of a workflow writes them; `|>` joins another program"
         }
         ("write", "x") => "what to write",
+        (CALCS, "calculations") => "names and calculations, such as `{n: n()}`",
         (RULE, "condition") => "the condition on the columns, such as `age >= 18`",
         (RULE, "when") => "the rows in which it must hold, such as `crp > 200`",
         (RULE, "description") => "what the rule means, for a reader",
@@ -1607,6 +1627,12 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("filter" | MAP, "x") => "the table or the array to work on",
         (f, "x") if ChartKind::of_function(f).is_none() => "the table to work on",
         ("read" | "read_table", "file") => "the file to read: a path or a `File`",
+        ("read_table", "categorical_text_max_levels") => {
+            "the most levels of an inferred column of text that is read as categorical"
+        }
+        ("read_table", "categorical_integer_max_levels") => {
+            "the most levels of an inferred column of integer codes that is read as categorical"
+        }
         (FILE, "path") => {
             "the file; a path from the working directory, or from `~`, your home directory"
         }
@@ -2029,12 +2055,16 @@ mod tests {
             .chain(topics::helps().map(|h| h.function))
         {
             let text = session.help(topic).expect("a help").to_string();
+            // r8's word for the type of a column with levels is "categorical".
+            let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let words = words.to_lowercase();
+            assert!(!words.contains("a factor"), "{topic}: {text}");
             // `set()` and `join()` take ten arguments, `draw_histogram()` sixteen,
             // `read_table()` and `draw_bar()` seventeen, `draw_boxplot()` eighteen,
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 65,
+                "" => 66,
                 "program" => 72,
                 "syntax" => 45,
                 "differences" => 72,
@@ -2371,7 +2401,7 @@ mod tests {
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
         let has_pipeline = |a: &&About| {
             !a.name.starts_with("read")
-                && ![REMOVE, MAP, FILE, DIRECTORY, FORMAT_SHELL, RULE].contains(&a.name)
+                && ![REMOVE, MAP, FILE, DIRECTORY, FORMAT_SHELL, RULE, CALCS].contains(&a.name)
         };
         for a in HELP.iter().filter(has_pipeline) {
             let [call, pipeline] = a.examples;

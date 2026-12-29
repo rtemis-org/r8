@@ -509,6 +509,7 @@ fn is_function(op: Operator) -> bool {
         | O::Or
         | O::Pow
         | O::NaRm
+        | O::NaRmIf
         | O::Each
         | O::Call => false,
     }

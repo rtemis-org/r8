@@ -310,7 +310,7 @@ pub fn operator_in(op: Operator, s: &dyn Syntax) -> String {
 
 /// Whether `e` is `na_rm` of one or more operands.
 fn is_na_rm(e: &Logic) -> bool {
-    matches!(e, Logic::Call { op: Operator::NaRm, args, .. } if !args.is_empty())
+    matches!(e, Logic::Call { op: Operator::NaRm | Operator::NaRmIf, args } if !args.is_empty())
 }
 
 /// The host-neutral literal of the double `x`, which r8's text reads back as
@@ -670,17 +670,11 @@ impl Writer<'_> {
                     // An aggregate of the cells that are not missing: `na_rm`
                     // as the sole operand of an aggregate that takes it.
                     (op, 1) if spelling::is_na_rm_allowed(*op) && is_na_rm(&args[0]) => {
-                        let Logic::Call { args: inner, .. } = &args[0] else {
-                            unreachable!()
-                        };
-                        // A name in a message, which gives the value of the argument.
-                        let (inner, value) = match &**inner {
-                            [operands @ .., Logic::Call { op, args }]
-                                if *op == Operator::NaRm && args.len() == 1 =>
-                            {
-                                (operands, self.write(&args[0]))
+                        let (value, inner) = match &args[0] {
+                            Logic::Call { op, args } if *op == Operator::NaRmIf => {
+                                (self.write(&args[0]), &args[1..])
                             }
-                            _ => (&**inner, self.write(&Logic::Bool(true))),
+                            e => (self.write(&Logic::Bool(true)), e.operands()),
                         };
                         let operands = self.arguments(*op, inner);
                         let na_rm = match self.notation {
@@ -696,8 +690,10 @@ impl Writer<'_> {
                     // `na_rm` in another place, as a function, which every
                     // reader refuses under `rule_na_rm`, and which the source
                     // refuses.
-                    (Operator::NaRm, _) if self.source => self.unwritable(e, Unwritable::NaRm),
-                    (Operator::NaRm, _) => {
+                    (Operator::NaRm | Operator::NaRmIf, _) if self.source => {
+                        self.unwritable(e, Unwritable::NaRm)
+                    }
+                    (Operator::NaRm | Operator::NaRmIf, _) => {
                         let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
                         format!("na_rm({})", parts.join(", "))
                     }

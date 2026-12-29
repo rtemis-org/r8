@@ -14,7 +14,7 @@ use crate::ir::FieldType;
 use crate::ir::notation::notation;
 use crate::memory::{MemoryRefusal, refusal_of, result_rows_text};
 use crate::message::{group_digits, pluralize};
-use crate::metadata::ColumnKind;
+use crate::metadata::{ColumnKind, factor_words};
 use crate::problem::{Lit, Syntax, and_list, column_levels, hides_content};
 use crate::rules::TableNotRead;
 use crate::table::join::MAX_ROWS;
@@ -206,21 +206,6 @@ fn columns_text(entry: &Option<String>, s: &dyn Syntax) -> String {
 /// ([`crate::problem::listed_names`]).
 fn names_text(names: &[String], s: &dyn Syntax) -> String {
     and_list(&crate::problem::listed_names(names, s))
-}
-
-/// A column of the kind `k` in words: `a column of integers`, `a factor`.
-fn kind_text(k: ColumnKind) -> &'static str {
-    match k {
-        ColumnKind::Logical => "a column of logicals",
-        ColumnKind::Integer => "a column of integers",
-        ColumnKind::Double => "a column of doubles",
-        ColumnKind::Character => "a column of strings",
-        ColumnKind::Date => "a column of dates",
-        ColumnKind::DateTime => "a column of date-times",
-        ColumnKind::CivilDatetime => "a column of civil date-times",
-        ColumnKind::Factor { ordered: false } => "a factor",
-        ColumnKind::Factor { ordered: true } => "an ordered factor",
-    }
 }
 
 /// The parts of the stacked columns, each with its columns: `` `a` and `b`: kg; `c`: no
@@ -433,11 +418,7 @@ impl Refusal for UnpivotRefusal {
             } => format!(
                 "Column {} is {} of other levels than column {}.",
                 s.name(column),
-                if *ordered {
-                    "an ordered factor"
-                } else {
-                    "a factor"
-                },
+                factor_words(*ordered, true, s),
                 s.name(&columns[0])
             ),
             UnpivotRefusal::Rows { rows } => format!(
@@ -466,10 +447,7 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::ColumnRepeated { .. } => "each column once".to_string(),
             UnpivotRefusal::ColumnUnread { .. } => "a column whose cells read".to_string(),
             UnpivotRefusal::TableUnread { .. } => "an R8 table".to_string(),
-            UnpivotRefusal::ColumnType { .. } => {
-                "columns of logicals, numbers, strings, a factor, dates, date-times, or civil date-times"
-                    .to_string()
-            }
+            UnpivotRefusal::ColumnType { .. } => ColumnKind::any_of("columns", s),
             UnpivotRefusal::EntryLengths { .. } => {
                 "entries of one length: the stacked columns of one label at one place in each"
                     .to_string()
@@ -514,11 +492,12 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::Units { .. } => "stacked columns of one unit".to_string(),
             UnpivotRefusal::Zones { .. } => "stacked date-times of one zone".to_string(),
             UnpivotRefusal::Levels { ordered, .. } => {
-                if *ordered {
-                    "ordered factors of the same levels in the same order".to_string()
+                let of = factor_words(*ordered, false, s);
+                if *ordered || s.has_type_text() {
+                    format!("{of} of the same levels in the same order")
                 } else {
                     format!(
-                        "factors of the same levels in the same order, or factors of {}, whose levels an unpivot combines",
+                        "{of} of the same levels in the same order, or factors of {}, whose levels an unpivot combines",
                         s.call(&call("R8::factor_open", &[]))
                     )
                 }
@@ -569,7 +548,7 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::ColumnName { name, .. } => text(syntax.lit(&Lit::Str(name.clone()))),
             UnpivotRefusal::Names { names } => text(names_text(names, &syntax)),
             UnpivotRefusal::Kinds { kinds, .. } => {
-                text(parts_text(kinds, |k| kind_text(*k).to_string(), &syntax))
+                text(parts_text(kinds, |k| k.column_in(s).to_string(), &syntax))
             }
             UnpivotRefusal::Units { units, .. } => text(parts_text(
                 units,
@@ -808,6 +787,8 @@ impl Refusal for UnpivotRefusal {
                 }
                 convert(&others, &ty, Some("convert_zones"), gloss).into_iter().collect()
             }
+            // r8's text has no call that converts a column to a type.
+            UnpivotRefusal::Levels { .. } if s.has_type_text() => Vec::new(),
             UnpivotRefusal::Levels {
                 ordered: false,
                 columns,

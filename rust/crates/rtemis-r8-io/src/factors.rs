@@ -4,6 +4,7 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::{CallExpr, call, reference};
 use rtemis_r8::diagnostic::progress::Progress;
 use rtemis_r8::message::group_digits;
+use rtemis_r8::metadata::factor_words;
 use rtemis_r8::problem::{Syntax, and_list, hides_content, listed_names};
 
 use crate::message::{of_file, quote};
@@ -116,7 +117,7 @@ fn lines(
                     false => String::new(),
                 };
                 let order = order.map(|o| format!(": {o}")).unwrap_or_default();
-                let line = format!("{name} is an ordered factor{of}{order}.");
+                let line = format!("{name} is {}{of}{order}.", factor_words(true, true, s));
                 out.push((Progress::LevelsOfFile, line));
             }
             FactorNote::OrdersDiffer { lists: [a, b] } => {
@@ -125,7 +126,8 @@ fn lines(
                     false => format!(": {a} and {b}"),
                 };
                 let line = format!(
-                    "{name} was read as text. It was written as an ordered factor, but parts of the file list its levels differently{lists}, so the file states no one order.{}",
+                    "{name} was read as text. It was written as {}, but parts of the file list its levels differently{lists}, so the file states no one order.{}",
+                    factor_words(true, true, s),
                     conversion(&header[*k], true, "it", s)
                 );
                 out.push((Progress::ReadAsText, line));
@@ -134,13 +136,16 @@ fn lines(
         }
     }
     if let Some(more @ [_, ..]) = ordered.get(LISTED..) {
-        let (are, their) = match more.len() {
-            1 => ("is an ordered factor", "its"),
-            _ => ("are ordered factors", "their"),
+        let is_one = more.len() == 1;
+        let (are, their) = if is_one {
+            ("is", "its")
+        } else {
+            ("are", "their")
         };
         let line = format!(
-            "{} {are} too, by the order of {their} levels.",
-            and_list(&listed_names(more, s))
+            "{} {are} {} too, by the order of {their} levels.",
+            and_list(&listed_names(more, s)),
+            factor_words(true, is_one, s)
         );
         out.push((Progress::LevelsOfFile, line));
     }
@@ -164,9 +169,10 @@ fn lines(
         };
         let names = and_list(&listed_names(&columns, s));
         let (was, written, lists, them) = match columns.len() {
-            1 => ("was", "It was written as a factor", "list", "it"),
-            _ => ("were", "They were written as factors", "lists", ""),
+            1 => ("was", "It was written as", "list", "it"),
+            _ => ("were", "They were written as", "lists", ""),
         };
+        let written = format!("{written} {}", factor_words(false, columns.len() == 1, s));
         let its = if columns.len() == 1 { "its" } else { "their" };
         let line = match is_empty {
             true => format!(
@@ -189,10 +195,8 @@ fn lines(
 /// The sentence of the call that makes the text column `column`, which the sentence names
 /// `it`, a factor of given levels; empty where the host has no such call.
 fn conversion(column: &str, is_ordered: bool, it: &str, s: &dyn Syntax) -> String {
-    let to = match is_ordered {
-        true => "an ordered factor, in the order",
-        false => "a factor",
-    };
+    let to = factor_words(is_ordered, true, s);
+    let in_order = if is_ordered { ", in the order" } else { "" };
     let set = match is_ordered {
         true => {
             let ordered = ("ordered", CallExpr::Logical(true));
@@ -203,7 +207,7 @@ fn conversion(column: &str, is_ordered: bool, it: &str, s: &dyn Syntax) -> Strin
         false => set_levels(column),
     };
     said_with(&set, s, |set| {
-        format!(" `{set}` makes {it} {to} of the levels that you give in `levels`.")
+        format!(" `{set}` makes {it} {to}{in_order} of the levels that you give in `levels`.")
     })
 }
 

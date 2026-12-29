@@ -389,7 +389,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     )
     .note("Equal values share the mean of their places. `rank(-x)` gives 1 to the largest number.")
     .missing("A missing value has no rank and is not counted. It takes no `skip_missing`.")
-    .arguments(&[("x", OF_ANY_TYPE, "numbers, dates, date-times, or an ordered factor")])
+    .arguments(&[("x", OF_ANY_TYPE, "numbers, dates, date-times, or an ordinal column")])
     .result("`double`"),
     word(
         "row_number",
@@ -421,7 +421,7 @@ const OF_MANY_ROWS: [Word; 17] = [
         "labs |> sort(visit) |> summarize({crp: first(crp)}, by = site)",
     )
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the first one that is not.")
-    .note("A factor gives strings.")
+    .note("A categorical column gives strings.")
     .arguments(&VALUES)
     .result(AS_X),
     word(
@@ -430,7 +430,7 @@ const OF_MANY_ROWS: [Word; 17] = [
         "labs |> sort(visit) |> summarize({crp: last(crp)}, by = site)",
     )
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not.")
-    .note("A factor gives strings.")
+    .note("A categorical column gives strings.")
     .arguments(&VALUES)
     .result(AS_X),
 ];
@@ -450,7 +450,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "the first value that is not missing",
         "labs |> set({filled: coalesce(crp, mean(crp, skip_missing = true))})",
     )
-    .note("A factor gives strings.")
+    .note("A categorical column gives strings.")
     .missing("It gives `missing` only where all of them are missing.")
     .arguments(&[("values", "columns or calculations", "two or more columns or values of one type, in the order to try")])
     .result("type of `values`"),
@@ -632,7 +632,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "the string without the white space at both ends",
         "labs |> set({site: trim(site)})",
     )
-    .note("White space inside the string stays. A factor gives strings.")
+    .note("White space inside the string stays. A categorical column gives strings.")
     .arguments(&STRING)
     .result("`string`"),
     word(
@@ -640,7 +640,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "the string in lowercase",
         "labs |> filter(contains(to_lowercase(site), \"nor\"))",
     )
-    .note("The mapping is Unicode's, the same in every language. A factor gives strings.")
+    .note("The mapping is Unicode's, the same in every language. A categorical column gives strings.")
     .arguments(&STRING)
     .result("`string`"),
     word(
@@ -648,7 +648,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "the string in uppercase",
         "labs |> set({code: to_uppercase(site)})",
     )
-    .note("The mapping is Unicode's: `ß` becomes `SS`. A factor gives strings.")
+    .note("The mapping is Unicode's: `ß` becomes `SS`. A categorical column gives strings.")
     .arguments(&STRING)
     .result("`string`"),
     word(

@@ -36,6 +36,7 @@ use crate::diagnostic::{Object, Received};
 use crate::ir::{ColumnDef, FieldType, RuleDef, TableDef};
 use crate::name::Name;
 use crate::name_index::{NameIndex, find_at};
+use crate::problem::Syntax;
 
 /// The kind of a table column's cells, as a host holds them: a logical, an
 /// integer, a double, a text, a date, a date-time, a civil date-time, or a
@@ -191,6 +192,42 @@ impl ColumnKind {
         }
     }
 
+    /// The kind before the noun "column", as `s` names it: `a double`, and `a factor` or, by the
+    /// types of r8's text, `a categorical`.
+    pub(crate) fn noun_in(self, s: &dyn Syntax) -> &'static str {
+        match self {
+            ColumnKind::Factor { ordered } if s.has_type_text() => {
+                ["a categorical", "an ordinal"][usize::from(ordered)]
+            }
+            kind => kind.noun(),
+        }
+    }
+
+    /// `(what, s) -> text`: `what` of each kind that a table operation reads.
+    pub(crate) fn any_of(what: &str, s: &dyn Syntax) -> String {
+        let factor = match s.has_type_text() {
+            true => "levels",
+            false => "a factor",
+        };
+        format!(
+            "{what} of logicals, numbers, strings, {factor}, dates, date-times, or civil date-times"
+        )
+    }
+
+    /// A column of the kind in words, as `s` names it: `a column of integers`, `a factor`.
+    pub(crate) fn column_in(self, s: &dyn Syntax) -> &'static str {
+        match self {
+            ColumnKind::Logical => "a column of logicals",
+            ColumnKind::Integer => "a column of integers",
+            ColumnKind::Double => "a column of doubles",
+            ColumnKind::Character => "a column of strings",
+            ColumnKind::Date => "a column of dates",
+            ColumnKind::DateTime => "a column of date-times",
+            ColumnKind::CivilDatetime => "a column of civil date-times",
+            ColumnKind::Factor { ordered } => factor_words(ordered, true, s),
+        }
+    }
+
     /// What a column of the kind holds: `integers`, `texts`.
     pub(crate) fn plural(self) -> &'static str {
         match self {
@@ -204,6 +241,21 @@ impl ColumnKind {
             ColumnKind::Factor { ordered: false } => "the cells of a factor",
             ColumnKind::Factor { ordered: true } => "the cells of an ordered factor",
         }
+    }
+}
+
+/// `(is_ordered, is_one, s) -> words`: what `s` calls the columns with levels, a factor or, as
+/// the types of r8's text, a categorical or an ordinal column.
+pub fn factor_words(is_ordered: bool, is_one: bool, s: &dyn Syntax) -> &'static str {
+    match (s.has_type_text(), is_ordered, is_one) {
+        (false, false, true) => "a factor",
+        (false, false, false) => "factors",
+        (false, true, true) => "an ordered factor",
+        (false, true, false) => "ordered factors",
+        (true, false, true) => "a categorical column",
+        (true, false, false) => "categorical columns",
+        (true, true, true) => "an ordinal column",
+        (true, true, false) => "ordinal columns",
     }
 }
 

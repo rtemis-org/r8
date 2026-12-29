@@ -14,7 +14,7 @@ use rtemis_r8_run::tables::TABLE_FUNCTIONS;
 use super::*;
 use crate::arrays::expression_of;
 use crate::calculation::{marked_names, over_rows};
-use crate::call::{Takes, condition_of_rule, first_position, is_rule, of_r8};
+use crate::call::{Takes, condition_of_rule, entries_of_calcs, first_position, is_rule, of_r8};
 use crate::files;
 use crate::select::each_of;
 
@@ -82,6 +82,10 @@ impl<'a> Walk<'a, '_> {
         if matches!(takes, Takes::Unread) || !files::is_carried(function, p) {
             return Err(refuse::unread(name, v.span()));
         }
+        let v = match takes {
+            Takes::Entries => entries_of_calcs(v).unwrap_or(v),
+            _ => v,
+        };
         let refused = |at| {
             let (expected, example) = takes.form(name).expect("form");
             refuse::argument(name, at, expected, example)
@@ -234,9 +238,6 @@ impl<'a> Walk<'a, '_> {
             let column = self.written(column);
             return Err(refuse::every_row(op, &column, true, name, v.span()));
         }
-        if let Some((op, name, at)) = flag_of(e) {
-            return Err(refuse::flag_in_step(op, &name, at));
-        }
         let mut names = Vec::new();
         marked_names(e, &mut names);
         if let Some(name) = names.iter().find(|n| !self.is_own(n)) {
@@ -307,20 +308,6 @@ impl<'a> Walk<'a, '_> {
             example,
         ))
     }
-}
-
-/// The first name of `e` that gives the `skip_missing` of a call: the function, the name, and
-/// its place.
-fn flag_of(e: &ParsedExpr) -> Option<(Operator, String, SourceSpan)> {
-    if let ParsedExprKind::Call { op, args } = e.kind()
-        && let [of] = &**args
-        && let ParsedExprKind::SkipMissing(items) = of.kind()
-        && let Some(flag) = items.last()
-        && let ParsedExprKind::SessionValue(names) | ParsedExprKind::Path(names) = flag.kind()
-    {
-        return Some((*op, names[0].0.to_string(), flag.span()));
-    }
-    e.operands().iter().find_map(flag_of)
 }
 
 /// `@min_age` in an expression of a step is a value of the workflow, which the run gives.

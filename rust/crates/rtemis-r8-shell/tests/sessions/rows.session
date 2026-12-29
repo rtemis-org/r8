@@ -264,7 +264,7 @@ r8> labs |> summarize({place: rank(crp)}, by = site)
                               ^^^^^^^^^
   Suggestion: `set()` computes a column with a value for every row
 r8> labs |> set({place: rank(site)})
-`place` cannot be computed: `rank()` must take numbers, dates, date-times, or an ordered factor, not a string. [expression_problems]
+`place` cannot be computed: `rank()` must take numbers, dates, date-times, or an ordinal column, not a string. [expression_problems]
     labs |> set({place: rank(site)})
                         ^^^^^^^^^^
 r8> labs |> set({place: rank(crp, skip_missing = true)})
@@ -424,3 +424,153 @@ The condition reads no column, so all 8 rows were kept.
 ├───┼─────────┤
 │ 1 │       8 │
 └───┴─────────┘
+r8> top = 20
+top: 20
+r8> summaries = calcs({n: n(), mean_crp: mean(crp), high: count(crp > @top)})
+summaries: calcs({n: n(), mean_crp: mean(crp), high: count(crp > 20)})
+r8> summaries
+calcs({n: n(), mean_crp: mean(crp), high: count(crp > 20)})
+r8> type_of(summaries)
+calculations
+r8> inspect(summaries, head = 2)
+calculations (3 values)  n: n() mean_crp: mean(crp) ...
+r8> labs |> summarize(@summaries, by = site)
+<raven table> 3 rows × 4 columns
+┌───┬────────┬─────────┬───────────┬───────────┐
+│   │ site   │       n │  mean_crp │      high │
+│   │ string │ integer │    double │   integer │
+│   │        │         │ 1 missing │ 1 missing │
+├───┼────────┼─────────┼───────────┼───────────┤
+│ 1 │ east   │       2 │     16.55 │         1 │
+│ 2 │ north  │       3 │   missing │   missing │
+│ 3 │ south  │       3 │     13.67 │         0 │
+└───┴────────┴─────────┴───────────┴───────────┘
+r8> labs |> summarize({@summaries, oldest: max(age)}, by = site)
+<raven table> 3 rows × 5 columns
+┌───┬────────┬─────────┬───────────┬───────────┬───────────┐
+│   │ site   │       n │  mean_crp │      high │    oldest │
+│   │ string │ integer │    double │   integer │   integer │
+│   │        │         │ 1 missing │ 1 missing │ 1 missing │
+├───┼────────┼─────────┼───────────┼───────────┼───────────┤
+│ 1 │ east   │       2 │     16.55 │         1 │        70 │
+│ 2 │ north  │       3 │   missing │   missing │        66 │
+│ 3 │ south  │       3 │     13.67 │         0 │   missing │
+└───┴────────┴─────────┴───────────┴───────────┴───────────┘
+r8> labs |> summarize(calcs({n: n()}))
+<raven table> 1 row × 1 column
+┌───┬─────────┐
+│   │       n │
+│   │ integer │
+├───┼─────────┤
+│ 1 │       8 │
+└───┴─────────┘
+r8> more = calcs({@summaries, oldest: max(age)})
+more: calcs({n: n(), mean_crp: mean(crp), high: count(crp > 20), oldest: max(age)})
+r8> logs = calcs({log_crp: log(crp), tenth: crp / 10})
+logs: calcs({log_crp: log(crp), tenth: crp / 10})
+r8> labs |> set(@logs) |> select([crp, log_crp])
+<raven table> 8 rows × 2 columns
+┌───┬───────────┬───────────┐
+│   │       crp │   log_crp │
+│   │    double │    double │
+│   │ 1 missing │ 1 missing │
+├───┼───────────┼───────────┤
+│ 1 │       4.2 │     1.435 │
+│ 2 │      18.5 │     2.918 │
+│ 3 │   missing │   missing │
+│ 4 │      27.1 │     3.300 │
+│ 5 │       9.8 │     2.282 │
+│ 6 │      33.4 │     3.509 │
+│ 7 │       6.0 │     1.792 │
+│ 8 │      12.7 │     2.542 │
+└───┴───────────┴───────────┘
+r8> labs |> summarize({@summaries, n: max(age)})
+`n` cannot be computed: the name `n` must name one column of the result, not `n()` and `max(age)`. [expression_problems]
+    labs |> summarize({@summaries, n: max(age)})
+                                      ^^^^^^^^
+  Suggestion: give one of the entries another name
+r8> labs |> summarize({@summaries, @more})
+`n` cannot be computed: the name `n` must name one column of the result, not `n()` and `n()`. [expression_problems]
+    labs |> summarize({@summaries, @more})
+                                   ^^^^^
+  Suggestion: give one of the entries another name
+r8> labs |> summarize(summaries)
+`aggregates` must be names and calculations in braces. [argument_form]
+    labs |> summarize(summaries)
+                      ^^^^^^^^^
+  Suggestion: write `@summaries` to read the calculations that the name holds
+r8> labs |> summarize({summaries, n(age)})
+An entry without a name must be a call of one function, not `summaries`. [expression_problems]
+    labs |> summarize({summaries, n(age)})
+                       ^^^^^^^^^
+  Suggestion: write `@summaries` to read the calculations that the name holds
+r8> labs |> summarize(@summary)
+`@summary` must name a value that the session holds. [session_value_unknown]
+    labs |> summarize(@summary)
+                      ^^^^^^^^
+  Suggestion: give the name a value on a line before this one
+r8> labs |> summarize(@top)
+`aggregates` must be names and calculations in braces. [argument_form]
+    labs |> summarize(@top)
+                      ^^^^
+  Suggestion: write it as in `summarize({mean_crp: mean(crp)})`
+r8> labs |> summarize({m: mean(@summaries)})
+`@summaries` must hold one value, a list of values, or a rule, not calculations. [session_value_not_constant]
+    labs |> summarize({m: mean(@summaries)})
+                               ^^^^^^^^^^
+r8> labs |> filter(@summaries)
+`@summaries` must hold one value, a list of values, or a rule, not calculations. [session_value_not_constant]
+    labs |> filter(@summaries)
+                   ^^^^^^^^^^
+r8> mean(summaries)
+`summaries` must be a number or a string, not calculations. [statement_unsupported]
+    mean(summaries)
+         ^^^^^^^^^
+r8> wrong = calcs({n: n(), m: mean(crpp)})
+wrong: calcs({n: n(), m: mean(crpp)})
+r8> labs |> summarize({@wrong, oldest: max(age)})
+`m` cannot be computed: the table has no column `crpp`. [expression_problems]
+    labs |> summarize({@wrong, oldest: max(age)})
+                       ^^^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `crpp`
+  Suggestion: use `crp`, whose name is nearest
+r8> labs |> summarize(@wrong)
+`m` cannot be computed: the table has no column `crpp`. [expression_problems]
+    labs |> summarize(@wrong)
+                      ^^^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `crpp`
+  Suggestion: use `crp`, whose name is nearest
+r8> kept = {n: n()}
+Names and values in braces must be given to a function. [statement_unsupported]
+    kept = {n: n()}
+           ^^^^^^^^
+  Suggestion: write `calcs({n: n()})` to keep calculations for later
+r8> kept = {limit: 3}
+Names and values in braces must be given to a function. [statement_unsupported]
+    kept = {limit: 3}
+           ^^^^^^^^^^
+r8> calcs({})
+`calculations` must be names and calculations in braces. [argument_form]
+    calcs({})
+          ^^
+  Suggestion: write it as in `calcs({mean_crp: mean(crp)})`
+r8> calcs(n = n())
+`n` is not a parameter of `calcs()`. [call_arguments_unmatched]
+    calcs(n = n())
+          ^^^^^^^
+    Expected: arguments of the parameters `calculations`
+    Received: the argument `n = n()`
+  Suggestion: `:help calcs` at the prompt explains each argument
+r8> calcs(mean(crp))
+`calculations` must be names and calculations in braces. [argument_form]
+    calcs(mean(crp))
+          ^^^^^^^^^
+  Suggestion: write it as in `calcs({mean_crp: mean(crp)})`
+r8> labs |> calcs({n: n()})
+The argument `{n: n()}` follows `calculations`, the last parameter of `calcs()` that takes an argument by position. [call_arguments_unmatched]
+    labs |> calcs({n: n()})
+                  ^^^^^^^^
+    Expected: arguments of the parameters `calculations`
+    Received: the argument `{n: n()}`

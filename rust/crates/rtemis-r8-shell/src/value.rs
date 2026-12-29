@@ -16,7 +16,7 @@ use rtemis_r8::rules::{Fault, NoLookup, Part, SessionValue, mixed_items};
 use rtemis_r8::table::view::{self, extent};
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
 use rtemis_r8::value::{Cell, OwnedDirectory, OwnedFile};
-use rtemis_r8_run::tables::constant_of_cell;
+use rtemis_r8_run::tables::{Entries, constant_of_cell};
 
 use crate::complete::{bare, columns_of};
 use crate::session::{SYNTAX, Session};
@@ -41,6 +41,8 @@ pub enum Value {
     Typed(ArrayValue),
     /// A rule.
     Rule(Box<RuleDef>),
+    /// Named calculations, as `calcs()` keeps them. A clone shares them.
+    Calculations(Arc<Entries>),
     /// A table. A clone shares its columns.
     Table(Table),
     /// The type of a value, as `type_of()` words it.
@@ -80,6 +82,7 @@ impl Value {
             Value::Constant(l) => text(l),
             Value::Typed(x) => text(&logic(x, usize::MAX)),
             Value::Rule(r) => rule_call(r),
+            Value::Calculations(kept) => format!("calcs({{{}}})", entry_texts(kept).join(", ")),
             Value::Table(_)
             | Value::Structure(..)
             | Value::Distributions(..)
@@ -192,6 +195,7 @@ impl Value {
             Value::File(_) => Some("a file"),
             Value::Directory(_) => Some("a directory"),
             Value::Workflow(_) => Some("a workflow"),
+            Value::Calculations(_) => Some("calculations"),
             _ => None,
         }
     }
@@ -210,6 +214,7 @@ impl Value {
             Value::Type(_)
             | Value::Structure(..)
             | Value::Distributions(..)
+            | Value::Calculations(_)
             | Value::Chart(_)
             | Value::File(_)
             | Value::Directory(_)
@@ -353,6 +358,15 @@ fn rule_call(r: &RuleDef) -> String {
     out + ")"
 }
 
+/// The text of each of the calculations `kept`: `mean_crp: mean(crp)`.
+fn entry_texts(kept: &Entries) -> Vec<String> {
+    let entry = |(name, l): &(Option<Box<str>>, Logic)| match name {
+        Some(name) => format!("{}: {}", bare(name), text(l)),
+        None => text(l),
+    };
+    kept.iter().map(entry).collect()
+}
+
 /// The notation of the type of the constant `l`; `None` for `missing`, which states
 /// no kind.
 fn kind_of(l: &Logic) -> Option<String> {
@@ -369,6 +383,7 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Table(t) if t.table_type().is_raven() => "table".to_string(),
         Value::Table(t) => t.table_type().name().to_string(),
         Value::Rule(_) => "rule".to_string(),
+        Value::Calculations(_) => "calculations".to_string(),
         Value::Type(_) => "type".to_string(),
         Value::Structure(..) => "structure".to_string(),
         Value::Distributions(..) => crate::call::DISTRIBUTION.to_string(),
@@ -406,6 +421,10 @@ fn structure(x: &Value, head: usize, width: usize) -> Text {
     let (items, length) = match x {
         Value::Table(t) => return t.layout(&options),
         Value::File(_) | Value::Directory(_) => return file_layout(x, &options),
+        Value::Calculations(kept) => {
+            let first = &entry_texts(kept)[..kept.len().min(head)];
+            return layout_items(&type_of(x), first, Some(kept.len()), &options);
+        }
         Value::Constant(Logic::Array(items)) => (&items[..], Some(items.len()).filter(|n| *n > 0)),
         Value::Typed(x) => {
             shown = logic(x, head);

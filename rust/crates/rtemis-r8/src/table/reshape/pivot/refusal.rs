@@ -15,7 +15,7 @@ use crate::ir::FieldType;
 use crate::ir::notation::column_notation;
 use crate::memory::{MemoryRefusal, refusal_of, result_rows_text, rows_text};
 use crate::message::{group_digits, pluralize};
-use crate::metadata::ColumnKind;
+use crate::metadata::{ColumnKind, factor_words};
 use crate::problem::{Lit, Position, Syntax, ValuesHidden, hides_content};
 use crate::rules::{Shown, TableNotRead};
 use crate::table::join::MAX_ROWS;
@@ -210,22 +210,6 @@ fn small_share(rows: u64, cells: u64) -> Option<String> {
     })
 }
 
-/// The kind of a column in words: `a column of doubles`.
-fn kind_text(k: Option<ColumnKind>) -> &'static str {
-    match k {
-        Some(ColumnKind::Logical) => "a column of logicals",
-        Some(ColumnKind::Integer) => "a column of integers",
-        Some(ColumnKind::Double) => "a column of doubles",
-        Some(ColumnKind::Character) => "a column of strings",
-        Some(ColumnKind::Date) => "a column of dates",
-        Some(ColumnKind::DateTime) => "a column of date-times",
-        Some(ColumnKind::CivilDatetime) => "a column of civil date-times",
-        Some(ColumnKind::Factor { ordered: false }) => "a factor",
-        Some(ColumnKind::Factor { ordered: true }) => "an ordered factor",
-        None => "a column of no kind of a table",
-    }
-}
-
 impl Refusal for PivotRefusal {
     fn code(&self) -> String {
         match self {
@@ -308,7 +292,7 @@ impl Refusal for PivotRefusal {
             PivotRefusal::NamesType { name, kind, .. } => format!(
                 "The names column {} is {}, whose values name no column.",
                 s.name(name),
-                kind_text(*kind)
+                kind.map_or("a column of no kind of a table", |k| k.column_in(s))
             ),
             PivotRefusal::NamesSensitive { name, .. } => format!(
                 "The names column {} is sensitive, and the pivot would show its values as the names of columns.",
@@ -410,13 +394,12 @@ impl Refusal for PivotRefusal {
             PivotRefusal::ColumnUnread { .. } => "a column whose cells read".to_string(),
             PivotRefusal::TableUnread { .. } => "an R8 table".to_string(),
             PivotRefusal::NamesType { .. } => {
-                "a names column of strings, integers, dates, or a factor".to_string()
+                format!("a names column of strings, integers, dates, or {}", factor_words(false, true, s))
             }
             PivotRefusal::NamesSensitive { .. } => "a names column that is not sensitive".to_string(),
             PivotRefusal::NamesMissing { .. } => "a name in every row".to_string(),
             PivotRefusal::ValueType { .. } => {
-                "value columns of logicals, numbers, strings, a factor, dates, date-times, or civil date-times"
-                    .to_string()
+                ColumnKind::any_of("value columns", s)
             }
             PivotRefusal::Columns { max, .. } if !s.has("R8::setting") => {
                 let max = group_digits(*max);
@@ -616,8 +599,9 @@ impl Refusal for PivotRefusal {
                 crate::name::nearest_clause(name, n)
             ))],
             PivotRefusal::NamesType { name, .. } => vec![Suggestion::words(format!(
-                "convert {} to strings, integers, dates, or a factor with {}, so that its values name the new columns",
+                "convert {} to strings, integers, dates, or {} with {}, so that its values name the new columns",
                 s.name(name),
+                factor_words(false, true, s),
                 ["R8::to_raven", "R8::set"]
                     .into_iter()
                     .filter(|f| s.has(f))

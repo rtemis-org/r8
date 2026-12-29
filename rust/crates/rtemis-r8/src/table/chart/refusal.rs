@@ -236,11 +236,11 @@ impl Why {
                     false => "a column of numbers",
                 }
                 .to_string(),
-                format!("{}, {} column", s.name(column), held.noun()),
+                format!("{}, {} column", s.name(column), held.noun_in(s)),
             ),
             Why::NoEvent { column, held } => (
                 "a column of logical values".to_string(),
-                format!("{}, {} column", s.name(column), held.noun()),
+                format!("{}, {} column", s.name(column), held.noun_in(s)),
             ),
             Why::Negative { column } => (
                 "a column of numbers from 0 up".to_string(),

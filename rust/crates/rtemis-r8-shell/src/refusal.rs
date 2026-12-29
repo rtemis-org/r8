@@ -13,6 +13,7 @@ use rtemis_r8_lang::{
     Correction, Identifier, SourceSpan, Statement, StatementKind, corrected, marked, refusal,
 };
 
+use crate::call::CALCS;
 use crate::complete::bare;
 use crate::habits::leaving;
 use crate::help::FunctionHelp;
@@ -547,38 +548,6 @@ pub(crate) fn keeps_missing(at: SourceSpan, correction: Option<Correction>) -> R
     }
 }
 
-/// The name `name` at `at` as the `skip_missing` of `op` in a step of a workflow, which
-/// states it before the workflow runs.
-pub(crate) fn flag_in_step(op: Operator, name: &str, at: SourceSpan) -> Refusal {
-    let refusal = must(
-        "rule_na_rm",
-        at,
-        phrase([
-            Part::Token("skip_missing"),
-            Part::Words(" of "),
-            Part::Op(op),
-            Part::Words(" in a step of a workflow"),
-        ]),
-        "must be",
-        phrase([
-            Part::Token("true"),
-            Part::Words(" or "),
-            Part::Token("false"),
-        ]),
-    );
-    let refusal = found_as(
-        refusal,
-        phrase([Part::Words("the name "), Part::Name(name.to_string())]),
-    );
-    let hint = [
-        Part::Words("write two steps, one with "),
-        Part::Token("skip_missing = true"),
-        Part::Words(" and one without it, and choose between their results with "),
-        Part::Token("if"),
-    ];
-    hinted(refusal, phrase(hint))
-}
-
 /// A function that the text calls after the point `at`; `line` is the statement
 /// as r8 writes it.
 pub(crate) fn after_point(at: SourceSpan, correction: Option<Correction>) -> Refusal {
@@ -1092,7 +1061,7 @@ pub(crate) fn not_finite(written: &str, nan: bool, at: SourceSpan) -> Refusal {
 pub(crate) fn not_saved(written: &str, column: &OwnedColumn, at: SourceSpan) -> Refusal {
     let found = match column {
         OwnedColumn::Date(_) => "a date",
-        OwnedColumn::Factor(_) => "a category of a factor",
+        OwnedColumn::Factor(_) => "a level of a categorical column",
         _ => "a date and time",
     };
     let hint = match column {
@@ -1145,14 +1114,34 @@ pub(crate) fn mixed_items(at: SourceSpan, fault: Box<Fault>) -> Refusal {
 }
 
 /// A record outside a call.
-pub(crate) fn record_alone(at: SourceSpan) -> Refusal {
-    must(
+///
+/// Where a name takes the calculations `written`, the suggestion keeps them by `calcs()`.
+pub(crate) fn record_alone(at: SourceSpan, written: Option<&str>) -> Refusal {
+    let refusal = must(
         UNSUPPORTED,
         at,
         "names and values in braces",
         "must be",
         "given to a function",
-    )
+    );
+    let Some(written) = written else {
+        return refusal;
+    };
+    let hint = [
+        Part::Words("write "),
+        code(&format!("{CALCS}({written})")),
+        Part::Words(" to keep calculations for later"),
+    ];
+    hinted(refusal, phrase(hint))
+}
+
+/// The suggestion to read the calculations that the name `name` holds by the mark `@`.
+pub(crate) fn with_mark(name: &str) -> Phrase {
+    phrase([
+        Part::Words("write "),
+        code(&format!("@{}", bare(name))),
+        Part::Words(" to read the calculations that the name holds"),
+    ])
 }
 
 /// `nothing` outside a call.

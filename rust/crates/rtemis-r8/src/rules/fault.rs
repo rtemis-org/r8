@@ -340,6 +340,9 @@ pub enum Part {
     /// A base type of a column, as a string of the host's word for it: `"string"` in r8 and
     /// `"character"` elsewhere.
     BaseType(String),
+    /// Words about a type: those of a host with factors, and those of r8's text, whose types are
+    /// `categorical` and `ordinal`.
+    TypeWords([&'static str; 2]),
     /// A unit's name.
     Unit(String),
     /// Parts in a series, the last after the conjunction.
@@ -469,6 +472,7 @@ impl Part {
                 };
                 out.push_str(&string_literal(s, word));
             }
+            Part::TypeWords(of) => out.push_str(of[usize::from(s.has_type_text())]),
             Part::Unit(u) => ticked(out, u),
             Part::Series(parts, conj) => {
                 let items: Vec<String> = parts

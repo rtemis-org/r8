@@ -544,38 +544,64 @@ pub fn expand(
             return Err((c.entry, vec![error]));
         }
         if let Some(first) = earlier.map(|j| out.columns[j].entry) {
-            let entry = |i: usize| expr(entries[i].expr);
-            let found = if first == c.entry {
-                phrase!["two columns of ", entry(first)]
-            } else {
-                phrase![entry(first), " and ", entry(c.entry)]
-            };
-            let hint = match naming {
-                Naming::Entries => phrase![
-                    "name the entries apart, or give ",
-                    name("names"),
-                    "; ",
-                    Part::Function("R8::map"),
-                    " keeps the columns' names",
-                ],
-                Naming::Columns => phrase!["give ", name("names")],
-            };
-            let error = RuleError::new(
-                "calc_name_repeated",
-                "",
-                Fault::wrong(
-                    Shape::Form,
-                    phrase!["the name ", name(&c.name)],
-                    "must name",
-                    "one column of the result",
-                )
-                .found(found)
-                .hint(hint),
+            let error = repeated(
+                &c.name,
+                entries[first].expr,
+                entries[c.entry].expr,
+                first == c.entry,
+                naming,
             );
             return Err((c.entry, vec![error]));
         }
     }
     Ok(out)
+}
+
+/// The first of the named calculations `entries` whose name one before it has, by its place,
+/// with the refusal that [`expand()`] gives both over a table.
+pub fn repeated_entry(entries: &[(Option<Box<str>>, Logic)]) -> Option<(usize, RuleError)> {
+    let names = |i: usize| entries[i].0.as_deref();
+    let named: Vec<usize> = (0..entries.len()).filter(|i| names(*i).is_some()).collect();
+    let earlier = crate::name_index::earlier(named.len(), |k| names(named[k]).unwrap_or_default());
+    let k = earlier.iter().position(Option::is_some)?;
+    let (first, second) = (named[earlier[k]?], named[k]);
+    let (name, of) = (names(second)?, |i: usize| &entries[i].1);
+    let error = repeated(name, of(first), of(second), false, Naming::Entries);
+    Some((second, error))
+}
+
+/// The refusal of the name `of`, which a column of the entry `first` has and one of the entry
+/// `second`, the same entry where `is_one`.
+fn repeated(of: &str, first: &Logic, second: &Logic, is_one: bool, naming: Naming) -> RuleError {
+    let found = match is_one {
+        true => phrase!["two columns of ", expr(first)],
+        false => phrase![expr(first), " and ", expr(second)],
+    };
+    let hint = match naming {
+        Naming::Entries if !holds_each(first) && !holds_each(second) => {
+            "give one of the entries another name".into()
+        }
+        Naming::Entries => phrase![
+            "name the entries apart, or give ",
+            name("names"),
+            "; ",
+            Part::Function("R8::map"),
+            " keeps the columns' names",
+        ],
+        Naming::Columns => phrase!["give ", name("names")],
+    };
+    RuleError::new(
+        "calc_name_repeated",
+        "",
+        Fault::wrong(
+            Shape::Form,
+            phrase!["the name ", name(of)],
+            "must name",
+            "one column of the result",
+        )
+        .found(found)
+        .hint(hint),
+    )
 }
 
 /// The columns that the `each()` call `call` selects among `columns`, keyed
@@ -1905,6 +1931,28 @@ mod tests {
         };
         let (_, errors) = expand(&[with_names], &table(), &[], Naming::Columns).unwrap_err();
         assert_eq!(errors[0].code, "map_each");
+    }
+
+    #[test]
+    fn a_name_of_two_entries_is_refused_with_and_without_a_table() {
+        let mean = logic(json!({"mean": [{"val": ["alpha"]}]}));
+        let max = logic(json!({"max": [{"val": ["alpha"]}]}));
+        let named = |n: Option<&str>, e: &Logic| (n.map(Into::into), e.clone());
+        let entries = [
+            named(Some("a"), &mean),
+            named(None, &mean),
+            named(Some("a"), &max),
+        ];
+        let (at, alone) = repeated_entry(&entries).unwrap();
+        assert_eq!(at, 2);
+        let given = |e| Entry {
+            name: Some("a"),
+            ..entry(e)
+        };
+        let over = expand(&[given(&mean), given(&max)], &table(), &[], Naming::Entries);
+        let sentence = |e: &RuleError| e.message(&crate::problem::Neutral);
+        assert_eq!(sentence(&over.unwrap_err().1[0]), sentence(&alone));
+        assert!(repeated_entry(&entries[..2]).is_none());
     }
 
     #[test]

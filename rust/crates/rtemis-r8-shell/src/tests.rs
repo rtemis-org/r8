@@ -280,6 +280,8 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
                 true => typed.replace(piece, &format!("`{piece}`")),
                 false => typed.replace(condition, piece),
             },
+            // A call whose names the text writes without the mark `@`.
+            typed.replace(&piece.replace('@', ""), piece),
             format!("labs |> {piece}"),
             format!("{table} |> {piece}"),
             format!("labs |> filter({piece})"),
@@ -448,7 +450,7 @@ fn no_optional_argument_is_refused_when_it_is_left_out() {
             ran.unwrap_or_else(|e| panic!("{line}: {}", message_text(&e.error)));
         }
     }
-    assert_eq!(functions, 107);
+    assert_eq!(functions, 108);
 }
 
 /// `example`, a statement with a call of the function of `help`, without the arguments of that

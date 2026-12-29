@@ -5,7 +5,7 @@
 
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 /// A running `r8` whose keys are written and whose screen is read here.
@@ -30,6 +30,9 @@ impl Screen {
 
     /// `r8` as [`Screen::of()`] starts it, in the shell that ran `first`, whose process
     /// r8 takes. The program that `first` names in `UNDER` starts r8 in its place.
+    ///
+    /// macOS refuses a terminal at times where many programs open one at once. `script`
+    /// then ends before the shell starts, and it is run again.
     fn after(
         first: &str,
         term: &str,
@@ -37,8 +40,23 @@ impl Screen {
         directory: &std::path::Path,
         width: usize,
     ) -> Screen {
+        let mut starts = (0..5).map(|_| Screen::start(first, term, options, directory, width));
+        let screen = starts.find_map(|mut screen| screen.read_to("started\r\n").map(|_| screen));
+        screen.expect("a terminal from the program script")
+    }
+
+    /// `script` with the shell of [`Screen::after()`], which first prints `started`.
+    fn start(
+        first: &str,
+        term: &str,
+        options: &str,
+        directory: &std::path::Path,
+        width: usize,
+    ) -> Screen {
         let r8 = env!("CARGO_BIN_EXE_r8");
-        let line = format!("{first}stty rows 40 cols {width} && exec $UNDER '{r8}' {options}");
+        let line = format!(
+            "echo started; {first}stty rows 40 cols {width} && exec $UNDER '{r8}' {options}"
+        );
         let mut script = Command::new("script");
         match cfg!(target_os = "macos") {
             true => script.args(["-q", "/dev/null", "sh", "-c", &line]),
@@ -93,16 +111,25 @@ impl Screen {
     /// Reads until the screen shows `text` after what an earlier call read, and
     /// gives what stands before it.
     fn wait_for(&mut self, text: &str) -> String {
+        let before = self.read_to(text);
+        before.unwrap_or_else(|| panic!("the terminal closed: no {text:?} in {:?}", self.shown))
+    }
+
+    /// What [`Screen::wait_for()`] gives, or `None` where the terminal closes first.
+    fn read_to(&mut self, text: &str) -> Option<String> {
         let end = Instant::now() + Duration::from_secs(60);
         loop {
             if let Some(i) = self.shown.find(text) {
                 let before = self.shown[..i].to_string();
                 self.shown.drain(..i + text.len());
-                return before;
+                return Some(before);
             }
             let left = end.saturating_duration_since(Instant::now());
-            let part = self.parts.recv_timeout(left);
-            let part = part.unwrap_or_else(|_| panic!("no {text:?} in {:?}", self.shown));
+            let part = match self.parts.recv_timeout(left) {
+                Ok(part) => part,
+                Err(RecvTimeoutError::Disconnected) => return None,
+                Err(RecvTimeoutError::Timeout) => panic!("no {text:?} in {:?}", self.shown),
+            };
             let part = String::from_utf8_lossy(&part);
             // The editor asks the terminal for the place of the cursor.
             for _ in part.matches("\u{1b}[6n") {

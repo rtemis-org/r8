@@ -26,7 +26,7 @@ use crate::rules::each::{Column as Selectable, SelectItem, map_signature, select
 use crate::rules::{Cell, RowRule, RowScope, RuleError, TableNotRead, TypeLookup, rule_reads};
 
 use super::body::generic_method;
-use super::source_fit::{Unfit, samples, unfit};
+use super::source_fit::{Unfit, no_flag, samples, unfit};
 
 /// The rule of the result of one of R8's own functions and generics, stated
 /// beside its declaration.
@@ -292,7 +292,12 @@ impl<'a> Columns<'a> {
                 let mut given = Vec::new();
                 for source in rule.invariant.sources() {
                     let mut all = Vec::new();
+                    let skipping = rule.invariant.skipping_by(source);
                     for side in facts.source(source).sides {
+                        // `Steps::read()` refuses it.
+                        if skipping.is_some_and(|of| no_flag(&side, of).is_some()) {
+                            return None;
+                        }
                         // A value of an unknown type is checked at the run.
                         all.extend(samples(&side.ty?, &levels)?);
                     }
@@ -353,7 +358,7 @@ fn constant_texts(a: &Argument) -> Option<Vec<String>> {
 }
 
 /// The type through `option()`: that of the value that a call takes.
-fn present(ty: &FieldType) -> &FieldType {
+pub(super) fn present(ty: &FieldType) -> &FieldType {
     match ty {
         FieldType::Option { inner } => present(inner),
         ty => ty,

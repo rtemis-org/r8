@@ -164,6 +164,27 @@ impl RunFolder {
         programs: &str,
         docs: &Snapshot,
     ) -> Result<(), Refused> {
+        self.point(Some(step.name()), key, programs, docs)
+    }
+
+    /// `(key, programs, declarations) -> nothing`: states that this run computed the table of
+    /// `key`, which no file holds ([`computed_in()`]).
+    pub(crate) fn point_to_table(
+        &self,
+        key: &str,
+        programs: &str,
+        docs: &Snapshot,
+    ) -> Result<(), Refused> {
+        self.point(None, key, programs, docs)
+    }
+
+    fn point(
+        &self,
+        folder: Option<String>,
+        key: &str,
+        programs: &str,
+        docs: &Snapshot,
+    ) -> Result<(), Refused> {
         let path = pointer(self.path.parent().unwrap_or(&self.path), key, programs);
         let of_key = path.parent().expect("the folder of the key");
         for folder in [of_key.parent().expect("the folder of steps"), of_key] {
@@ -171,7 +192,7 @@ impl RunFolder {
         }
         let pointer = StepPointer {
             run: self.name(),
-            folder: step.name(),
+            folder,
         };
         pointer.write_file(&path, docs)
     }
@@ -210,8 +231,20 @@ pub(crate) fn kept_steps(runs: &Path, key: &str, docs: &Snapshot) -> Vec<StepRec
 /// The record of the step that the pointer in the file `pointer` names.
 fn step_at(runs: &Path, pointer: &Path, docs: &Snapshot) -> Option<StepRecord> {
     let at: StepPointer = read_record(pointer, docs)?;
-    let folder = runs.join(&at.run).join(&at.folder);
+    let folder = runs.join(&at.run).join(at.folder?);
     read_record(&StepFolder { path: folder }.record(), docs)
+}
+
+/// `(folder of runs, key, programs, declarations) -> run`: the name of the run that computed the
+/// table of this key; `None` where there is none, and where its folder has gone.
+pub(crate) fn computed_in(
+    runs: &Path,
+    key: &str,
+    programs: &str,
+    docs: &Snapshot,
+) -> Option<String> {
+    let at: StepPointer = read_record(&pointer(runs, key, programs), docs)?;
+    (at.folder.is_none() && runs.join(&at.run).is_dir()).then_some(at.run)
 }
 
 /// The record in the file `path`.

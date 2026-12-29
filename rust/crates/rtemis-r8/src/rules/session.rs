@@ -169,21 +169,21 @@ fn is_nested(l: &Logic) -> bool {
     matches!(l, Logic::Array(_)) || !is_constant(l)
 }
 
-/// Whether the `skip_missing` of `op`, given as the session's value `names` at `at`,
-/// leaves the missing values out, or the refusal of a name that the session lacks and of
+/// The `skip_missing` of `op`, given as the session's value `names` at `at`: `true`, `false`,
+/// or a value that only a run gives, whose type its workflow states; or the refusal of a name that the session lacks and of
 /// a value that is neither `true` nor `false`.
 pub(crate) fn skips_missing(
     op: Operator,
     names: &[&str],
     at: SourceSpan,
     values: &dyn SessionValues,
-) -> Result<bool, Box<ParseFault>> {
+) -> Result<Logic, Box<ParseFault>> {
     let found: Phrase = match values.value(names) {
         None => return Err(refusal("session_value_unknown", at, unknown(names, values))),
-        Some(SessionValue::Constant(Logic::Bool(b))) => return Ok(b),
+        Some(SessionValue::Constant(b @ Logic::Bool(_))) => return Ok(b),
+        Some(SessionValue::Source(path)) => return Ok(Logic::Source(path)),
         Some(SessionValue::Constant(l)) => Part::Expr(Box::new(l)).into(),
         Some(SessionValue::Rule(_)) => "a rule".into(),
-        Some(SessionValue::Source(_)) => "a value that the run gives".into(),
         Some(SessionValue::Other(r)) => Part::Received(Box::new(r)).into(),
         Some(SessionValue::OtherItem(_)) => "a list".into(),
         Some(SessionValue::IntegerOutOfRange) => "an integer".into(),
@@ -401,6 +401,10 @@ mod tests {
             ("numbers", constant("[1, 2]")),
             ("flag", constant("true")),
             ("keeps", constant("false")),
+            (
+                "asked",
+                SessionValue::Source(FieldPath::new(&["asked"]).expect("a path")),
+            ),
             ("limits", SessionValue::Other(limits)),
             ("limits.upper", constant("2.5")),
             ("labs", SessionValue::Other(table)),
@@ -458,6 +462,10 @@ mod tests {
             &ranks(", skip_missing = true"),
         );
         reads(&ranks(", skip_missing = @keeps"), &ranks(""));
+        // The value that a run gives stays in the expression.
+        let asked = "quantile(x, 0.5, skip_missing = @asked) > 1";
+        let e = parse(asked, ExprPlace::Rule, &session()).expect("a rule");
+        assert_eq!(crate::rules::text::text(&e), asked);
         for (value, found) in [
             ("@count", "`18`"),
             ("@unknown", "`missing`"),
@@ -477,6 +485,12 @@ mod tests {
             (23, 27),
             "`skip_missing` of `mean()` must be `true` or `false`, not the name `flag`; \
              write `mean(x, skip_missing = @flag)`",
+        );
+        refuses(
+            "mean(x, skip_missing = flg)",
+            "rule_na_rm",
+            (23, 26),
+            "`skip_missing` of `mean()` must be `true` or `false`, not the name `flg`",
         );
         refuses(
             "mean(x, skip_missing = @flg)",
