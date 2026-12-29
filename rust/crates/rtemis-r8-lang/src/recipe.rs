@@ -267,7 +267,7 @@ impl RecipeCall {
                 return within(e, take);
             }
             match v.kind() {
-                ValueKind::Expression(e) | ValueKind::Rule(e) => within(e, take),
+                ValueKind::Expression(e) => within(e, take),
                 ValueKind::Call(c) => of_call(c, take),
                 ValueKind::List(items) => items.iter().for_each(|v| of_value(v, take)),
                 ValueKind::Record(items) => items.iter().for_each(|e| of_value(e.value(), take)),

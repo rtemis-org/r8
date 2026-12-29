@@ -13,9 +13,10 @@ use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Object, Suggestion};
-use rtemis_r8::ir::build::integer;
+use rtemis_r8::ir::build::{self, integer};
 use rtemis_r8::ir::{
-    Double, FieldPath, FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef,
+    CharacterType, Double, FieldPath, FieldType, Literal, LiteralRef, Logic, Operator, Param,
+    ParamDef,
 };
 use rtemis_r8::name::{
     Name, QualifiedName, is_identifier, is_one_edit, nearest, nearest_column, sharing_word,
@@ -23,7 +24,10 @@ use rtemis_r8::name::{
 use rtemis_r8::name_index::Found;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::calc::NotComputed;
-use rtemis_r8::rules::{ExprPlace, TypeLookup, call_with_function, from_parsed};
+use rtemis_r8::rules::{
+    ExprPlace, NoColumnRead, ParseFault, TypeLookup, call_with_function, conditional_rule,
+    from_parsed,
+};
 use rtemis_r8::table::argument_missing;
 use rtemis_r8::table::join::How;
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
@@ -198,11 +202,14 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
 /// a function.
 pub(crate) const MAP: &str = "map";
 
+/// The name of the function that keeps a condition for later.
+pub(crate) const RULE: &str = "rule";
+
 /// The name of the function that counts the cells of columns.
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 33] = [
+pub(crate) const FUNCTIONS: [&str; 34] = [
     DIRECTORY,
     FILE,
     "deduplicate",
@@ -228,6 +235,7 @@ pub(crate) const FUNCTIONS: [&str; 33] = [
     REMOVE,
     "rename",
     "rename_levels",
+    RULE,
     "select",
     "set",
     "set_levels",
@@ -298,6 +306,27 @@ static OF_REMOVE: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
 static OF_FORMAT_SHELL: LazyLock<[ParamDef; 1]> = LazyLock::new(|| {
     let call = parameter("call", "A call of `program()`.");
     [ParamDef::Full(call)]
+});
+
+/// The parameters of `rule()`: the condition, that of the rows in which it must hold, the
+/// text for a reader, and the name in a report.
+static OF_RULE: LazyLock<[ParamDef; 4]> = LazyLock::new(|| {
+    let left_out = || Some(Box::new(Literal::Null));
+    let string = |name, description| Param {
+        ty: Some(FieldType::Character(CharacterType::default())),
+        default: left_out(),
+        ..parameter(name, description)
+    };
+    let when = Param {
+        default: left_out(),
+        ..parameter("when", "The rows in which the condition must hold.")
+    };
+    [
+        ParamDef::Full(parameter("condition", "A condition on the columns.")),
+        ParamDef::Full(when),
+        ParamDef::Full(string("description", "What the rule means, for a reader.")),
+        ParamDef::Full(string("id", "The name of the rule in a report.")),
+    ]
 });
 
 /// The parameters of `map()`: a table or an array, the function of each column or item, and
@@ -488,7 +517,7 @@ impl Takes {
             // The first parameter of a generic has the type of its dispatch.
             (None, "x" | DATA) => Takes::Table,
             (None, "names") => Takes::Value,
-            (None, "rule" | "filter") => Takes::Condition,
+            (None, "rule" | "filter" | "condition" | "when") => Takes::Condition,
             (None, "f") => Takes::Function,
             (None, "values" | "aggregates") => Takes::Entries,
             (None, "descriptor" | "xlim" | "ylim" | "value_limits" | "landmarks") => {
@@ -539,6 +568,8 @@ impl Takes {
             ),
             (Takes::Table, _) => ("a table, which `|>` can give", "labs |> filter(crp > 10)"),
             (Takes::Value, _) => ("a value, such as a table or a list", "type_of(labs)"),
+            (Takes::Condition, "condition") => ("a condition on the columns", "rule(crp > 10)"),
+            (Takes::Condition, "when") => ("a condition on the columns", "when = crp > 200"),
             (Takes::Condition, "filter") => ("a condition on the columns", "filter = crp > 10"),
             (Takes::Condition, _) => ("a condition on the columns", "filter(crp > 10)"),
             (Takes::Function, _) => (
@@ -675,6 +706,7 @@ impl Session {
             ("R8", MAP) => return Some((&OF_MAP[..], Some(2), None)),
             ("R8", FORMAT_SHELL) => return Some((&*OF_FORMAT_SHELL, None, None)),
             ("R8", REMOVE) => return Some((&*OF_REMOVE, Some(1), None)),
+            ("R8", RULE) => return Some((&*OF_RULE, Some(1), None)),
             ("R8", f) if makes_file(f) => return Some((file_values::parameters(f), None, None)),
             ("R8", "read") => return Some((&OF_FILE[0], Some(1), None)),
             ("R8", "write") => return Some((&OF_FILE[1], Some(2), None)),
@@ -707,6 +739,9 @@ impl Session {
         let by_guess = self.follows && !run.guessed.is_empty() && selects_by_type(c, run.text);
         let arguments =
             arguments.map_err(|refused| if by_guess { Refusal::NotKnown } else { refused })?;
+        if c.name().name() == RULE {
+            return Ok((rule(&arguments)?, Vec::new()));
+        }
         let mut given = arguments.given.iter();
         let is_unknown = given.any(|(_, g, _)| matches!(g, Given::Value(Value::Unknown)));
         if let Some(Given::Value(x)) = arguments.get("x") {
@@ -918,10 +953,19 @@ impl Session {
             let is_written = c.name().name().starts_with("write");
             run.files.extend(file_use(&arguments, name, is_written));
         }
-        let notes = match arguments.integer("verbosity") {
+        let mut notes = match arguments.integer("verbosity") {
             Some(0) => Vec::new(),
             _ => notes.diagnostics(SYNTAX),
         };
+        for note in &mut notes {
+            if note.code == NoColumnRead::CODE
+                && let (Some(Given::Value(Value::Table(x))), Some(at)) =
+                    (arguments.get("x"), arguments.place("rule"))
+                && let Some(better) = of_no_column(c, x, at, run.text)
+            {
+                note.suggestions = vec![better];
+            }
+        }
         if arguments.integer("verbosity") == Some(0) {
             run.items_missing.take();
         }
@@ -1654,6 +1698,22 @@ impl Session {
             let (expected, example) = takes.form(name).expect("a form");
             refuse::argument(name, at, expected, example)
         };
+        // `filter(labs, rule(crp > 10, id = "high"))` reads the rule as a name of it does.
+        if let (Takes::Condition, Source::Written(v)) = (&takes, &source)
+            && is_rule(v)
+            && condition_of_rule(v).is_none()
+            && let Value::Rule(rule) = self.any_value(v, run)?
+        {
+            let Some(when) = rule.when else {
+                return Ok(Given::Condition(rule.invariant, None));
+            };
+            let fault = conditional_rule(None, when, rule.invariant);
+            return Err(Refusal::Fault(Box::new(ParseFault {
+                code: "session_rule_conditional",
+                at: v.span(),
+                fault: Box::new(fault),
+            })));
+        }
         // The reader of expressions words the refusal of a function that has no meaning in
         // one, at its place in the text.
         let alone = |v: &Written, place| {
@@ -1684,7 +1744,7 @@ impl Session {
         // `all(crp > 0)` over a column, which `all()` of a list does not read.
         let over = |v: &Written| {
             let e = match v.kind() {
-                ValueKind::Expression(e) | ValueKind::Rule(e) => e,
+                ValueKind::Expression(e) => e,
                 ValueKind::Call(c) => c.expression()?,
                 _ => return None,
             };
@@ -1700,23 +1760,21 @@ impl Session {
         let value = match (&takes, source) {
             (Takes::Unread, _) => return Err(refuse::unread(name, at)),
             (Takes::Condition, Source::Written(v)) => {
+                let v = condition_of_rule(v).unwrap_or(v);
                 if let Some(refused) = over(v) {
                     return Err(refused);
                 }
-                let read = match v.kind() {
-                    ValueKind::Rule(e) => {
-                        let read = self.logic(e, ExprPlace::Filter);
-                        Some(read.and_then(|l| summarized(l, e.span())))
-                    }
-                    _ => expression(v, ExprPlace::Filter),
-                };
-                let at = match v.kind() {
-                    ValueKind::Rule(e) => e.span(),
-                    _ => v.span(),
-                };
+                let read = expression(v, ExprPlace::Filter).ok_or_else(form)??;
+                // A constant is a condition where it is `true` or `false`.
+                let is_condition =
+                    matches!(read, Logic::Bool(_) | Logic::Path(_) | Logic::Call { .. });
+                if function == RULE && !is_condition {
+                    return Err(form());
+                }
+                let at = v.span();
                 let text = &run.text[at.start as usize..at.end as usize];
                 let text = (!text.contains('\n')).then(|| text.into());
-                return Ok(Given::Condition(read.ok_or_else(form)??, text));
+                return Ok(Given::Condition(read, text));
             }
             (
                 Takes::Condition
@@ -2148,11 +2206,81 @@ fn names_in(c: &Call) -> Vec<(String, SourceSpan)> {
 /// Adds the names that the expressions of `v` read without `@` to `out`.
 fn names_of_value(v: &Written, out: &mut Vec<(String, SourceSpan)>) {
     match v.kind() {
-        ValueKind::Expression(e) | ValueKind::Rule(e) => bare_names(e, out),
+        ValueKind::Expression(e) => bare_names(e, out),
         ValueKind::Call(c) => c.expression().iter().for_each(|e| bare_names(e, out)),
         ValueKind::Record(entries) => entries.iter().for_each(|e| names_of_value(e.value(), out)),
         ValueKind::List(items) => items.iter().for_each(|v| names_of_value(v, out)),
         _ => {}
+    }
+}
+
+/// The rule of a call of `rule()` with the arguments `a`. An empty description and an ID that
+/// is no name of r8 are refused.
+fn rule(a: &Arguments) -> Result<Value, Refusal> {
+    let condition = |name| a.condition(name).map(|(l, _)| l.clone());
+    let invariant = condition("condition").expect("a required argument");
+    let made = build::rule(
+        invariant,
+        condition("when"),
+        a.string("description"),
+        a.string("id"),
+    );
+    let made = made.map_err(|why| Refusal::Record {
+        at: why.argument().and_then(|n| a.place(n)).unwrap_or(a.at),
+        error: Box::new(Diagnostic::message(&why, SYNTAX)),
+    })?;
+    Ok(Value::Rule(Box::new(made)))
+}
+
+/// The suggestion for a condition at `at` of `text` that reads no column. `@age >= 18` over a
+/// table `x` with the column `age` is written with the column, and for `@adult` alone, whose
+/// comparison ran at the binding of the name, `rule()` keeps the condition itself; `None` for
+/// another condition.
+fn of_no_column(c: &Call, x: &Table, at: SourceSpan, text: &str) -> Option<Suggestion> {
+    fn values(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
+        match e.kind() {
+            ParsedExprKind::SessionValue(names) => out.push((names[0].0.to_string(), e.span())),
+            _ => e.operands().iter().for_each(|e| values(e, out)),
+        }
+    }
+    let within = |v: &&Written| at.start <= v.span().start && v.span().end <= at.end;
+    let mut written = c.arguments().iter().map(rtemis_r8_lang::Argument::value);
+    let condition = written.find(within)?;
+    let condition = condition_of_rule(condition).unwrap_or(condition);
+    let mut names = Vec::new();
+    values(condition.expression()?, &mut names);
+    let written = &text[at.start as usize..at.end as usize];
+    let alone = matches!(&names[..], [(_, of)] if *of == condition.span());
+    let alone = alone.then(|| names[0].0.clone());
+    names.retain(|(n, _)| x.names().iter().any(|c| c == n));
+    let words = match (names.first(), alone) {
+        (Some((name, _)), _) => {
+            let name = name.clone();
+            let of_columns = with_names(at, &names, text);
+            format!("`{written}` reads the value `{name}`; write `{of_columns}` to read the column")
+        }
+        (None, Some(name)) => format!(
+            "`@{name}` is one value for every row; save the condition itself, as in `{name} = rule(age >= 18)`"
+        ),
+        (None, None) => return None,
+    };
+    Some(Suggestion::words(words))
+}
+
+/// Whether `v` is a call of `rule()`.
+pub(crate) fn is_rule(v: &Written) -> bool {
+    matches!(v.kind(), ValueKind::Call(c) if c.namespace().is_none() && c.name().name() == RULE)
+}
+
+/// `value -> condition`: that of `rule(condition)` without another argument, which stands in
+/// a call as the condition alone does: `filter(labs, rule(crp > 10))`.
+pub(crate) fn condition_of_rule(v: &Written) -> Option<&Written> {
+    let ValueKind::Call(c) = v.kind() else {
+        return None;
+    };
+    match c.arguments() {
+        [a] if is_rule(v) && a.name().is_none_or(|n| n.name() == "condition") => Some(a.value()),
+        _ => None,
     }
 }
 
@@ -2165,7 +2293,7 @@ fn count_of_rows(c: &Call) -> Option<SourceSpan> {
     }
     fn of_value(v: &Written) -> Option<SourceSpan> {
         match v.kind() {
-            ValueKind::Expression(e) | ValueKind::Rule(e) => of(e),
+            ValueKind::Expression(e) => of(e),
             ValueKind::Call(c) => c.expression().as_ref().and_then(|e| of(e)),
             ValueKind::Record(entries) => entries.iter().find_map(|e| of_value(e.value())),
             _ => None,
@@ -2610,7 +2738,7 @@ mod tests {
         for text in [
             "filter(labs, crp > 10)",
             "labs |> filter(crp > @cutoff)",
-            "labs |> filter(rule { crp > 10 }, n_threads = nothing)",
+            "labs |> filter(rule(crp > 10), n_threads = nothing)",
             "filter(rule = crp > 10, x = labs)",
         ] {
             assert_eq!(read(text), filter, "{text}");

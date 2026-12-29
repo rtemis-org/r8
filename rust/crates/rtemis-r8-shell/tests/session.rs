@@ -55,8 +55,8 @@ fn a_binding_prints_its_line_and_a_value_prints_itself() {
 /// A rule holds the value that the session holds where the rule is read.
 #[test]
 fn a_rule_holds_the_values_of_the_session() {
-    let out = printed("low = 18\nrule { age >= @low }");
-    assert!(out.ends_with("\nrule { age >= 18 }\n"), "{out}");
+    let out = printed("low = 18\nrule(age >= @low)");
+    assert!(out.ends_with("\nrule(age >= 18)\n"), "{out}");
 }
 
 #[test]
@@ -93,7 +93,7 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`cutof` must name a value that the session holds.",
     ),
     (
-        "rule { crp > @cutof }",
+        "rule(crp > @cutof)",
         "session_value_unknown",
         "@cutof",
         "`@cutof` must name a value that the session holds.",

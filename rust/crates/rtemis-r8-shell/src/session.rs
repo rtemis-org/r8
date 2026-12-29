@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
-use rtemis_r8::ir::{Logic, RuleDef};
+use rtemis_r8::ir::Logic;
 use rtemis_r8::name::{is_identifier, is_one_edit};
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
@@ -520,13 +520,6 @@ impl Session {
         }
         match v.kind() {
             ValueKind::Expression(e) => self.expression(e, run),
-            ValueKind::Rule(e) => Ok(Value::Rule(Box::new(RuleDef {
-                id: None,
-                invariant: self.logic(e, ExprPlace::Rule)?,
-                when: None,
-                description: None,
-                inherited_from: None,
-            }))),
             ValueKind::List(items) => {
                 let item = |v: &rtemis_r8_lang::Value| match self.any_value(v, run)? {
                     Value::Unknown => Err(Refusal::NotKnown),

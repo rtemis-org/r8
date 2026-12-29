@@ -199,7 +199,7 @@ fn every_token_has_its_color_also_beside_an_error() {
     };
     // The line and the unit after those of the token before, the length, the kind, and
     // whether the token is a constant.
-    let text = "# é\n# b\r\n\na = f(\"😀\", @cutoff) # c\nb = \"open\nc = rule { crp > 1 || true }";
+    let text = "# é\n# b\r\n\na = f(\"😀\", @cutoff) # c\nb = \"open\nc = rule(crp > 1 || true)";
     let want = [
         "0,0,3,0,0",  // # é
         "1,0,3,0,0",  // # b
@@ -208,8 +208,8 @@ fn every_token_has_its_color_also_beside_an_error() {
         "0,6,7,5,0",  // @cutoff
         "0,9,3,0,0",  // # c
         "1,4,5,4,0",  // "open
-        "1,4,4,2,0",  // rule
-        "0,13,1,3,0", // 1
+        "1,4,4,1,0",  // rule
+        "0,11,1,3,0", // 1
         "0,5,4,5,1",  // true
     ];
     assert_eq!(of(text), format!("{{\"data\":[{}]}}", want.join(",")));
@@ -330,8 +330,6 @@ fn a_fix_is_offered_for_an_error_that_it_corrects_alone() {
         ("labs |> filter", "filter"),
         // A function that r8 lacks.
         ("labs |> head", "head"),
-        // An example on another table.
-        ("adult = rule { age >= 18 }", "rule"),
         // A column of `missing` alone has no type.
         ("set(labs, {crp: null})", "null"),
         ("a = 1", "a"),

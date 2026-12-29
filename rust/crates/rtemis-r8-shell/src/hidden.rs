@@ -597,7 +597,7 @@ fn of_call<'a>(c: &'a Call, take: &mut impl FnMut(Part<'a>)) {
 /// Gives `take` each expression and each call in `v`.
 fn of_value<'a>(v: &'a Written, take: &mut impl FnMut(Part<'a>)) {
     match v.kind() {
-        ValueKind::Expression(e) | ValueKind::Rule(e) => take(Part::Expression(e)),
+        ValueKind::Expression(e) => take(Part::Expression(e)),
         ValueKind::Call(c) => of_call(c, take),
         ValueKind::List(items) => items.iter().for_each(|v| of_value(v, take)),
         ValueKind::Record(entries) => entries.iter().for_each(|e| of_value(e.value(), take)),

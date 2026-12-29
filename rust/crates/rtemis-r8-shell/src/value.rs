@@ -66,12 +66,12 @@ pub enum Value {
 
 impl Value {
     /// The value in r8's text, as a prompt prints it: `10`, `["a", "b"]`, or
-    /// `rule { age >= 18 }`.
+    /// `rule(age >= 18)`.
     pub fn text(&self) -> String {
         match self {
             Value::Constant(l) => text(l),
             Value::Typed(x) => text(&logic(x, usize::MAX)),
-            Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
+            Value::Rule(r) => rule_call(r),
             Value::Table(_)
             | Value::Structure(..)
             | Value::Distributions(..)
@@ -326,6 +326,23 @@ fn defaults(w: &DeclaredWorkflow) -> HashMap<String, String> {
         ParamDef::Name(_) => None,
     };
     w.held.def().params.iter().filter_map(default).collect()
+}
+
+/// `rule -> text`: the call that gives the rule: `rule(dilution > 1, when = crp > 200)`.
+fn rule_call(r: &RuleDef) -> String {
+    let string = |s: &str| text(&Logic::String(s.into()));
+    let named = [
+        ("when", r.when.as_ref().map(text)),
+        ("description", r.description.as_deref().map(string)),
+        ("id", r.id.as_ref().map(|id| string(id.as_str()))),
+    ];
+    let mut out = format!("rule({}", text(&r.invariant));
+    for (name, value) in named {
+        if let Some(value) = value {
+            out += &format!(", {name} = {value}");
+        }
+    }
+    out + ")"
 }
 
 /// The notation of the type of the constant `l`; `None` for `missing`, which states

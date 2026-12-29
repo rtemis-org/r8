@@ -116,7 +116,7 @@ pub(crate) fn enter(
                 invariant, when, ..
             } = *rule;
             if let Some(when) = when {
-                let fault = conditional(names, when, invariant);
+                let fault = conditional_rule(Some(names), when, invariant);
                 return Err(refusal("session_rule_conditional", at, fault));
             }
             invariant
@@ -211,9 +211,14 @@ fn not_constant(names: &[&str], found: impl Into<Phrase>) -> Fault {
     .found(found)
 }
 
-/// The fault of a saved rule with a condition, with the expression that states
-/// both.
-fn conditional(names: &[&str], when: Logic, invariant: Logic) -> Fault {
+/// The fault of a rule with a condition where a call takes one condition, with the
+/// expression that states both: the rule of the session's name `names`, or, without one, a
+/// rule that the call writes.
+pub fn conditional_rule(names: Option<&[&str]>, when: Logic, invariant: Logic) -> Fault {
+    let (subject, verb): (Phrase, _) = match names {
+        Some(names) => (mark(names).into(), "must hold"),
+        None => ("the condition".into(), "must be"),
+    };
     let condition = Part::Expr(Box::new(when.clone()));
     let either = call(
         Operator::Or,
@@ -221,8 +226,8 @@ fn conditional(names: &[&str], when: Logic, invariant: Logic) -> Fault {
     );
     Fault::required(
         Shape::Form,
-        phrase![mark(names)],
-        "must hold",
+        subject,
+        verb,
         phrase!["a rule without ", Part::Token("when")],
     )
     .found(phrase!["a rule that applies only where ", condition])

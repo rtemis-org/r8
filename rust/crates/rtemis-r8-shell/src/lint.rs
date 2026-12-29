@@ -130,7 +130,6 @@ fn expressions(v: &Value, take: &mut impl FnMut(&ParsedExpr)) {
         }
     }
     match v.kind() {
-        ValueKind::Rule(e) => take(e),
         ValueKind::Call(c) => of_call(c, take),
         ValueKind::List(items) => items.iter().for_each(|v| expressions(v, take)),
         ValueKind::Pipeline {
@@ -412,7 +411,7 @@ mod tests {
                 "filter(labs, age > 1 && !(`a b` == `a b`))",
                 "operands_equal: `a b` == `a b`",
             ),
-            ("rule { a.b != a.b }", "operands_equal: a.b != a.b"),
+            ("rule(a.b != a.b)", "operands_equal: a.b != a.b"),
             (
                 "labs |> set({x: if @crp < @crp { 1 } else { 2 }})",
                 "operands_equal: @crp < @crp",

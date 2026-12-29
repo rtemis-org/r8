@@ -13,7 +13,7 @@ use rtemis_r8_run::tables::TABLE_FUNCTIONS;
 use super::*;
 use crate::arrays::expression_of;
 use crate::calculation::over_rows;
-use crate::call::{Takes, first_position, of_r8};
+use crate::call::{Takes, condition_of_rule, first_position, is_rule, of_r8};
 use crate::files;
 use crate::select::each_of;
 
@@ -211,8 +211,14 @@ impl<'a> Walk<'a, '_> {
         of: impl Fn(Result<Logic, DeclError>) -> Constant<'a>,
     ) -> Read<'a> {
         let read;
+        // A step keeps the condition of `rule()` alone.
+        if is_rule(v) && condition_of_rule(v).is_none() {
+            let (expected, example) = Takes::Condition.form(name).expect("form");
+            return Err(refuse::argument(name, v.span(), expected, example));
+        }
+        let v = condition_of_rule(v).unwrap_or(v);
         let written = match v.kind() {
-            ValueKind::Expression(e) | ValueKind::Rule(e) => Some(e),
+            ValueKind::Expression(e) => Some(e),
             ValueKind::Call(c) => c.expression(),
             _ => None,
         };

@@ -35,7 +35,7 @@ r8> type_of([])
 empty array
 r8> type_of([1, missing])
 Array<integer>
-r8> type_of(rule { age >= 18 })
+r8> type_of(rule(age >= 18))
 rule
 r8> t = type_of(labs)
 t: table
@@ -184,7 +184,7 @@ r8> inspect(missing)
 missing
 r8> inspect([])
 empty array
-r8> inspect(rule { age >= 18 })
+r8> inspect(rule(age >= 18))
 rule  age >= 18
 r8> inspect(labs, 3)
 The argument `3` follows `x`, the last parameter of `inspect()` that takes an argument by position. [call_arguments_unmatched]

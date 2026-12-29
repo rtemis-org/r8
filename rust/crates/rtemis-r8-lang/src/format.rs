@@ -79,7 +79,7 @@ struct Part<'a> {
     close: usize,
     /// Whether it closes a bracket that takes a comma after its last part.
     takes_comma: bool,
-    /// Whether it is a brace around one value, `rule { a > 1 }`, and not around names
+    /// Whether it is a brace around one value, `if a { 1 }`, and not around names
     /// with values, `{a: 1}`.
     is_block: bool,
     /// Whether it is a `|>` that ends its line, whatever the width: one of a statement
@@ -295,7 +295,7 @@ fn brackets_of(value: &Value, ends: &mut HashSet<u32>) {
             ends.insert(value.span().end);
             entries.iter().for_each(|e| brackets_of(e.value(), ends));
         }
-        ValueKind::Expression(_) | ValueKind::Rule(_) | ValueKind::Nothing => {}
+        ValueKind::Expression(_) | ValueKind::Nothing => {}
     }
 }
 

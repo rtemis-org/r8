@@ -20,16 +20,38 @@ r8> missing + 1
 missing
 r8> known = missing
 known: missing
-r8> adult = rule { age >= 18 }
-The rule `adult` must be written without a name inside a function, since this version of r8 does not read a rule with a name yet. [rule_bound]
-    adult = rule { age >= 18 }
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: filter(labs, age >= 18)
+r8> limit = 18
+limit: 18
+r8> adult = rule(age >= @limit, description = "An adult.", id = "adult")
+adult: rule(age >= 18, description = "An adult.", id = "adult")
 r8> adult
-`adult` must name a value that the session holds. [session_value_unknown]
-    adult
-    ^^^^^
-  Suggestion: give the name a value on a line before this one
+rule(age >= 18, description = "An adult.", id = "adult")
+r8> children = rule(age < 18, when = age > 0)
+children: rule(age < 18, when = age > 0)
+r8> children
+rule(age < 18, when = age > 0)
+r8> rule("adult")
+`condition` must be a condition on the columns. [argument_form]
+    rule("adult")
+         ^^^^^^^
+  Suggestion: write it as in `rule(crp > 10)`
+r8> rule(age >= 18, 3)
+The argument `3` follows `condition`, the last parameter of `rule()` that takes an argument by position. [call_arguments_unmatched]
+    rule(age >= 18, 3)
+                    ^
+    Expected: arguments of `condition` by position or by name, and of `when`, `description`, and `id` by their full names
+    Received: the argument `3`
+  Suggestion: write `when = 3`: the parameters after `condition` take their arguments by name
+r8> rule(age >= 18, id = "an adult")
+`id` must be one string, a letter followed by letters, digits, or underscores, such as "COST_MAX". [rule_id_invalid]
+    rule(age >= 18, id = "an adult")
+                         ^^^^^^^^^^
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "COST_MAX"
+r8> rule(age >= 18, description = "")
+`description` must be one string that is not empty. [rule_description_invalid]
+    rule(age >= 18, description = "")
+                                  ^^
+    Expected: one string that is not empty
 r8> # A comment prints nothing.
 r8> low = 1; high = 2
 The text must go on with a name, a number, a string, an operator, or a bracket, not another character. [rule_syntax]

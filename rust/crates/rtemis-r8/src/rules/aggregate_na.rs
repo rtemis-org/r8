@@ -55,9 +55,9 @@ impl Chosen {
     /// The rows, and the message of the call of `function`, by its qualified
     /// name, which chose them by `condition` over a table of `rows` rows, for
     /// `chosen_for`: `rule_aggregate_na` where an aggregate is missing, which
-    /// states the cause of the rows left out; `rule_rows_missing` where the
-    /// condition is missing in a row; and otherwise `rule_reads_no_column` where
-    /// it has one value for every row.
+    /// states the cause of the rows left out; `rule_reads_no_column` where the
+    /// condition has one value for every row; and `rule_rows_missing` where it is
+    /// missing in a row.
     pub fn into_parts(
         self,
         function: &str,
@@ -89,7 +89,7 @@ impl Chosen {
                     skipped: 0,
                 })
             });
-            missing.or_else(without_column)
+            without_column().or(missing)
         } else {
             Some(RowsNote::Aggregates(AggregatesNa {
                 function: function(),

@@ -106,7 +106,7 @@ pub use rows::{
     Tally, choose_rows, when_refusal,
 };
 pub(crate) use rows::{Held, KEPT, row_rule};
-pub use session::{NoSession, SessionValue, SessionValues};
+pub use session::{NoSession, SessionValue, SessionValues, conditional_rule};
 pub use sought::sought_name;
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;

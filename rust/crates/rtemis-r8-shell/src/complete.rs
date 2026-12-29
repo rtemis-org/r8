@@ -18,7 +18,7 @@ use rtemis_r8_parser::{
 };
 
 use crate::Transcript;
-use crate::call::{FUNCTIONS, MAP, Takes, first_position};
+use crate::call::{FUNCTIONS, MAP, RULE, Takes, first_position};
 use crate::file_values::{DIRECTORY, FILE, makes_file};
 use crate::files::is_path;
 use crate::help::FunctionHelp;
@@ -432,7 +432,9 @@ impl Session {
             None if is_within => of_values(),
             _ => {
                 let is_step = |f: &&&str| {
-                    !f.starts_with("read") && !makes_file(f) && ![REMOVE, FORMAT_SHELL].contains(*f)
+                    !f.starts_with("read")
+                        && !makes_file(f)
+                        && ![REMOVE, FORMAT_SHELL, RULE].contains(*f)
                 };
                 let steps = FUNCTIONS.iter().filter(is_step);
                 // Files are the arguments of workflows, and no step of a table takes one.
@@ -1112,6 +1114,7 @@ mod tests {
                 "remove(",
                 "rename(",
                 "rename_levels(",
+                "rule(",
                 "range(",
                 "rank(",
                 "replace(",

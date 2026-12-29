@@ -164,8 +164,8 @@ fn a_constant_is_read_and_an_expression_is_none() {
             "f({A: \"4\", B: ref})",
             r#"f<Nothing>(~[A = "4", B = ref])"#,
         ),
-        ("f(rule { crp > 10 })", "f<Nothing>(rule crp > 10)"),
-        ("f(rule { crp > @cutoff })", "f<Nothing>(rule refused)"),
+        ("f(rule(crp > 10))", "f<Nothing>(rule crp > 10)"),
+        ("f(rule(crp > @cutoff))", "f<Nothing>(rule refused)"),
         ("f(n + 1)", "f<Nothing>(Operator(\"+\"))"),
         (
             "if n > 1 { ref } else if n > 0 { cutoff } else { ref }",
@@ -409,7 +409,7 @@ fn an_argument_of_a_function_of_tables_is_read_as_its_parameter_takes_it() {
     for (step, want) in [
         ("t |> filter(n > 18)", "filter<R8::filter>(t, rule n > 18)"),
         (
-            "filter(rule = rule { age > 18 && site == \"a\" }, x = t)",
+            "filter(rule = rule(age > 18 && site == \"a\"), x = t)",
             r#"filter<R8::filter>(rule = rule age > 18 && site == "a", x = t)"#,
         ),
         ("filter(t, age > @n)", "filter<R8::filter>(t, Reads(\"n\"))"),

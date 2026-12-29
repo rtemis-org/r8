@@ -126,12 +126,6 @@ pub enum SyntaxErrorKind {
         /// The name.
         name: Box<str>,
     },
-    /// `name = rule { ... }` or `rule name { ... }`, a rule with a name, which
-    /// the grammar does not read.
-    RuleBound {
-        /// The name.
-        name: Box<str>,
-    },
     /// `namespace name` after another statement.
     NamespaceNotFirst,
     /// A `workflow` within the braces of another one.
@@ -259,8 +253,6 @@ pub enum ExpectedPart {
     EntryName,
     /// `:` after the name of a record's entry.
     ColonAfterEntryName,
-    /// `}` after the expression of a rule.
-    ClosingBraceOfRule,
     /// `(` and the parameters after the name of a workflow.
     ParametersOfWorkflow,
     /// The name of a parameter.

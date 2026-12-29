@@ -353,7 +353,6 @@ mod tests {
             // A refused statement binds its name.
             ("labs = $\nlabs |> filter(crp > 1)", "rule_syntax: $"),
             ("labs <- read(\"a.r8d\")\nlabs", "binding_arrow: <- -> ="),
-            ("rule adult { age >= 18 }\nadult", "rule_bound: rule adult"),
             ("a = 1\nb == a", "session_value_unknown: b"),
         ] {
             assert_eq!(failures(text).join("; "), expected, "{text}");

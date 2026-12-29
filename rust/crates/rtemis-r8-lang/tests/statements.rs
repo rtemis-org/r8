@@ -37,7 +37,6 @@ fn show(text: &str, value: &Value) -> String {
             let entries: Vec<String> = entries.iter().map(entry).collect();
             format!("{{{}}}", entries.join(", "))
         }
-        ValueKind::Rule(e) => format!("rule <{}>", at(text, e.span())),
         ValueKind::Nothing => "nothing".into(),
         ValueKind::Pipeline { input, calls, .. } => {
             let calls = calls.iter().map(|c| format!(" |> {}", show_call(text, c)));
@@ -285,28 +284,6 @@ fn nothing_is_a_value() {
     };
 }
 
-/// A rule without a name is a value of a call; one with a name is refused.
-#[test]
-fn a_rule_without_a_name_is_no_binding() {
-    assert_eq!(
-        tree("filter(labs, rule { crp > 1.0 })"),
-        "filter(<labs>, rule <crp > 1.0>)"
-    );
-    let name = "adult".into();
-    refused(
-        "adult = rule { age >= 18 }",
-        K::RuleBound { name },
-        "adult = rule { age >= 18 }",
-    );
-    let name = "adult".into();
-    refused(
-        "rule adult { age >= 18 }",
-        K::RuleBound { name },
-        "rule adult",
-    );
-    assert_eq!(tree("rule + 1"), "<rule + 1>");
-}
-
 #[test]
 fn a_namespace_is_the_first_statement() {
     assert_eq!(
@@ -390,7 +367,6 @@ fn a_token_out_of_place_is_refused_with_what_the_grammar_takes() {
     assert_eq!(kind("{a: 1 b: 2}"), ExpectedPart::CommaOrClosingBrace);
     assert_eq!(kind("{1: 2}"), ExpectedPart::EntryName);
     assert_eq!(kind("{a = 1}"), ExpectedPart::ColonAfterEntryName);
-    assert_eq!(kind("rule { a b }"), ExpectedPart::ClosingBraceOfRule);
 }
 
 /// A prompt reads another line while the statement is open, and an empty line
@@ -416,8 +392,6 @@ fn an_open_statement_is_incomplete() {
         "{a",
         "{a:",
         "{a: 1",
-        "rule {",
-        "rule { a",
         "(a + 1",
         "a in [1,",
         "f(io::",
@@ -485,7 +459,7 @@ fn a_pipeline_of_calculations_is_an_expression() {
         ("f(n = crp |> log())", "f(n = log(crp))"),
         ("s({crp |> mean()})", "s({mean(crp)})"),
         ("s({n: crp |> mean() / 2})", "s({n: mean(crp) / 2})"),
-        ("rule { crp |> log() > 1 }", "rule { log(crp) > 1 }"),
+        ("rule(crp |> log() > 1)", "rule(log(crp) > 1)"),
         ("[x |> mean(), 2]", "[mean(x), 2]"),
     ] {
         let read = |t: &str| parse(t).unwrap_or_else(|e| panic!("{t}: {e}"));
@@ -567,9 +541,9 @@ fn a_statement_is_the_same_wherever_it_stands() {
         "x = a |> f() |> g()",
         "x = f({n: 1})",
         "x = f({m: 1})",
-        "f(x, rule { a > 1 })",
-        "f(x, rule { a >= 1 })",
-        "f(x, rule { a > 1 && b })",
+        "f(x, rule(a > 1))",
+        "f(x, rule(a >= 1))",
+        "f(x, rule(a > 1 && b))",
         "x = mean(a)",
         "x = mean(a, skip_missing = true)",
     ];
