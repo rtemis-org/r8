@@ -36,6 +36,16 @@ The brackets after `weights` must hold the place of one item, a whole number fro
     weights[weights > 0.3]
             ^^^^^^^^^^^^^
   Suggestion: write `filter(weights, .x > 0.3)`
+r8> weights[weights > mean(weights)]
+The brackets after `weights` must hold the place of one item, a whole number from 1, not a condition. [argument_form]
+    weights[weights > mean(weights)]
+            ^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `filter(weights, .x > mean(weights))`
+r8> weights[weights / 2 > max(weights) / 4]
+The brackets after `weights` must hold the place of one item, a whole number from 1, not a condition. [argument_form]
+    weights[weights / 2 > max(weights) / 4]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `filter(weights, .x / 2 > max(weights) / 4)`
 r8> cutoff = 10
 cutoff: 10
 r8> cutoff[1]
@@ -114,6 +124,51 @@ The brackets after `labs` must hold the name of one column, not a condition. [ar
     labs[age > 60]
          ^^^^^^^^
   Suggestion: write `filter(labs, age > 60)`
+r8> labs[labs["crp"] > 10]
+The brackets after `labs` must hold the name of one column, not a condition. [argument_form]
+    labs[labs["crp"] > 10]
+         ^^^^^^^^^^^^^^^^
+  Suggestion: write `filter(labs, crp > 10)`
+r8> labs[labs[crp] > cutoff && !is_missing(age)]
+The brackets after `labs` must hold the name of one column, not a condition. [argument_form]
+    labs[labs[crp] > cutoff && !is_missing(age)]
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `filter(labs, crp > @cutoff && !is_missing(age))`
+r8> labs[labs[@chosen] > 60]
+The brackets after `labs` must hold the name of one column, not a condition. [argument_form]
+    labs[labs[@chosen] > 60]
+         ^^^^^^^^^^^^^^^^^^
+  Suggestion: take rows by a condition on the columns, as in `filter(labs, !is_missing(id))`
+r8> labs[crp > weights[1]]
+The brackets after `labs` must hold the name of one column, not a condition. [argument_form]
+    labs[crp > weights[1]]
+         ^^^^^^^^^^^^^^^^
+  Suggestion: take rows by a condition on the columns, as in `filter(labs, !is_missing(id))`
+r8> labs[agee > 60]
+The brackets after `labs` must hold the name of one column, not a condition. [argument_form]
+    labs[agee > 60]
+         ^^^^^^^^^
+  Suggestion: take rows by a condition on the columns, as in `filter(labs, !is_missing(id))`
+r8> labs[mean(crp)]
+The brackets after `labs` must hold the name of one column, not another expression. [argument_form]
+    labs[mean(crp)]
+         ^^^^^^^^^
+r8> labs[["crp", "age"]]
+The brackets after `labs` must hold the name of one column, not an array. [argument_form]
+    labs[["crp", "age"]]
+         ^^^^^^^^^^^^^^
+  Suggestion: write `select(labs, [crp, age])`
+r8> labs[["crp", "agee"]]
+The brackets after `labs` must hold the name of one column, not an array. [argument_form]
+    labs[["crp", "agee"]]
+         ^^^^^^^^^^^^^^^
+r8> odd = set(labs, {`c r`: crp})
+odd: 8 rows × 6 columns
+r8> odd[odd["c r"] > 10]
+The brackets after `odd` must hold the name of one column, not a condition. [argument_form]
+    odd[odd["c r"] > 10]
+        ^^^^^^^^^^^^^^^
+  Suggestion: write filter(odd, `c r` > 10)
 r8> kept = set(labs, sensitive = {age: true})
 kept: 8 rows × 5 columns
 r8> kept[age]
