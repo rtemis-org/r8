@@ -519,7 +519,7 @@ fn step_arguments(function: &str) -> Vec<ArgumentHelp> {
             ),
             given(
                 "secondary_files",
-                "the files that the program writes beside it, each by its ending, such as `\".bai\"`",
+                "the files that the program writes beside it, each by its ending, such as `\".bai\"`. Without it, none belongs to the file",
                 STRINGS,
             ),
         ],
@@ -531,7 +531,7 @@ fn step_arguments(function: &str) -> Vec<ArgumentHelp> {
             ),
             given(
                 "must_contain",
-                "the paths in the directory that the program must have written",
+                "the paths in the directory that the program must have written. Without it, the directory alone must be there",
                 STRINGS,
             ),
         ],
@@ -548,12 +548,12 @@ fn step_arguments(function: &str) -> Vec<ArgumentHelp> {
             ),
             given(
                 "result",
-                "what the program writes itself, under the name that `args` gives it. Several stand in braces, each with a name: `{bam: output_file(\"a.bam\")}`",
+                "what the program writes itself, under the name that `args` gives it. Several stand in braces, each with a name: `{bam: output_file(\"a.bam\")}`. Without it, `stdout` names the file",
                 "`output_file()` or `output_directory()`",
             ),
             given(
                 "stdout",
-                "the file in which r8 keeps what the program prints",
+                "the file in which r8 keeps what the program prints. Without it, `result` names what the program writes",
                 "`output_file()`",
             ),
             given(
@@ -563,12 +563,12 @@ fn step_arguments(function: &str) -> Vec<ArgumentHelp> {
             ),
             given(
                 "env",
-                "the environment variables to set for the program: `{OMP_NUM_THREADS: 4}`. A run saves each value, so a name whose last word is `TOKEN`, `SECRET`, `PASSWORD`, or `API_KEY`, and the value of a sensitive field, are refused",
+                "the environment variables to set for the program: `{OMP_NUM_THREADS: 4}`. A run saves each value, so a name whose last word is `TOKEN`, `SECRET`, `PASSWORD`, or `API_KEY`, and the value of a sensitive field, are refused. Without it, none is set",
                 "string or number for each name",
             ),
             given(
                 "pass_env",
-                "the variables of your own environment that the program gets, such as `HF_TOKEN`; a run saves their names alone",
+                "the variables of your own environment that the program gets, such as `HF_TOKEN`; a run saves their names alone. Without it, the program gets the usual ones alone, such as `PATH`, `HOME`, and that of your language",
                 STRINGS,
             ),
         ],
@@ -2068,10 +2068,10 @@ mod tests {
     fn the_help_says_what_happens_without_an_optional_argument() {
         for help in Session::new().function_helps() {
             let is_chart = ChartKind::of_function(help.function).is_some();
-            let is_of_shell = FUNCTIONS.contains(&help.function);
             let has_result = !matches!(help.function, "inspect" | REMOVE);
-            assert!(!is_of_shell || help.result.is_some() == has_result);
-            for a in help.arguments.iter().filter(|_| is_of_shell && !is_chart) {
+            assert_eq!(help.result.is_some(), has_result, "{}", help.function);
+            for a in help.arguments.iter().filter(|_| !is_chart) {
+                assert!(!a.takes.is_empty(), "{}, {}", help.function, a.name);
                 let is_optional = a.default.is_none() && !a.is_required;
                 let is_said = a.meaning.contains("Without it, ");
                 assert_eq!(is_optional, is_said, "{}, {}", help.function, a.name);
