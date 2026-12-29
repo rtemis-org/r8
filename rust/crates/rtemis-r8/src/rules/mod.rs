@@ -35,6 +35,7 @@ pub mod calc;
 mod changed;
 mod closures;
 mod compile;
+pub mod condition_form;
 pub mod correlation;
 mod date_format;
 mod declared;

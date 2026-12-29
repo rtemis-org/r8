@@ -344,7 +344,7 @@ pub(crate) fn double(x: f64) -> String {
 /// The name `n` of a field or a column in the rule text of `s`: as it is where it
 /// is an identifier ([`Syntax::is_identifier`]), and in backticks otherwise,
 /// each backtick and backslash inside them after a backslash.
-pub(crate) fn name(n: &str, s: &dyn Syntax) -> String {
+pub fn name(n: &str, s: &dyn Syntax) -> String {
     if s.is_identifier(n) {
         return n.to_string();
     }
