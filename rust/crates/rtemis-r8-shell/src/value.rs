@@ -9,7 +9,7 @@ use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::ir::build::{self, constant_type};
 use rtemis_r8::ir::notation::held_notation;
 use rtemis_r8::ir::{Double, Literal, LiteralRef, Logic, ParamDef, RuleDef};
-use rtemis_r8::layout::{LayoutOptions, display_width, layout_field, layout_items};
+use rtemis_r8::layout::{LayoutOptions, display_width, layout_field, layout_items, number};
 use rtemis_r8::message::{cut_text, group_digits, pluralize};
 use rtemis_r8::rules::text::text;
 use rtemis_r8::rules::{Fault, NoLookup, Part, SessionValue, mixed_items};
@@ -210,7 +210,11 @@ impl Value {
             | Value::Distributions(..)
             | Value::Chart(_)
             | Value::Unknown => String::new(),
-            _ => cut_text(&self.summary(), WIDTH),
+            _ => match self.constant().as_deref() {
+                // At most 7 significant digits. The console prints the whole number.
+                Some(Logic::Double(x)) => number(x.get()),
+                _ => cut_text(&self.summary(), WIDTH),
+            },
         };
         TypeLabel {
             type_name: type_of(self),
@@ -645,7 +649,8 @@ mod tests {
              note = \"a\\tb\\u{{1b}}[1m\"\n\
              kind = type_of(labs)\n\
              shape = inspect(labs)\n\
-             cutoff = 10.5\n"
+             cutoff = 10.5\n\
+             third = 10 / 3\n"
         );
         let ran = session.run(&text, &mut Transcript::default());
         ran.unwrap_or_else(|f| panic!("{}", f.error.headline));
@@ -657,7 +662,8 @@ mod tests {
              gone    double, missing\n\
              note    string, \"a\\tb\\u{1b}[1m\"\n\
              kind    type, table\n\
-             shape   structure\n"
+             shape   structure\n\
+             third   double, 3.3333333333333335\n"
         );
         let labels = session.bindings().map(|(_, v)| v.type_label());
         let labels: Vec<_> = labels.map(|l| [l.type_name, l.detail].join("|")).collect();
@@ -669,6 +675,7 @@ mod tests {
             "string|\"a\\tb\\u{1b}[1m\"",
             "type|table",
             "structure|",
+            "double|3.333333",
         ];
         assert_eq!(labels, expected);
         assert!(session.values(20).starts_with("labs    table, 8 ...\n"));
