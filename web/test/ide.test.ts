@@ -80,7 +80,7 @@ for (const name of names) {
       assert.ok((await page.locator(".r8-code-function").count()) > 3);
       const type = page.locator(".r8-type").first();
       await type.waitFor();
-      assert.match((await type.textContent()) ?? "", /5 columns/);
+      assert.match((await type.textContent()) ?? "", /^table {2}\? × 5$/);
     });
 
     test("the example runs, with a table, a summary, and a chart", async () => {
@@ -279,8 +279,8 @@ for (const name of names) {
       await page.locator("#results .r8-show").first().click();
       await page.locator("#charts canvas").first().waitFor();
       const type = page.locator("#script .r8-type");
-      await type.filter({ hasText: /table, [\d,]+ rows × 5 columns/ }).first().waitFor();
-      await type.filter({ hasText: "table, 0 rows × 5 columns" }).waitFor();
+      await type.filter({ hasText: /^table {2}[\d,]+ × 5$/ }).first().waitFor();
+      await type.filter({ hasText: "table  0 × 5" }).waitFor();
       // A change before a statement makes its rows unknown.
       await page.keyboard.press("ControlOrMeta+Home");
       await script().click({ position: { x: 5, y: 5 } });
@@ -412,7 +412,7 @@ for (const name of names) {
       await ready();
       const text = await shown(script());
       assert.match(text, /my_data_1 = read_table\("My Data-1\.csv"\)/);
-      await page.locator("#script .r8-type", { hasText: "table, 1 row × 2 columns" }).waitFor();
+      await page.locator("#script .r8-type", { hasText: "table  1 × 2" }).waitFor();
       await page.locator("#tab-values").click();
       await page.locator("#values", { hasText: "my_data_1" }).waitFor();
       assert.equal(await page.locator("img[src]").count(), 0);
