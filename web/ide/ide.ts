@@ -117,6 +117,8 @@ async function start(): Promise<void> {
 
   /** Does `work`, during which nothing else starts. */
   let isBusy = false;
+  /** The files that open after the work that keeps the page busy. A stop ends the statement alone. */
+  const waiting: File[] = [];
   const busy = async (label: string, work: () => Promise<unknown>) => {
     if (isBusy) return;
     isBusy = true;
@@ -131,6 +133,8 @@ async function start(): Promise<void> {
     }
     isBusy = false;
     buttons.run.disabled = buttons.cell.disabled = false;
+    const files = waiting.splice(0);
+    if (files.length > 0) void take(files);
   };
   const runNow = async ({ text, onDocument }: Pick<PreparedRun, "text"> & Partial<PreparedRun>) => {
     if (text.trim() === "") return;
@@ -186,7 +190,14 @@ async function start(): Promise<void> {
     show("help");
   };
   at("save").onclick = () => save("script.r8", new Blob([made.text], { type: "text/plain" }));
-  const take = (files: Iterable<File>) => busy("Opening", () => takeFiles(session, made, files, runNow));
+  const take = async (files: File[]) => {
+    if (!isBusy) return busy("Opening", () => takeFiles(session, made, files, runNow));
+    waiting.push(...files);
+    if (stop.disabled) return;
+    for (const { name } of files) {
+      shown.showNote(`r8 is still running a statement. \`${name}\` opens when the statement ends or you stop it.`);
+    }
+  };
   const open = at<HTMLInputElement>("open");
   open.onchange = async () => {
     await take([...(open.files ?? [])]);

@@ -866,6 +866,23 @@ for (const name of names) {
       await write(before);
     });
 
+    test("files that are opened while a statement runs wait for it, also where it is stopped", async () => {
+      const before = await source();
+      const csv = `id\n${Array.from({ length: 300_000 }, (_, i) => `x${(i * 7919) % 300_007}`).join("\n")}\n`;
+      await page.locator("#open").setInputFiles({ name: "long.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+      await ready();
+      await ask(`last = long${" |> sort(id, descending = id) |> sort(id)".repeat(200)}`);
+      await page.keyboard.press("Enter");
+      await page.locator("#stop:enabled").waitFor();
+      const files = ["one.csv", "two.csv"].map((name) => ({ name, mimeType: "text/csv", buffer: Buffer.from("x\n1\n") }));
+      await page.locator("#open").setInputFiles(files);
+      for (const { name } of files) await page.getByText(`\`${name}\` opens when the statement ends or you stop it.`).waitFor();
+      await page.locator("#stop").click();
+      for (const name of ["one", "two"]) await page.locator("#results").getByText(`${name}: 1 row`).waitFor();
+      await ready();
+      await write(before);
+    });
+
     test("the script stays where the page loads again", async () => {
       await page.reload();
       await ready();
