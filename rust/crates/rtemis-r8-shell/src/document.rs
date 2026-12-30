@@ -76,6 +76,8 @@ pub enum End<'a> {
         /// position of the entry, from 0. `None` for the block `metadata`, which the log
         /// leaves out.
         logged: Option<(&'a Entry, usize)>,
+        /// The names that it bound: that of each argument for the block `args`.
+        names: &'a [&'a str],
         /// The statement in the text that ran.
         at: SourceSpan,
         /// The text that ran.
@@ -416,13 +418,16 @@ fn ended(end: &End) -> Json {
     match end {
         End::Whole {
             logged,
+            names,
             at,
             text,
             label,
             code,
         } => {
-            let none = json!({"state": "value", "name": null, "log_index": null, "reads": []});
+            let none = json!({"state": "value", "log_index": null, "reads": []});
             let mut of = logged.map_or(none, |(entry, position)| ran(entry, position));
+            of.as_object_mut().expect("members").remove("name");
+            of["names"] = json!(names);
             of["kind"] = json!("ended");
             of["at"] = range(text, *at);
             of["type_label"] = label.map_or(Json::Null, label_members);

@@ -92,12 +92,12 @@ fn each_output_is_a_document() {
     assert_eq!(text(&sent[2]), "10");
     let place = |line: u32, character: u32| json!({"line": line, "character": character});
     let end = json!({
-        "kind": "ended", "state": "value", "name": null, "log_index": 1, "reads": [0],
+        "kind": "ended", "state": "value", "names": [], "log_index": 1, "reads": [0],
         "at": {"start": place(1, 0), "end": place(1, 1)}, "statement_index": 1,
         "type_label": {"type": "integer", "detail": "10"},
     });
     assert_eq!(sent[3], end);
-    assert_eq!(sent[1]["name"], "a");
+    assert_eq!(sent[1]["names"], json!(["a"]));
 }
 
 /// A statement tells its place before it runs, one that fails too. A text with a mistake of
@@ -875,8 +875,8 @@ fn a_removal_ends_as_a_statement_that_read_the_names() {
     assert_eq!(kinds(&sent), [("message", 0), ("ended", 0)]);
     let ended = &sent[1];
     assert_eq!(
-        (&ended["state"], &ended["name"]),
-        (&json!("value"), &Json::Null)
+        (&ended["state"], &ended["names"]),
+        (&json!("value"), &json!([]))
     );
     assert_eq!(
         (&ended["log_index"], &ended["reads"]),
@@ -1009,6 +1009,33 @@ fn a_block_has_no_type() {
             (json!(7), x)
         ]
     );
+}
+
+/// A run takes values for the arguments of a script, and the next one takes the defaults.
+#[test]
+fn a_run_takes_values_for_the_arguments() {
+    let mut host = Host::default();
+    let script = "args {\n  low: double = 5,\n  site: string,\n}\nlow";
+    let mut give = |values: &str| {
+        let mut sent = Vec::new();
+        let asked = [script, values].concat();
+        host.run_with_arguments(&asked, &mut |d| sent.push(read(&d)));
+        sent.retain(|d| d["kind"] != "started");
+        sent
+    };
+    let sent = give("\0low\x007.5\0site\0New York");
+    assert_eq!(sent[2]["names"], json!(["low", "site"]));
+    assert_eq!(text(&sent[3]), "7.5");
+    for (values, told) in [
+        ("\0low\0high", "`low` must be a number"),
+        ("", "`site` must have a value"),
+    ] {
+        let sent = give(values);
+        assert_eq!(kinds(&sent), [("error", 0), ("ended", 0)]);
+        assert!(text(&sent[0]).contains(told), "{}", text(&sent[0]));
+    }
+    let sent = run(&mut host, "args {\n  low: double = 5,\n}\nlow");
+    assert_eq!(text(&sent[2]), "5.0");
 }
 
 /// A text that is no message of the protocol gets a message in its place.

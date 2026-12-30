@@ -34,6 +34,7 @@ export type FunctionName =
   | "role_styles"
   | "rows_at_extremes"
   | "run"
+  | "run_with_arguments"
   | "sample"
   | "select"
   | "set"

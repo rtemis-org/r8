@@ -139,6 +139,21 @@ impl Host {
         }
     }
 
+    /// Runs the statements of a script as [`Host::run()`] does, with values for the arguments of
+    /// its block `args`. `asked` holds the script, and then the name and the text of each value,
+    /// with a NUL before each of them.
+    pub fn run_with_arguments(&mut self, asked: &str, send: &mut dyn FnMut(String)) {
+        let mut parts = asked.split('\0');
+        let text = parts.next().unwrap_or_default();
+        let mut values = Vec::new();
+        while let (Some(name), Some(value)) = (parts.next(), parts.next()) {
+            values.push((name.to_string(), value.to_string()));
+        }
+        self.session.give_arguments(Some(values));
+        self.run(text, send);
+        self.session.give_arguments(None);
+    }
+
     /// `command -> document`: the answer to a command. A page saves and opens files by its
     /// own controls, and ends with its tab.
     fn command(&mut self, command: Command) -> String {
@@ -362,6 +377,7 @@ impl Sink for Page<'_> {
         let added = entries.get(self.n_logged..).unwrap_or_default();
         self.n_logged = entries.len();
         let logged = added.last().map(|entry| (entry, entries.len() - 1));
+        let names: Vec<_> = added.iter().filter_map(Entry::name).collect();
         let bound = logged.and_then(|(entry, _)| session.get(entry.name()?));
         let given = bound.map(Value::type_label).or(self.label.take());
         let is_block = added.first().is_none_or(Entry::is_argument);
@@ -370,6 +386,7 @@ impl Sink for Page<'_> {
         let text = self.text;
         self.send(&OutputDocument::Ended(End::Whole {
             logged,
+            names: &names,
             at,
             text,
             label: given.as_ref().filter(|_| !is_block),

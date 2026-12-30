@@ -206,6 +206,14 @@ fn without_place(refusal: Refusal, word: &str) -> Diagnostic {
     }
 }
 
+/// The refusal of `word`, a text outside the script, at the place `at` of the script.
+fn placed(refusal: Refusal, word: &str, at: SourceSpan) -> Refusal {
+    Refusal::Record {
+        error: Box::new(without_place(refusal, word)),
+        at,
+    }
+}
+
 impl Session {
     /// `(text, words, file) -> nothing`: checks `words`, what stands after the name of the
     /// script `file` in a command, such as `--cutoff=50`, against the block `args` of its text,
@@ -256,24 +264,10 @@ impl Session {
             let name = a.parameter().name().name();
             let option = ["--", name].concat();
             match word {
-                Some(word) => {
-                    let (own, value_at) = block_of(a, &written(word, &ty), text);
-                    let mut run = Run::new(&own, at, sink);
-                    match self.given_argument(&own, &option, &ty, &mut run) {
-                        Ok(value) => values.push(Some(Valued {
-                            name: name.into(),
-                            value,
-                            files: run.files,
-                            text: own,
-                            argument: ArgumentEntry {
-                                value_at,
-                                is_changed: true,
-                            },
-                            rationale: rationale_of(a),
-                        })),
-                        Err(refused) => errors.push(without_place(refused, word)),
-                    }
-                }
+                Some(word) => match self.given_argument(a, &option, word, &ty, text, at, sink) {
+                    Ok(value) => values.push(Some(value)),
+                    Err(refused) => errors.push(without_place(refused, word)),
+                },
                 None if a.parameter().default().is_none() => {
                     let refused = refuse::script_argument_missing(&option, &notation(&ty, SYNTAX));
                     errors.push(without_place(refused, &option));
@@ -286,6 +280,40 @@ impl Session {
         }
         self.given = Some(values.into_iter().flatten().collect());
         Ok(())
+    }
+
+    /// `values -> nothing`: keeps `values`, each the name of an argument with what the user wrote
+    /// for it, for the block `args` of the texts that run until the next call. It is for a host
+    /// without a command line, such as a page with a field for each argument. A value is read as
+    /// that of an option is, and the block refuses a wrong one at the name of its argument. An
+    /// empty list gives no value, and `None` ends the giving.
+    pub fn give_arguments(&mut self, values: Option<Vec<(String, String)>>) {
+        self.given_texts = values;
+    }
+
+    /// The values of [`Session::give_arguments()`] for the arguments of the block at `at`.
+    fn given_in_fields(
+        &self,
+        arguments: &[ScriptArgument],
+        text: &str,
+        at: SourceSpan,
+        sink: &mut dyn Sink,
+    ) -> Result<Vec<Valued>, Refusal> {
+        let mut out = Vec::new();
+        for (name, word) in self.given_texts.iter().flatten() {
+            let names = || arguments.iter().map(|a| a.parameter().name().name());
+            let Some(i) = names().position(|n| n == name) else {
+                let all: Vec<_> = names().map(Into::into).collect();
+                let near = nearest(name, names()).map(Into::into);
+                let refused = refuse::script_argument_unknown(name, &all, near);
+                return Err(placed(refused, name, at));
+            };
+            let a = &arguments[i];
+            let ty = self.argument_type(a)?;
+            let given = self.given_argument(a, name, word, &ty, text, at, sink);
+            out.push(given.map_err(|r| placed(r, word, a.parameter().name().span()))?);
+        }
+        Ok(out)
     }
 
     /// `(word, next, arguments, file) -> (position, value)`: the argument that `word` gives, and
@@ -356,20 +384,38 @@ impl Session {
         }
     }
 
-    /// The value in `own`, the block of one argument that a run gives as `option`.
+    /// The value `word` that a run gives the argument `a` of `text`, whose messages call it
+    /// `option`.
+    #[allow(clippy::too_many_arguments)]
     fn given_argument(
         &self,
-        own: &str,
+        a: &ScriptArgument,
         option: &str,
+        word: &str,
         ty: &FieldType,
-        run: &mut Run<'_>,
-    ) -> Result<Value, Refusal> {
-        let script = parse(own).expect("a block");
+        text: &str,
+        at: SourceSpan,
+        sink: &mut dyn Sink,
+    ) -> Result<Valued, Refusal> {
+        let (own, value_at) = block_of(a, &written(word, ty), text);
+        let mut run = Run::new(&own, at, sink);
+        let script = parse(&own).expect("a block");
         let StatementKind::Arguments(arguments) = script.statements()[0].kind() else {
             unreachable!("a block")
         };
         let v = arguments[0].parameter().default().expect("a value");
-        self.argument_value(v, option, ty, run)
+        let value = self.argument_value(v, option, ty, &mut run)?;
+        Ok(Valued {
+            name: a.parameter().name().name().into(),
+            value,
+            files: run.files,
+            text: own,
+            argument: ArgumentEntry {
+                value_at,
+                is_changed: true,
+            },
+            rationale: rationale_of(a),
+        })
     }
 
     /// The value of `v`, a constant or the call of a file, for the argument that messages call
@@ -407,7 +453,8 @@ impl Session {
         at: SourceSpan,
         sink: &mut dyn Sink,
     ) -> Result<Vec<Valued>, Refusal> {
-        let given = self.given.as_deref().unwrap_or_default();
+        let in_fields = self.given_in_fields(arguments, text, at, sink)?;
+        let given = self.given.as_deref().unwrap_or(&in_fields);
         let mut out = Vec::with_capacity(arguments.len());
         for a in arguments {
             let p = a.parameter();
@@ -422,7 +469,9 @@ impl Session {
                 (None, Some(_)) => None,
                 (None, None) => {
                     let ty = notation(&ty, SYNTAX);
-                    return Err(refuse::argument_without_value(name, p.name().span(), &ty));
+                    let at = p.name().span();
+                    let is_on_page = self.given_texts.is_some();
+                    return Err(refuse::argument_without_value(name, at, &ty, is_on_page));
                 }
             };
             out.push(match (given, value) {
@@ -665,6 +714,43 @@ mod tests {
         assert!(said.contains("whole double"), "{said}");
     }
 
+    /// The session after a run of `text` with values from the fields of a page.
+    fn filled(text: &str, values: &[(&str, &str)]) -> Result<Session, String> {
+        let mut session = Session::of_file();
+        let owned = values.iter().map(|(n, v)| (n.to_string(), v.to_string()));
+        session.give_arguments(Some(owned.collect()));
+        let ran = session.run(text, &mut Transcript::default());
+        ran.map_err(|f| format!("{}..{} {}", f.at.start, f.at.end, message_text(&f.error)))?;
+        Ok(session)
+    }
+
+    #[test]
+    fn a_page_gives_values_by_the_names_of_the_arguments() {
+        let session = filled(BLOCK, &[("cutoff", "50"), ("site", "New York")]).expect("a run");
+        let texts = ["cutoff", "site", "n"].map(|n| session.get(n).map(Value::text));
+        let texts = texts.map(Option::unwrap_or_default);
+        assert_eq!(texts, ["50.0", "\"New York\"", "2"]);
+        // The log holds the values that ran.
+        assert!(session.log().text().contains("cutoff: double = 50"));
+        // A text without the block takes none of them.
+        assert!(filled("x = 1", &[("cutoff", "50")]).is_ok());
+        for (text, values, told) in [
+            (BLOCK, ("cutoff", "high"), "9..15 `cutoff` must be a number"),
+            (BLOCK, ("n", "0"), "33..34 `n` must be"),
+            (BLOCK, ("cutof", "1"), "`cutof` must be an argument"),
+            ("args {site: string}", ("site", ""), ""),
+        ] {
+            let ran = filled(text, &[values]).map(|_| ()).err();
+            assert!(ran.clone().unwrap_or_default().contains(told), "{ran:?}");
+            assert_eq!(ran.is_none(), told.is_empty(), "{values:?}");
+        }
+        let told = filled("args {site: string}", &[])
+            .map(|_| ())
+            .expect_err("no value");
+        assert!(told.starts_with("6..10 `site` must have a value"), "{told}");
+        assert!(!told.contains(":run"), "{told}");
+    }
+
     #[test]
     fn every_wrong_argument_is_refused_together() {
         let words = [
@@ -753,7 +839,7 @@ mod tests {
         let failure = session.run("args { file: string }", &mut Transcript::default());
         let refused = message_text(&failure.expect_err("a refusal").error);
         for stated in [
-            "The argument `file` must have a value here, since it has no default.",
+            "`file` must have a value here, since it has no default.",
             ":run study.r8 --file=...",
         ] {
             assert!(refused.contains(stated), "{refused}");

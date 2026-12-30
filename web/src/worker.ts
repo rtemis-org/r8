@@ -75,7 +75,8 @@ function call(name: string, text: string | undefined, numbers: number[]): void {
 function wholeFiles({ name, text }: Question & { ask: "call" }): string[] {
   if (text === undefined || !readsInPlace) return [];
   if (name === "read") return [text];
-  if (name !== "run" && name !== "open") return [];
+  if (name === "run_with_arguments") [text = ""] = text.split("\0");
+  else if (name !== "run" && name !== "open") return [];
   let names = "";
   hear = (text) => {
     names = text;

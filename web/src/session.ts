@@ -55,8 +55,10 @@ type Statement = {
   text: string;
   /** The call that made the table of the name. */
   of?: Call;
-  /** The name that it bound. */
-  name: string | null;
+  /** The names that it bound: that of each argument for the block `args`. */
+  names: string[];
+  /** The values that the run gave for the arguments of a script. */
+  given?: ArgumentTexts;
   /** The statements that made what it read: values, and files that they wrote. */
   reads: Statement[];
   /** The numbers of its tables on the page. */
@@ -64,6 +66,9 @@ type Statement = {
   /** Its places in r8's log: 0 for the block `metadata`, and 1 for each argument of `args`. */
   places: number;
 };
+
+/** What the user wrote for arguments of a script, by their names: `50` or `New York`. */
+export type ArgumentTexts = Record<string, string>;
 
 /** A call that made a table of the page. */
 type Call = {
@@ -174,13 +179,17 @@ export class Session {
     return this.#flag !== null;
   }
 
-  /** Runs the statements of `text`, and gives `take` each document as it comes. */
-  run(text: string, take: Take): Promise<void> {
+  /**
+   * Runs the statements of `text`, and gives `take` each document as it comes. With `given`, the
+   * block `args` of the text takes these values in place of its defaults, and r8 refuses a name
+   * that the block does not have. A text without the block takes none of them.
+   */
+  run(text: string, take: Take, given?: ArgumentTexts): Promise<void> {
     const stopped = async () => take(await this.#document<EndedDocument>("restarted", "", 0, 1));
     return this.#stoppableTurn(stopped, async () => {
       let ended = 0;
       let outputs: number[] = [];
-      const reply = await this.#running(text, (document) => {
+      const reply = await this.#running(text, given, (document) => {
         if (document.kind === "table") {
           this.#outputs.set(++this.#shown, document.output_id);
           document.output_id = this.#shown;
@@ -189,9 +198,9 @@ export class Session {
           if (document.state === "value" && document.at) {
             const log = this.#log();
             const reads = (document.reads ?? []).flatMap((i) => log[i] ?? []);
-            const { name = null, log_index } = document;
+            const { names = [], log_index } = document;
             const places = (log_index ?? log.length - 1) + 1 - log.length;
-            this.#journal.push({ text: part(text, document.at), name, reads, outputs, places });
+            this.#journal.push({ text: part(text, document.at), names, given, reads, outputs, places });
           }
           outputs = [];
           ended += 1;
@@ -541,7 +550,7 @@ export class Session {
       const of = this.#journal.find((s) => "call" in s && s.table === table) as Call | undefined;
       const numbers = [this.#tables.get(table) ?? 0];
       const { document } = await this.#answer<TextDocument>({ name: "bind", text: name, numbers });
-      this.#journal.push({ text: name, name, of, reads: [], outputs: [], places: 1 });
+      this.#journal.push({ text: name, names: [name], of, reads: [], outputs: [], places: 1 });
       return document;
     });
   }
@@ -549,7 +558,7 @@ export class Session {
   /** The table that `name` holds, which stays with the page when the name takes another value. */
   table(name: string): Promise<Table> {
     return this.#called(() => {
-      const reads = this.#journal.findLast((s) => "text" in s && s.name === name);
+      const reads = this.#journal.findLast((s) => "text" in s && s.names.includes(name));
       return this.#made({ call: "table", asked: name, reads: reads as Statement | undefined });
     });
   }
@@ -824,8 +833,10 @@ export class Session {
     throw new Error("lost" in reply ? reply.lost : `r8 gave no document for ${name}`);
   }
 
-  #running(text: string, take: Take): Promise<Reply> {
-    return this.#stoppable({ ask: "call", name: "run", text }, take);
+  #running(text: string, given: ArgumentTexts | undefined, take: Take): Promise<Reply> {
+    if (!given) return this.#stoppable({ ask: "call", name: "run", text }, take);
+    const asked = [text, ...Object.entries(given).flat()].join("\0");
+    return this.#stoppable({ ask: "call", name: "run_with_arguments", text: asked }, take);
   }
 
   /** The answer to a question that `interrupt()` ends. */
@@ -898,9 +909,9 @@ export class Session {
     }
     // The last statement that bound or removed a name decides what it holds.
     const last = new Map<string, Statement>();
-    for (const s of this.#log()) for (const name of s.name ? [s.name] : removedBy(s)) last.set(name, s);
+    for (const s of this.#log()) for (const name of [...s.names, ...removedBy(s)]) last.set(name, s);
     const absent = [...last].filter(([, s]) => dropped.has(s));
-    const lost = absent.flatMap(([name, s]) => (s.name ? [name] : []));
+    const lost = absent.flatMap(([name, s]) => (s.names.length ? [name] : []));
     this.#journal = this.#journal.filter((s) => !dropped.has(s));
     for (const [{ table }, number] of made) {
       if (held.has(table)) this.#tables.set(table, number);
@@ -970,7 +981,7 @@ export class Session {
     }
     let state = "failed";
     const given: number[] = [];
-    const reply = await this.#running(step.text, (document) => {
+    const reply = await this.#running(step.text, step.given, (document) => {
       if (document.kind === "table") given.push(document.output_id);
       if (document.kind === "ended") state = document.state;
     });
@@ -989,9 +1000,15 @@ export class Session {
 const textOf = (lines: Span[][]) =>
   lines.map((line) => line.map(([text]) => text).join("")).join("\n");
 
-/** The names that a statement `remove(labs, high)` took out, which are those that it read. */
-const removedBy = ({ text, reads }: Statement) =>
-  /^\s*remove\s*\(/.test(text) ? reads.flatMap(({ name }) => name ?? []) : [];
+/**
+ * The names that a statement `remove(labs, high)` took out, which are those that it read, and of the
+ * arguments of a block `args` those that it states.
+ */
+const removedBy = ({ text, reads }: Statement) => {
+  if (!/^\s*remove\s*\(/.test(text)) return [];
+  const words: string[] = text.match(/[\p{L}\p{N}_]+/gu) ?? [];
+  return reads.flatMap(({ names }) => (names.length > 1 ? names.filter((n) => words.includes(n)) : names));
+};
 
 /** The part `at` of `text`. */
 function part(text: string, at: Range): string {

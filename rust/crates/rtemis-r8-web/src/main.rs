@@ -82,6 +82,20 @@ mod exports {
         with(|h, send| h.run(&text, send));
     }
 
+    /// Runs the statements of a script with values for its arguments, and sends what each gives.
+    /// The text holds the script, and then the name and the text of each value, with a NUL
+    /// before each of them.
+    ///
+    /// # Safety
+    ///
+    /// `text` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_run_with_arguments(text: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let text = unsafe { read(text, length) };
+        with(|h, send| h.run_with_arguments(&text, send));
+    }
+
     /// Sends the names of the files that a text of statements reads whole, or that the
     /// asked read of `r8_open()` does (`is_open` 1), with a NUL after each.
     ///

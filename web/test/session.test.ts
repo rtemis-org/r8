@@ -602,6 +602,22 @@ for (const name of names) {
         assert.deepEqual(got.files, []);
       });
 
+      test("a restart gives the arguments of a script their values again", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          const take = () => {};
+          const script = "args {\n  low: integer = 1,\n  high: integer = 2,\n}\nboth = low + high";
+          await session.run(script, take, { low: "5" });
+          await r8.run("x = 1 # lost");
+          const again = r8.told((await r8.run("both")).find((d) => d.kind === "value"));
+          await session.run(script, take);
+          const defaults = r8.told((await r8.run("both")).find((d) => d.kind === "value"));
+          return { again, defaults };
+        });
+        assert.deepEqual(got, { again: "7", defaults: "3" });
+      });
+
       test("a drawn table numbers the rows of each page as r8 does", async () => {
         await open(page, served.address, "/worker.js");
         const got = await page.evaluate(async () => {

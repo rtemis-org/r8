@@ -170,6 +170,9 @@ pub struct Session {
     /// The arguments that a command gives the script which runs next
     /// ([`Session::take_arguments()`]).
     pub(crate) given: Option<Vec<Valued>>,
+    /// The names and the texts of the values that a page gives for the arguments
+    /// ([`Session::give_arguments()`]).
+    pub(crate) given_texts: Option<Vec<(String, String)>>,
     /// Whether the last block `args` held a comment that its entries of the log do not.
     pub(crate) has_argument_comments: bool,
 }
@@ -241,6 +244,7 @@ impl Session {
             block: None,
             is_reset_refused: false,
             given: None,
+            given_texts: None,
             has_argument_comments: false,
         }
     }

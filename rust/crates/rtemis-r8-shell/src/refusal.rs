@@ -1567,24 +1567,30 @@ pub(crate) fn default_calculated(name: &str, at: SourceSpan) -> Refusal {
 }
 
 /// The argument `name` of a script, of the type `ty` in notation, for which a run without a
-/// command line has no value.
-pub(crate) fn argument_without_value(name: &str, at: SourceSpan, ty: &str) -> Refusal {
-    let refusal = must(
-        ARGUMENT,
-        at,
-        phrase([Part::Words("the argument "), Part::Name(name.to_string())]),
-        "must have",
-        "a value here, since it has no default",
-    );
-    hinted(
-        refusal,
-        phrase([
-            Part::Words("write a default after its type, "),
+/// command line has no value. `is_on_page` states whether a page has a field for it.
+pub(crate) fn argument_without_value(
+    name: &str,
+    at: SourceSpan,
+    ty: &str,
+    is_on_page: bool,
+) -> Refusal {
+    let expected = "a value here, since it has no default";
+    let refusal = must(ARGUMENT, at, code(name), "must have", expected);
+    let default = Part::Words("write a default after its type, ");
+    let hint = match is_on_page {
+        true => phrase([
+            Part::Words("give it a value in the list of the arguments, or "),
+            default,
+            code(ty),
+        ]),
+        false => phrase([
+            default,
             code(ty),
             Part::Words(", or run the file with a value, as in "),
             code(&format!(":run study.r8 --{name}=...")),
         ]),
-    )
+    };
+    hinted(refusal, hint)
 }
 
 /// The argument `option` of a script, `--file` of the type `ty` in notation, which a command

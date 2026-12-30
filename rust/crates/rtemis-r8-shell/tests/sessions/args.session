@@ -21,7 +21,7 @@ cutoff: 2.0, in place of its earlier value
 `high` was made with an earlier value of `cutoff`.
   Suggestion: run this statement again: `high = cutoff * 2`
 r8> args {file: string}
-The argument `file` must have a value here, since it has no default. [argument_form]
+`file` must have a value here, since it has no default. [argument_form]
     args {file: string}
           ^^^^
   Suggestion: write a default after its type, `string`, or run the file with a value, as in `:run study.r8 --file=...`

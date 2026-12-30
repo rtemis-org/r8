@@ -130,7 +130,8 @@ export type EndedDocument = {
   state: "value" | "failed" | "interrupted" | "fault" | "lost";
   lines?: Span[][];
   at?: Range;
-  name?: string | null;
+  /** The names that the statement bound: that of each argument for the block `args`. */
+  names?: string[];
   /** The place of the statement in r8's log, from 0: of the last argument of the block `args`, each of
    * which has a place, and `null` for the block `metadata`, which has none. */
   log_index?: number | null;
