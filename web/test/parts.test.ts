@@ -131,7 +131,8 @@ for (const name of names) {
     /** Each badge, with the left edge of its text, the right edge of its line's code, and its line. */
     const badges = () =>
       page.locator(".r8-type").evaluateAll((all) =>
-        all.map((badge) => {
+        // The editor can have drawn a line again since the badges were found.
+        all.filter((badge) => badge.isConnected).map((badge) => {
           const line = badge.closest(".cm-line") as Element;
           const code = document.createRange();
           code.setStart(line, 0);
