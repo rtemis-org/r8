@@ -8,11 +8,10 @@
 use std::borrow::Cow;
 
 use rtemis_r8::Error;
-use rtemis_r8::access::is_na_real;
 use rtemis_r8::ir::{Logic, Operator};
 use rtemis_r8::rules::calc::NotComputed;
-use rtemis_r8::rules::{ExprPlace, ItemsMissing, ParseFault, bare_function};
-use rtemis_r8::table::owned::{ArrayValue, OwnedColumn, Settings, TableError};
+use rtemis_r8::rules::{ExprPlace, ParseFault, bare_function};
+use rtemis_r8::table::owned::{ArrayValue, Notes, OwnedColumn, Settings, TableError};
 use rtemis_r8_lang::{ParsedExpr, SourceSpan, corrected};
 use rtemis_r8_parser::ParsedExprKind;
 
@@ -60,10 +59,10 @@ pub(crate) fn calculate(
     let items = session.items(&[e], run)?;
     let written = &text[e.span().start as usize..e.span().end as usize];
     // An argument `verbosity = 0` leaves the items of the arguments before it to their call.
-    let before = run.items_missing.take();
+    let before = run.notes.take();
     let made = calculated(logic, (names, items), written, e.span(), session, run);
-    run.tell_items_missing(false);
-    run.items_missing.replace(before);
+    run.tell_notes();
+    run.notes.replace(before);
     made
 }
 
@@ -132,8 +131,8 @@ pub(crate) fn calculated(
     let made = match &logic {
         l if is_scalar(l) => Ok(Value::Constant(logic)),
         _ => {
-            let left_out = &mut run.items_missing.borrow_mut();
-            computed(&logic, &arrays, written, at, left_out)
+            let notes = &mut run.notes.borrow_mut();
+            computed(&logic, &arrays, written, at, notes)
         }
     };
     run.reads.extend(names.into_iter().map(|(n, _)| n.into()));
@@ -141,26 +140,19 @@ pub(crate) fn calculated(
 }
 
 /// `(expression, names, text, place) -> value`: the value of `logic`, written `written` at
-/// `at`, whose names are those of `names`. The items that a `filter()` leaves out join
-/// `left_out`.
+/// `at`, whose names are those of `names`. What it states of its values joins `all`.
 fn computed(
     logic: &Logic,
     names: &[(&str, &ArrayValue)],
     written: &str,
     at: SourceSpan,
-    left_out: &mut Vec<ItemsMissing>,
+    all: &mut Notes,
 ) -> Result<Value, Refusal> {
-    let (made, missing) = ArrayValue::calculate(logic, names, &Settings::default())
+    let (made, notes) = ArrayValue::calculate(logic, names, &Settings::default())
         .map_err(|why| not_computed(why, (logic, names), written, at))?;
-    left_out.extend(missing);
+    all.add_calculation(notes);
     let cells = made.cells();
-    if let OwnedColumn::Double(x) = cells
-        && let Some(x) = x.iter().find(|x| !x.is_finite() && !is_na_real(**x))
-    {
-        let found = (!made.is_sensitive()).then(|| x.is_nan());
-        return Err(refuse::not_finite(written, found, at));
-    }
-    // A constant holds no mark.
+    // A constant holds no mark, and no number that is not finite.
     let is_constant = !made.is_array() && !made.is_sensitive();
     match is_constant.then(|| constant_of_cell(cells, 0)).flatten() {
         Some(x) if x != Logic::Null => Ok(Value::Constant(x)),
@@ -228,10 +220,10 @@ pub(crate) fn with_summaries(
     l: Logic,
     written: &str,
     at: SourceSpan,
-    left_out: &mut Vec<ItemsMissing>,
+    all: &mut Notes,
 ) -> Result<Logic, Refusal> {
     tables::with_summaries(l, &mut |l| {
-        let made = computed(l, &[], written, at, left_out)?;
+        let made = computed(l, &[], written, at, all)?;
         Ok(made.constant().map(Cow::into_owned))
     })
 }

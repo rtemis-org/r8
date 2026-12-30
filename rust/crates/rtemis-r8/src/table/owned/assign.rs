@@ -3,10 +3,12 @@
 use std::borrow::Cow;
 
 use super::call::{Notes, Settings};
+use super::nan_results::{explained, nan_results};
 use super::results::{assembled, part_table, store_checked};
 use super::{ConvertOptions, Error, OwnedColumn, OwnedView, Table, TableError};
 use crate::access::{ColumnFacts, column_type, infer_column_type};
 use crate::diagnostic::Suggestion;
+use crate::diagnostic::calculation_nan::{CalculationNan, NanPlaces};
 use crate::diagnostic::call::{CallExpr, call, field_type, logical, reference, suggested};
 use crate::diagnostic::tables::Taking;
 use crate::ir::build::with_missing;
@@ -69,6 +71,9 @@ impl Output for Buffers {
             .map(|b| &mut **b)
     }
 }
+
+/// The cells of each column that a call gives, with its name.
+type Cells<'a> = Vec<(&'a str, OwnedColumn)>;
 
 /// The expressions of a call, in order.
 pub(super) struct Expressions<'a> {
@@ -342,7 +347,7 @@ impl Table {
             }
             why => why,
         })?;
-        let cells = self.cells(assignments, &exprs, by, settings, &budget)?;
+        let (cells, nan_results) = self.cells(assignments, &exprs, by, settings, &budget)?;
         // A table whose columns all change takes the length of the first column of
         // the result, against which the check of the part refuses another length
         // (`column_length`); no length is recycled.
@@ -368,7 +373,10 @@ impl Table {
             self.table_type(),
             options.of_check(),
         )
-        .map_err(|errors| TableError::Invalid(with_calls(errors, assignments)))?;
+        .map_err(|errors| {
+            let why = TableError::Invalid(with_calls(errors, assignments));
+            explained(why, &nan_results)
+        })?;
         let facts_dropped = std::mem::take(&mut a.dropped);
         let (made, mut changes) = assembled(self, a, rows, &cells, |columns, taken| {
             store_checked(columns, taken, checked)
@@ -386,6 +394,7 @@ impl Table {
             facts_dropped,
             text_marks,
             memory_share: budget.share(),
+            nan_results,
             ..Notes::default()
         };
         Ok((made, notes))
@@ -453,7 +462,7 @@ impl Table {
     }
 
     /// The cells of each of `assignments`, with its name, those of the expressions
-    /// `exprs` computed in one pass over the table.
+    /// `exprs` computed in one pass over the table, and where these give `NaN`.
     fn cells<'a>(
         &self,
         assignments: &[Assignment<'a>],
@@ -461,8 +470,9 @@ impl Table {
         by: &[&str],
         settings: &Settings,
         budget: &Budget<'_>,
-    ) -> Result<Vec<(&'a str, OwnedColumn)>, TableError> {
+    ) -> Result<(Cells<'a>, Vec<CalculationNan>), TableError> {
         let mut computed = Vec::new().into_iter();
+        let mut nan = Vec::new();
         if !exprs.exprs.is_empty() {
             // Each buffer is reserved before a cell is computed, zeroed by the
             // allocator, so that one that a column of another kind leaves is
@@ -484,6 +494,7 @@ impl Table {
                 None,
             )
             .map_err(|why| exprs.refused(&[], why))?;
+            nan = nan_results(&made.columns, &exprs.names, (self, &[]), &NanPlaces::Rows);
             let columns = made.columns.into_iter().zip(buffers.0).zip(&exprs.names);
             computed = columns
                 .map(|((c, buffer), name)| {
@@ -504,7 +515,7 @@ impl Table {
                 (a.column, cells)
             }
         };
-        Ok(assignments.iter().map(cells).collect())
+        Ok((assignments.iter().map(cells).collect(), nan))
     }
 }
 

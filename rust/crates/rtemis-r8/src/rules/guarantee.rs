@@ -277,6 +277,7 @@ impl Guarantees {
             outer: None,
             exit: None,
             of_guarantee: true,
+            refuses_nan: true,
         };
         let mut kept: Vec<Kept<A>> = self.parts.iter().map(|_| Kept::Unread).collect();
         let mut errors = Vec::new();
@@ -492,6 +493,7 @@ fn env_at_exit<'l, 'a, A: Access<'a>>(
         outer: None,
         exit: Some(exit),
         of_guarantee: true,
+        refuses_nan: true,
     }
 }
 
@@ -805,7 +807,7 @@ mod tests {
     #[test]
     fn a_part_that_cannot_be_evaluated_refuses_where_the_guarantee_reads_it() {
         let n = json!({"length": [{"val": [".result"]}]});
-        let ratio = json!({"/": [{"$integer": 10}, {"val": ["n"]}]});
+        let ratio = json!({"/": [{"val": ["n"]}, {"val": ["n"]}]});
         let below = json!({"<": [n, ratio]});
         let args = json!({"ids": [], "n": 0});
         let one = |x: Value, result: Value| call(json!([x]), args.clone(), result);
@@ -953,7 +955,7 @@ mod tests {
     fn a_test_of_each_element_of_an_empty_value_reads_no_kept_part() {
         let ids = json!({"val": ["ids"]});
         let of = json!({"val": [".result"]});
-        let ratio = json!({"/": [{"$integer": 10}, {"val": ["n"]}]});
+        let ratio = json!({"/": [{"val": ["n"]}, {"val": ["n"]}]});
         let set = json!({"if": [{">": [ratio, {"$integer": 1}]}, ids, ids]});
         let args = json!({"ids": [], "n": 0});
         let error = "guarantee_error /ensures/0";
@@ -972,7 +974,7 @@ mod tests {
     #[test]
     fn a_quantifier_over_an_empty_value_reads_no_kept_part() {
         let of = json!({"val": [".result"]});
-        let ratio = json!({"/": [{"$integer": 10}, {"val": ["n"]}]});
+        let ratio = json!({"/": [{"val": ["n"]}, {"val": ["n"]}]});
         let below = json!({"<=": [{"element": [".x"]}, ratio]});
         let args = json!({"ids": [], "n": 0});
         let one = |x: Value, result| call(json!([{"invariant": x}]), args.clone(), result);
@@ -1029,7 +1031,7 @@ mod tests {
                 2 => json!({"val": ["limit"]}),
                 3 if in_all => json!({"element": [".x"]}),
                 // The value 0 of `n` fails its evaluation.
-                3 | 4 => json!({"/": [{"$integer": 10}, {"val": ["n"]}]}),
+                3 | 4 => json!({"/": [{"val": ["n"]}, {"val": ["n"]}]}),
                 5 | 6 => {
                     let v = self.vector();
                     self.op(&["length", "sum", "max", "min", "mean"], vec![v])

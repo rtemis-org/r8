@@ -5,6 +5,7 @@ use std::fmt;
 
 use super::{OwnedView, Table, Worded};
 use crate::compiled::Snapshot;
+use crate::diagnostic::calculation_nan::CalculationNan;
 use crate::diagnostic::tables::{
     CalcRefusal, Check, IndexRefusal, Internal, TableRefusal, calc_refusal, expression_problems,
 };
@@ -328,6 +329,8 @@ pub enum TableError {
         /// pivot that no row gives.
         no_rows: bool,
     },
+    /// A calculation that gives `NaN` in a column whose type admits no missing value.
+    Nan(Box<CalculationNan>),
     /// A rule that chooses no rows of the table.
     NotChosen(Box<NotChosen>),
     /// The refusal of a join.
@@ -462,6 +465,7 @@ impl TableError {
             TableError::Parts(_) => "value_problems_argument".into(),
             TableError::Invalid(_) => "value_problems".into(),
             TableError::Other(_) => "declaration_changed".into(),
+            TableError::Nan(_) => "expression_no_value".into(),
             TableError::Index(r) => r.code().into(),
             TableError::Write(r) => r.diagnostic(&Neutral).code.into(),
             TableError::Rename(r) => r.code().into(),

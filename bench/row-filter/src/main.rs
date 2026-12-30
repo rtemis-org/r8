@@ -120,7 +120,12 @@ impl<'a> Access<'a> for Columns<'a> {
     fn map(self, _value: &FieldType, _ordered: bool) -> Read<usize> {
         refused()
     }
-    fn each_entry(self, _: &FieldType, _: bool, _f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {
+    fn each_entry(
+        self,
+        _ty: &FieldType,
+        _ordered: bool,
+        _f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>),
+    ) {
     }
     fn factor(self, _declared: Option<&[Box<str>]>, _ordered: bool) -> Read<Factor<'a, Self>> {
         refused()

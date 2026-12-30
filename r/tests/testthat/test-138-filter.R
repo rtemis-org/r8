@@ -670,16 +670,25 @@ test_that("a rule is checked against the columns before a row is read", {
   refuses(r8filter(Labs(a = 1), rule(b > 1)), "expression_problems")
 })
 
-test_that("an error in a row stops a filter, unless another part decides", {
+test_that("a row where the rule is NaN is left out, and an error in a row stops a filter", {
   x <- Raven(row = 1:4, a = c(1, 0, NA, 4))
-  refuses(r8filter(x, rule(1 / a > 0)), "expression_no_value")
-  refuses(
-    r8filter(x, rule(log(a - 1) > 0)),
-    "expression_no_value"
+  m <- expect_message(
+    y <- r8filter(x, rule(a / a > 0)),
+    class = "r8_info_rule_rows_missing"
   )
-  refuses(r8filter(x, rule(sqrt(a - 2) > 0)), "expression_no_value")
-  expect_identical(kept(x, rule(a != 0 && 1 / a > 0.5)), 1L)
-  expect_identical(kept(x, rule(1 / a > 0.5 && a != 0)), 1L)
+  expect_identical(y$row, c(1L, 4L))
+  expect_match(
+    conditionMessage(m),
+    "It is NaN in 1 of them: division of 0 by 0"
+  )
+  expect_identical(kept(x, rule(log(a - 2) > 0)), 4L)
+  expect_identical(kept(x, rule(sqrt(a - 2) > 0)), 4L)
+  # A quotient of a number other than 0 and 0 is infinite, and compares.
+  expect_identical(kept(x, rule(1 / a > 0.5)), 1:2)
+  # An error stops it, unless another part decides the row.
+  refuses(r8filter(x, rule(12L %/% as_integer(a) > 4L)), "expression_no_value")
+  expect_identical(kept(x, rule(a != 0 && 12L %/% as_integer(a) > 4L)), 1L)
+  expect_identical(kept(x, rule(12L %/% as_integer(a) > 4L && a != 0)), 1L)
 })
 
 test_that("names of columns are whole, and `$` makes a path", {
@@ -722,7 +731,7 @@ test_that("the rows of a declared table are checked by column", {
       b = column(type_double(), required = FALSE),
       s = type_factor(c("lo", "hi"), allow_missing = TRUE)
     ),
-    rules = list(rule(b > a), rule(s == "hi" || a > 0), rule(1 / a > -1))
+    rules = list(rule(b > a), rule(s == "hi" || a > 0), rule(a / a > 0))
   )
   # A column that may be absent: its rule holds for a value without it.
   expect_s3_class(Labs(a = 1, s = factor("lo", c("lo", "hi"))), "r8_table")

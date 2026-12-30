@@ -98,9 +98,7 @@ r8> n()
     ^^^
   Suggestion: count the rows of a table with `n()` in `summarize()`, and the items of an array with `length()`
 r8> x / 0
-`x / 0` must have a finite result, and a division by zero has none. [expression_no_value]
-    x / 0
-    ^^^^^
+[Inf, Inf, Inf]
 r8> [2147483647, 1] + 1
 `[2147483647, 1] + 1` gave 2,147,483,648, which is too large for an integer. The largest is 2,147,483,647. [expression_no_value]
     [2147483647, 1] + 1

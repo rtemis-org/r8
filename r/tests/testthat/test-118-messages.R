@@ -249,7 +249,7 @@ test_that("a table's sensitive column is withheld in a join, a pivot, a group, a
       r8pivot(x, "test", values_from = "value", by = "mrn")
     },
     expression_no_value = \() {
-      r8summarize(x, list(r = calc(1 / (sum(value) - 3))), by = "mrn")
+      r8summarize(x, list(r = calc(as_integer(sum(value) / 7))), by = "mrn")
     }
   )
   for (i in seq_along(refusals)) {
@@ -318,7 +318,7 @@ test_that("options(r8.show_values = FALSE) hides the cells in the refusal of a t
       r8set(r8set(two, list(v = 1)), calcs(a = v * 2))
     },
     expression_no_value = \() {
-      r8summarize(x, list(r = calc(1 / (sum(v) - 3))), by = "k")
+      r8summarize(x, list(r = calc(as_integer(sum(v) / 7))), by = "k")
     }
   )
   text <- function(refuse) {
@@ -1707,22 +1707,44 @@ test_that("an index, an expression, and an altered object name what is at fault"
   )
   expect_identical(e$problems$code, "rule_field")
   expect_identical(e$problems$where, "bmi")
+  # A calculation that is NaN in a row is stored, and the message names the cause.
+  m <- expect_message(
+    y <- r8set(x, list(ratio = calc(log(height - weight)))),
+    class = "r8_info_calculation_nan"
+  )
+  expect_s3_class(m, "r8_cost")
+  expect_identical(m[["function_name"]], "R8::set")
+  expect_identical(
+    conditionMessage(m),
+    paste0(
+      "`ratio` is NaN in 2 of 2 rows, first in row 1: the logarithm of a negative number. [calculation_nan]\n",
+      "  Suggestion: to give a missing value instead, write ",
+      "`if (height - weight < 0L) NA else log(height - weight)`\n"
+    )
+  )
   # An expression that fits and has no value in a row names the cause.
-  e <- tryCatch(r8set(x, list(bmi = calc(weight / height))), error = identity)
+  e <- tryCatch(
+    r8set(x, list(bmi = calc(1L %/% as_integer(round(height))))),
+    error = identity
+  )
   expect_s3_class(e, c("r8_error_expression_no_value", "r8_value_error"))
   expect_identical(
     conditionMessage(e),
     paste0(
       "`bmi` has no value in 1 row. [expression_no_value]\n",
       "    Expected: a value in every row\n",
-      "    Received: division by zero in row 2\n",
-      "  Suggestion: to give a missing value in place of division by zero, ",
-      "write `if (height == 0L) NA else weight / height`"
+      "    Received: the division of an integer by 0 in row 2\n",
+      "  Suggestion: to give a missing value in place of the division of an integer by 0, ",
+      "write `if (as_integer(round(height)) == 0L) NA else 1L %/% as_integer(round(height))`"
     )
   )
   # In a summary, the group is named by its keys.
   e <- tryCatch(
-    r8summarize(x, list(r = calc(sum(weight) / sum(height))), by = "sex"),
+    r8summarize(
+      x,
+      list(r = calc(1L %/% as_integer(round(sum(height))))),
+      by = "sex"
+    ),
     error = identity
   )
   expect_match(conditionMessage(e), "in the group `sex` = \"m\"", fixed = TRUE)

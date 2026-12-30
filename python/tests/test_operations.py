@@ -195,6 +195,7 @@ def cells(case: Case, d: Declarations, run: Any, want: dict[str, Any] | None) ->
         assert [k for k in want if facts.get(k, {}).get("unique")] == expect["unique"]
     if "messages" in expect:
         assert codes(messages) == expect["messages"]
+    assert codes(messages).count("calculation_nan") == len(expect.get("nan", []))
     if case.body["op"] == "unpivot":
         assert ("unique_not_kept" in codes(messages)) == ("unique_not_kept" in expect)
 
@@ -462,8 +463,11 @@ def test_map_columns(case: Case) -> None:
         return
     made, messages = t.map_columns(function)
     want = {n: items_of(c) for n, c in expect["columns"].items()}
+    # A `NaN` reads as a missing item.
+    want = {n: [None if repr(v) == "nan" else v for v in c] for n, c in want.items()}
     assert {n: list(made.column(n)) for n in made.names} == want
     assert [[type(v) for v in made.column(n)] for n in want] == [
         [type(v) for v in c] for c in want.values()
     ]
-    assert codes(messages) == ["rule_items_missing"] * ("left_out" in expect)
+    said = ["rule_items_missing"] * ("left_out" in expect)
+    assert codes(messages) == said + ["calculation_nan"] * len(expect.get("nan", []))

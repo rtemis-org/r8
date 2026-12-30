@@ -9,14 +9,16 @@ use std::sync::Arc;
 use rtemis_r8::Error;
 use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::access::{Access, Json, base64_decode, column_type};
+use rtemis_r8::assertion::{AssertedCondition, NotTested, check_conditions};
 use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::calculation_nan::NanSubject;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
 use rtemis_r8::diagnostic::tables::select_items_problem;
 use rtemis_r8::hash::{HashOptions, SensitiveMode, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
-use rtemis_r8::ir::{ColumnDef, FieldType, IrDocument, Logic, TableDef, TypeDef};
+use rtemis_r8::ir::{ColumnDef, FieldType, IrDocument, Logic, RuleDef, TableDef, TypeDef};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
@@ -212,6 +214,9 @@ fn made_differs(
             return Some(format!("the messages {codes:?}, expected {want:?}"));
         }
     }
+    if let Some(differs) = super::nan_differs(&notes.nan_results, expect) {
+        return Some(differs);
+    }
     let dropped = notes.unique_not_kept.map(|u| u.columns);
     if dropped != serde_json::from_value(expect["unique_not_kept"].clone()).unwrap() {
         return Some(format!("the unique columns {dropped:?} are named"));
@@ -265,11 +270,52 @@ fn made_differs(
     None
 }
 
+/// What differs in the assertion of the condition of a case of a filter over `x`: it holds
+/// in the rows that the filter keeps, and it has no value in the rows that refuse the
+/// filter, and in those of `assertion_errors`, where an operation gives `NaN`.
+fn assertion_differs(x: &Table, docs: &Snapshot, rule: &Logic, expect: &Value) -> Option<String> {
+    let condition = AssertedCondition {
+        rule: RuleDef {
+            id: None,
+            description: None,
+            invariant: rule.clone(),
+            when: None,
+            inherited_from: None,
+        },
+        written: None,
+    };
+    let own = match docs.find(x.type_name()) {
+        Some(TypeDef::Table(def)) => Some(&def.columns[..]),
+        _ => None,
+    };
+    let made = check_conditions(OwnedView::new(x), own, &[condition], docs);
+    let tally = match (made, expect.get("errors")) {
+        (Err(NotTested::Condition(..)), Some(_)) => return None,
+        (Ok(tested), None) => tested.tallies.into_iter().next()?,
+        (made, _) => return Some(format!("the assertion gives {made:?}, expected {expect}")),
+    };
+    let holds = tally.checked - tally.failed - tally.missing - tally.errors;
+    let same = match expect["rows"].as_array() {
+        // A condition of whole columns is read once, for every row.
+        Some(rows) if !tally.is_of_rows => (holds == 1) == !rows.is_empty() || x.rows() == 0,
+        Some(rows) => {
+            let nan = expect["assertion_errors"].as_u64().unwrap_or(0);
+            tally.errors == nan && holds == rows.len() as u64
+        }
+        None if !tally.is_of_rows => tally.errors == 1,
+        None => expect["row_error"]["count"] == tally.errors,
+    };
+    (!same).then(|| format!("the assertion gives {tally:?}, expected {expect}"))
+}
+
 /// What differs from the rows of `x` that a case of a filter expects in the table
 /// that [`Table::filter()`] gives, where the case expects rows.
 fn filtered(x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
     let rows: Option<Vec<usize>> = serde_json::from_value(case["expect"]["rows"].clone()).ok();
     let rule = Logic::from_value(&case["options"]["rule"]).unwrap();
+    if let Some(differs) = assertion_differs(x, docs, &rule, &case["expect"]) {
+        return Some(differs);
+    }
     let made = x.filter(&rule, &Settings::default());
     let (made, rows) = match (made, rows) {
         (Err(e), None) if matches!(e.why(), TableError::NotChosen(_)) => return None,
@@ -810,13 +856,23 @@ fn assigned_differs(
         })
         .collect();
     let want = expect["columns"].as_object();
-    let made = match x.assign(&assignments, &by, &Settings::default()) {
-        Ok((made, _)) if want.is_some() => made,
+    let (made, notes) = match x.assign(&assignments, &by, &Settings::default()) {
+        Ok(made) if want.is_some() => made,
         Err(e) if want.is_none() && matches!(e.why(), TableError::NotComputed { .. }) => {
             return Ok(None);
         }
         other => return Ok(Some(format!("{other:?}, expected {expect}"))),
     };
+    // The columns take the names of the case with `new ` before them.
+    let mut nan = notes.nan_results;
+    for n in &mut nan {
+        if let NanSubject::Column(name) = &mut n.subject {
+            name.replace_range(.."new ".len(), "");
+        }
+    }
+    if let Some(differs) = super::nan_differs(&nan, expect) {
+        return Ok(Some(differs));
+    }
     let differs = |((new, c), a): ((&String, &Column), &Assignment<'_>)| {
         let at = made.names().find(new).first()?;
         let cells: Vec<Value> = (0..made.rows())

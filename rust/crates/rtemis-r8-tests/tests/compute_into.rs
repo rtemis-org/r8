@@ -142,6 +142,17 @@ fn same(exprs: &[Value], by: &[&str], summary: bool) {
     assert_eq!(own, into, "{exprs:?}");
 }
 
+/// The numbers of one row of the columns that [`run`] gives.
+trait Row {
+    fn row_at(&self, row: usize) -> Vec<f64>;
+}
+
+impl Row for Vec<Vec<u64>> {
+    fn row_at(&self, row: usize) -> Vec<f64> {
+        self.iter().map(|c| f64::from_bits(c[row])).collect()
+    }
+}
+
 #[test]
 fn columns_written_in_place_equal_the_columns_the_core_holds() {
     let w = json!({"val": ["w"]});
@@ -192,11 +203,10 @@ fn a_power_beside_missing_cells_is_that_of_its_cells() {
         (json!({"^": [minus, 5]}), |w, _| Some((-w).powf(5.0))),
         (json!({"^": [minus, -1]}), |w, _| Some((-w).powf(-1.0))),
         (json!({"^": [w, 190]}), |w, _| Some(w.powf(190.0))),
-        // Bases of 0, 1, and more under exponents in a column, without an error.
-        // 1 to any power is 1, a missing one too, as in R.
-        (json!({"^": [zero, h]}), |w, h| match w - 40.0 {
-            1.0 => Some(1.0),
-            x => h.map(|h| x.powf(h)),
+        // Bases of 0, 1, and more under exponents in a column. 1 to a missing
+        // power is missing.
+        (json!({"^": [zero, h]}), |w, h| {
+            h.map(|h| (w - 40.0).powf(h))
         }),
     ];
     for (e, of) in cases {
@@ -211,20 +221,15 @@ fn a_power_beside_missing_cells_is_that_of_its_cells() {
             assert!(got == [expected.clone()], "{e}");
         }
     }
-    // Exponents 0 to 4 and 1.7, in one column. Any cell to the power 0 is 1, a
-    // missing one too, as in R.
+    // Exponents 0 to 4 and 1.7, in one column. A missing cell to the power 0 is
+    // missing.
     let exponent = json!({"if": [{">": [w, 100]}, 1.7, {"floor_mod": [w, 5]}]});
     let mixed = json!({"^": [h, exponent]});
     let expected: Vec<u64> = (0..ROWS)
         .map(|i| {
             let w = input["w"][i].as_f64().unwrap();
             let Some(h) = input["h"][i].as_f64() else {
-                let is_one = w <= 100.0 && w % 5.0 == 0.0;
-                return if is_one {
-                    1f64.to_bits()
-                } else {
-                    rtemis_r8::abi::NA_DOUBLE_BITS
-                };
+                return rtemis_r8::abi::NA_DOUBLE_BITS;
             };
             let power = match w % 5.0 {
                 _ if w > 100.0 => h.powf(1.7),
@@ -268,17 +273,27 @@ fn a_third_and_a_fourth_power_beside_missing_cells_are_the_products() {
 }
 
 #[test]
-fn a_zero_divisor_is_the_same_error_in_place() {
-    let exprs = [json!({"/": [{"val": ["w"]}, {"val": ["d"]}]})];
-    let own = run(&exprs, &[], false, false);
-    let into = run(&exprs, &[], false, true);
-    assert!(own.is_err(), "{own:?}");
-    assert_eq!(own, into);
-    assert!(into.unwrap_err().contains("row: 9000"));
+fn a_zero_divisor_gives_the_same_cells_in_place() {
+    let (w, d) = (json!({"val": ["w"]}), json!({"val": ["d"]}));
+    let exprs = [
+        json!({"/": [w, d]}),
+        json!({"/": [d, d]}),
+        json!({"floor_mod": [w, d]}),
+    ];
+    same(&exprs, &[], false);
+    let cells = run(&exprs, &[], false, true).unwrap();
+    let at_zero = cells.row_at(9_000);
+    assert_eq!(at_zero[0], f64::INFINITY);
+    assert!(at_zero[1].is_nan() && at_zero[2].is_nan(), "{at_zero:?}");
+    // The error of an integer in place of the infinity, in both.
+    let whole = [json!({"as_integer": [{"floor": [exprs[0]]}]})];
+    let error = run(&whole, &[], false, false).unwrap_err();
+    assert!(error.contains("row: 9000"), "{error}");
+    assert_eq!(Err(error), run(&whole, &[], false, true));
 }
 
 #[test]
-fn a_power_without_a_real_value_is_the_same_error_in_place() {
+fn a_power_without_a_real_value_is_the_same_nan_in_place() {
     let minus = json!({"-": [{"val": ["w"]}]});
     let zero = json!({"^": [{"val": ["d"]}, -1]});
     let root = json!({"^": [minus, {"val": ["h"]}]});
@@ -286,14 +301,12 @@ fn a_power_without_a_real_value_is_the_same_error_in_place() {
     let beside = json!({"^": [{"-": [{"val": ["h"]}]}, 0.5]});
     let fifth = json!({"^": [minus, 5]});
     let inverse = json!({"^": [minus, -1]});
-    for (e, text) in [(&zero, "row: 9000"), (&root, "row: 0"), (&beside, "row: 0")] {
-        let e = std::slice::from_ref(e);
-        let own = run(e, &[], false, false);
-        assert_eq!(own, run(e, &[], false, true));
-        let error = own.unwrap_err();
-        assert!(error.contains(text), "{error}");
-    }
-    same(&[cube, fifth, inverse], &[], false);
+    let exprs = [zero, root, beside, cube, fifth, inverse];
+    same(&exprs, &[], false);
+    let cells = run(&exprs, &[], false, true).unwrap();
+    assert_eq!(cells.row_at(9_000)[0], f64::INFINITY);
+    let first = cells.row_at(0);
+    assert!(first[1].is_nan() && first[2].is_nan(), "{first:?}");
 }
 
 /// The rows of a table that a calc evaluates on several threads: more than
@@ -417,16 +430,18 @@ fn a_calc_of_numbers_on_several_threads_equals_one_thread() {
 #[test]
 fn a_calc_on_several_threads_gives_the_first_error_and_counts_every_row() {
     let table = arrays();
-    let quotient = [json!({"/": [{"val": ["w"]}, {"val": ["d"]}]})];
+    let quotient = json!({"/": [{"val": ["w"]}, {"val": ["d"]}]});
+    let quotient = [json!({"as_integer": [{"floor": [quotient]}]})];
     let one = on_threads(&table, &quotient, 1);
     let four = on_threads(&table, &quotient, 4);
     assert_eq!(one, four);
     let e = four.unwrap_err();
     assert!(e.contains("row: 70000") && e.contains("count: 2"), "{e}");
-    // A root of a negative number in each row of the last range.
-    let root = [json!({"sqrt": [{"-": [250_000, {"val": ["d"]}]}]})];
-    let one = on_threads(&table, &root, 1);
-    assert_eq!(one, on_threads(&table, &root, 4));
+    // A number outside the integers in each row of the last range.
+    let above = json!({"pmax": [{"-": [{"val": ["d"]}, 250_000]}, 0]});
+    let above = [json!({"as_integer": [{"*": [above, 3_000_000_000.0]}]})];
+    let one = on_threads(&table, &above, 1);
+    assert_eq!(one, on_threads(&table, &above, 4));
     assert!(one.unwrap_err().contains("row: 250001"));
 }
 
@@ -525,7 +540,7 @@ fn a_traced_run_stamps_the_stages_it_runs() {
 #[test]
 fn a_failed_stage_holds_its_row_and_the_later_stages_stay_pending() {
     let plan = traced(
-        &[json!({"/": [{"val": ["w"]}, {"val": ["d"]}]})],
+        &[json!({"as_integer": [{"floor": [{"/": [{"val": ["w"]}, {"val": ["d"]}]}]}]})],
         &[],
         false,
     );
@@ -537,7 +552,7 @@ fn a_failed_stage_holds_its_row_and_the_later_stages_stay_pending() {
     assert_eq!(evaluate.meta.code.as_deref(), Some("expression_no_value"));
     assert_eq!(
         evaluate.meta.message.as_deref(),
-        Some(rtemis_r8::rules::Undefined::DivisionByZero.text())
+        Some(rtemis_r8::rules::Undefined::IntegerOverflow.text())
     );
     assert!(evaluate.t_end.unwrap() >= evaluate.t_start.unwrap());
     assert_eq!(plan.nodes[0].status, Status::Failed);

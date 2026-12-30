@@ -17,6 +17,22 @@ converted <- function(expr) {
   value
 }
 
+# The value of `expr`, a call with a calculation that is NaN in a row: the
+# expectation fails unless the call raises the message `calculation_nan`, and
+# the messages are muffled.
+computed_nan <- function(expr) {
+  said <- FALSE
+  value <- withCallingHandlers(
+    expr,
+    r8_info_calculation_nan = function(m) {
+      said <<- TRUE
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect(said, "The call raised no message `calculation_nan`.")
+  value
+}
+
 # The value of `expr`, a call whose changes the types declare: the expectation
 # fails if the call raises a message of the class `r8_conversion`.
 unconverted <- function(expr) {

@@ -508,7 +508,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "how many whole times the second number goes into the first",
         "labs |> set({decade: floor_div(age, 10)})",
     )
-    .note("It rounds down, so -1 by 7 gives -1. Division by 0 is an error.")
+    .note("It rounds down, so -1 by 7 gives -1. An integer divided by 0 is an error.")
     .arguments(&[
         ("a", "`double`", "the numbers to divide"),
         ("b", "`double`", "the numbers to divide by"),
@@ -533,7 +533,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "the square root of the number",
         "labs |> set({root: sqrt(crp)})",
     )
-    .note("A negative number is an error.")
+    .note("A negative number gives `NaN`.")
     .arguments(&NUMBER)
     .result("`double`"),
     word(
@@ -541,7 +541,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "the natural logarithm of the number",
         "labs |> set({log_crp: log(crp)})",
     )
-    .note("0 and a negative number are errors.")
+    .note("0 gives `-Inf`, and a negative number gives `NaN`.")
     .arguments(&NUMBER)
     .result("`double`"),
     word(
@@ -549,7 +549,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "the logarithm to base 10 of the number",
         "labs |> set({log_crp: log10(crp)})",
     )
-    .note("0 and a negative number are errors.")
+    .note("0 gives `-Inf`, and a negative number gives `NaN`.")
     .arguments(&NUMBER)
     .result("`double`"),
     word(
@@ -557,7 +557,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "the logarithm to base 2 of the number",
         "labs |> set({log_crp: log2(crp)})",
     )
-    .note("0 and a negative number are errors.")
+    .note("0 gives `-Inf`, and a negative number gives `NaN`.")
     .arguments(&NUMBER)
     .result("`double`"),
     word(
@@ -1387,6 +1387,14 @@ each 1 age_mean double 55
             ),
             ("n_distinct(crp, skip_missing = true)", "7"),
             ("round(1234.5, -2)", "1200"),
+            (
+                "is_nan(sqrt(-1)) && is_nan(log(-1)) && is_nan(log2(-1)) && is_nan(log10(-1))",
+                "true",
+            ),
+            (
+                "log(0) < -1e308 && log2(0) < -1e308 && log10(0) < -1e308",
+                "true",
+            ),
         ] {
             let text = printed(&format!(
                 "labs |> set({{v: {calculation}}}) |> inspect(head = 1)"
@@ -1402,10 +1410,6 @@ each 1 age_mean double 55
         let one = "labs |> filter(id == \"p01\") |> summarize({v: sd(crp)}) |> inspect()";
         assert!(printed(one).is_ok_and(|t| t.trim_end().ends_with("missing")));
         for refused in [
-            "sqrt(-1)",
-            "log(0)",
-            "log10(0)",
-            "log2(0)",
             "floor_div(1, 0)",
             "as_integer(1.5)",
             "concat(site, crp > 10)",

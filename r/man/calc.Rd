@@ -84,8 +84,13 @@ Other cells, missing cells, and errors:
 of a factor is its label.
 \item A missing operand gives a missing cell, and \code{NA} is a missing constant:
 \code{if (d == 0) NA else n / d}.
-\item An error in a row, such as a division by zero, is an \code{r8_value_error} that
-counts the rows.
+\item A calculation without a value, such as a division of 0 by 0 or \code{log(-1)}, gives
+\code{NaN}, and a division of another number by 0 gives \code{Inf} or \code{-Inf}, as in R. One
+message for each column counts the rows that are \code{NaN} and names the cause in the
+first (\code{calculation_nan}, of the condition class \code{r8_cost}). A column whose type
+admits no missing value refuses the \code{NaN}.
+\item An error in a row, such as an integer divided by \code{0L} with \code{\%/\%}, or a result
+outside R's integers, is an \code{r8_value_error} that counts the rows.
 }
 
 The unit of a result is the one the compiler infers:

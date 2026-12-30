@@ -70,6 +70,7 @@
 pub mod abi;
 pub mod assertion;
 pub mod bind;
+pub mod calculation_nan;
 pub mod call;
 pub mod catalog;
 pub mod conversions;

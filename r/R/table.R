@@ -1480,9 +1480,12 @@ index_names <- function(e) {
 #' the greatest cell of the row.
 #'
 #' @section Errors:
-#' A division by zero, `sqrt()` of a negative number, and `log()` of a number that is
-#' not positive are errors, unless another part decides the row: `x > 0 && log(x) > 1`
-#' is false where `x` is 0.
+#' A calculation without a value, such as a division of 0 by 0 or `sqrt(-1)`, is `NaN`,
+#' and a comparison with it is missing, so the row is left out; the message of the rows
+#' left out counts it and names the cause. A division of another number by 0 is
+#' infinite, and `log(0)` is `-Inf`, as in R. An integer divided by `0L` with `%/%`, and
+#' a result outside R's integers, are errors, unless another part decides the row:
+#' `n != 0L && 12L %/% n > 4L` is false where `n` is 0.
 #'
 #' @section Names of columns:
 #' An argument that names columns takes strings: `r8select(x, c("id", "crp"))`
@@ -2514,9 +2517,10 @@ subset.r8_table <- function(x, ...) {
 #'   instants, with a message (`zone_converted`). If FALSE, it is refused
 #'   (`zone_mismatch`). A zone and an unset zone are two zones.
 #' @param verbosity Integer [0, Inf): 0 writes no message. 1 writes one message
-#'   that summarizes the conversions made to the values given, and one that
+#'   that summarizes the conversions made to the values given, one that
 #'   names the typed functions with a body in R that an expression called
-#'   (`calls_in_host`). 2 and above write a line for each conversion.
+#'   (`calls_in_host`), and one for each column whose calculation is `NaN`
+#'   (`calculation_nan`). 2 and above write a line for each conversion.
 #'
 #' @return A table of the type of `x`; `x` itself for a call that sets nothing.
 #'
@@ -2853,8 +2857,8 @@ threads_of <- function(n_threads) {
 #'   of threads.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
 #'   the message of the calls of typed functions whose body is R code
-#'   (`calls_in_host`) and of the changes that typed functions make to the
-#'   values given.
+#'   (`calls_in_host`), of the changes that typed functions make to the
+#'   values given, and of each column whose calculation is `NaN` (`calculation_nan`).
 #'
 #' @return A [Raven] of the key columns and the columns of the entries, with the
 #'   units that the expressions infer.
@@ -3035,8 +3039,9 @@ r8summarize <- function(
 #'   function that returns one value for a column, [calc()] holds them.
 #' @param verbosity Integer [0, Inf): 0 writes no message, and 1 the start and
 #'   the end of a map that takes longer than 0.2 s and, for a table, the
-#'   message of the calls of typed functions whose body is R code
-#'   (`calls_in_host`).
+#'   messages of the calls of typed functions whose body is R code
+#'   (`calls_in_host`) and of each column whose calculation is `NaN`
+#'   (`calculation_nan`).
 #'
 #' @return Of a table, a [Raven] of the key columns and one column for each column
 #'   mapped, under its name, with a row for each group, or for each value that `f`

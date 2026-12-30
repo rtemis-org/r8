@@ -84,9 +84,10 @@ instants, with a message (\code{zone_converted}). If FALSE, it is refused
 (\code{zone_mismatch}). A zone and an unset zone are two zones.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message. 1 writes one message
-that summarizes the conversions made to the values given, and one that
+that summarizes the conversions made to the values given, one that
 names the typed functions with a body in R that an expression called
-(\code{calls_in_host}). 2 and above write a line for each conversion.}
+(\code{calls_in_host}), and one for each column whose calculation is \code{NaN}
+(\code{calculation_nan}). 2 and above write a line for each conversion.}
 }
 \value{
 A table of the type of \code{x}; \code{x} itself for a call that sets nothing.

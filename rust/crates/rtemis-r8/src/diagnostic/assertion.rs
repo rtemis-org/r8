@@ -157,8 +157,8 @@ impl AssertionFailed<'_> {
             None => Vec::new(),
         };
         let mut out = Vec::new();
-        // A filter refuses a condition without a value, so no filter of the condition shows
-        // the rows of one that has none somewhere.
+        // A filter leaves out or refuses the rows where the condition has no value, so none of
+        // the condition shows them.
         if let (Some(table), 0) = (self.table, t.errors) {
             let is_false = (t.failed > 0).then(|| operation(Operator::Not, vec![whole.clone()]));
             let rows = any(is_false.into_iter().chain(missing.iter().cloned()));
@@ -411,7 +411,7 @@ fn listed(mut rows: Vec<String>, all: u64) -> String {
     format!("{word} {}", and_list(&rows))
 }
 
-/// The causes of the errors `found`, each once: "because of division by zero".
+/// The causes of the errors `found`, each once: "because of division of 0 by 0".
 fn because_of(found: &[&Found]) -> String {
     let mut causes: Vec<String> = Vec::new();
     for cause in found.iter().filter_map(|(_, cause, _)| *cause) {

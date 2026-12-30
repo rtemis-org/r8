@@ -11,9 +11,8 @@ use rtemis_r8::ir::Logic;
 use rtemis_r8::name::{is_identifier, is_one_edit};
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
-use rtemis_r8::rules::{
-    ExprPlace, ItemsMissing, ParseFault, SessionValue, SessionValues, from_parsed,
-};
+use rtemis_r8::rules::{ExprPlace, ParseFault, SessionValue, SessionValues, from_parsed};
+use rtemis_r8::table::owned::Notes;
 use rtemis_r8_io::{KeptHashes, SessionHashes};
 use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
@@ -87,9 +86,9 @@ pub(crate) struct Run<'a> {
     /// Where a caller asks for them, the positions of the rows that the last `filter()`
     /// or `sort()` keeps, in place of a table of these rows.
     pub positions: Option<Vec<u32>>,
-    /// The items that a `filter()` over an array has left out, for the message of the call
-    /// or the calculation that reads them.
-    pub items_missing: RefCell<Vec<ItemsMissing>>,
+    /// The items that a `filter()` over an array has left out, and where a calculation gave
+    /// `NaN`, for the messages of the call or the calculation that reads them.
+    pub notes: RefCell<Notes>,
 }
 
 impl<'a> Run<'a> {
@@ -105,16 +104,14 @@ impl<'a> Run<'a> {
             rows: None,
             is_table: false,
             positions: None,
-            items_missing: RefCell::default(),
+            notes: RefCell::default(),
         }
     }
 
-    /// Gives the messages of the items left out, and none where `is_quiet`.
-    pub fn tell_items_missing(&mut self, is_quiet: bool) {
-        for x in self.items_missing.take() {
-            if !is_quiet {
-                self.sink.message(&x.record(SYNTAX), self.at);
-            }
+    /// Gives the messages of the calculations so far.
+    pub fn tell_notes(&mut self) {
+        for d in self.notes.take().diagnostics(SYNTAX) {
+            self.sink.message(&d, self.at);
         }
     }
 }

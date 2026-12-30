@@ -54,6 +54,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 
 use extendr_api::prelude::*;
+use rtemis_r8::diagnostic::calculation_nan::CalculationNan;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
 use rtemis_r8::diagnostic::host_calls::HostCalls;
 use rtemis_r8::diagnostic::join_rules::JoinRules;
@@ -284,6 +285,8 @@ struct Notes {
     default_keys: Option<DefaultNote>,
     /// The missing values of a rule that chooses rows (`note_rows_missing()`).
     rows_missing: Option<RowsNote>,
+    /// Where the calculations of the call of this function give `NaN` (`note_nan()`).
+    nan: Option<(String, Vec<CalculationNan>)>,
     /// The intervals of a missing endpoint (`note_join()`).
     endpoints: Option<MissingEndpoints>,
     /// The sort of `x` that did not fit in memory (`note_join()`).
@@ -322,6 +325,7 @@ impl Notes {
             && self.names.is_none()
             && self.default_keys.is_none()
             && self.rows_missing.is_none()
+            && self.nan.is_none()
             && self.endpoints.is_none()
             && self.sort_memory.is_none()
             && self.rules.is_none()
@@ -347,6 +351,7 @@ impl Notes {
     /// the notes.
     fn build(&mut self) -> &[Diagnostic] {
         let rows_missing = self.rows_missing.take();
+        let (function, nan) = self.nan.take().unwrap_or_default();
         let records = [
             self.names
                 .take()
@@ -366,6 +371,10 @@ impl Notes {
         let variables = std::mem::take(&mut self.variables);
         (self.built).extend(variables.iter().map(|v| v.record(&RSyntax)));
         self.built.extend(records.into_iter().flatten());
+        self.built.extend(nan.iter().map(|n| Diagnostic {
+            function: Some(function.clone()),
+            ..n.record(&RSyntax)
+        }));
         if let Some(note @ RowsNote::Missing(_)) = rows_missing {
             let at = self.built[start..]
                 .iter()
@@ -643,6 +652,16 @@ pub(crate) fn note_rows_missing(note: RowsNote) {
         return;
     }
     OWN.with(|p| p.borrow_mut().notes.rows_missing = Some(note));
+}
+
+/// Notes where the calculations of the call of `function` give `NaN`, for the call's
+/// messages of the kind `cost` (`calculation_nan`), one for each column; `verbosity = 0`
+/// adds none.
+pub(crate) fn note_nan(function: &str, nan: Vec<CalculationNan>) {
+    if nan.is_empty() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    OWN.with(|p| p.borrow_mut().notes.nan = Some((function.to_string(), nan)));
 }
 
 /// Notes the id columns that a pivot takes where the call gives no `by`, for

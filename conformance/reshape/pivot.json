@@ -1292,8 +1292,8 @@
       }
     },
     {
-      "id": "pivot-aggregate-without-a-value-over-no-rows",
-      "description": "An entry whose aggregate of no rows has no value, `sum(score) / n()` over no rows, refuses the call for the cell that no row gives (`id` 2 at `v2`), though every cell with rows has a value: `expression_no_value` over no rows, whose fix is `fill`.",
+      "id": "pivot-aggregate-that-is-nan-over-no-rows",
+      "description": "The entry `sum(score) / n()` is NaN over no rows, a division of 0 by 0: the value of the cells that no row gives (`id` 2 at `v2`).",
       "op": "pivot",
       "type": "pv::Labs",
       "input": {
@@ -1357,11 +1357,27 @@
         ]
       },
       "expect": {
-        "no_value": {
-          "entry": "r",
-          "no_rows": true,
-          "cause": "division_by_zero"
-        }
+        "columns": {
+          "id": [
+            1,
+            2
+          ],
+          "v1": [
+            1.5,
+            3.0
+          ],
+          "v2": [
+            2.0,
+            "NaN"
+          ],
+          "v3": [
+            "NaN",
+            "NaN"
+          ]
+        },
+        "nan": [
+          "`r` is NaN in the 3 cells without rows, where 0 was divided by 0."
+        ]
       }
     },
     {

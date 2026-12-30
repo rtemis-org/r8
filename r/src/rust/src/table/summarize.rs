@@ -201,7 +201,7 @@ impl Call {
         };
         let vectors = out.columns.iter().map(|c| unsafe { c.get() }).collect();
         let summary = summary_of(self.x, &self.h, &keys, &computed, out.types, false);
-        summary_table(&self.h, &summary, out.first.as_deref(), vectors)
+        summary_table(&self.h, &summary, out.first.as_deref(), vectors, &out.nan)
     }
 
     /// What the call would give: the keys, each from its column, of the type

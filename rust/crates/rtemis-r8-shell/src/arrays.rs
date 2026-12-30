@@ -5,8 +5,7 @@
 use rtemis_r8::ir::{Logic, Operator};
 use rtemis_r8::rules::shapes::{ArrayShape, shape_of};
 use rtemis_r8::rules::{
-    ExprPlace, ItemsMissing, ParseFault, bare_function, call_with_function, from_parsed,
-    operand_counts,
+    ExprPlace, ParseFault, bare_function, call_with_function, from_parsed, operand_counts,
 };
 use rtemis_r8::table::owned::{Aggregate, Assignment, Settings, Table, Values};
 use rtemis_r8_lang::{Call, ParsedExpr, SourceSpan, Value as Written, ValueKind};
@@ -146,9 +145,9 @@ impl Session {
             _ => false,
         };
         is_array.then(|| {
-            let before = run.items_missing.take();
+            let before = run.notes.take();
             let made = self.stepped(v, of, &steps, run);
-            run.items_missing.replace(before);
+            run.notes.replace(before);
             made
         })
     }
@@ -211,9 +210,11 @@ impl Session {
             self,
             run,
         )?;
-        let is_heard = |x: &ItemsMissing| !is_quiet(steps, &calls, &x.path);
-        run.items_missing.borrow_mut().retain(is_heard);
-        run.tell_items_missing(false);
+        let is_heard = |path: &str| !is_quiet(steps, &calls, path);
+        let notes = run.notes.get_mut();
+        notes.items_missing.retain(|x| is_heard(&x.path));
+        notes.nan_results.retain(|x| is_heard(&x.path));
+        run.tell_notes();
         Ok(made)
     }
 
@@ -225,8 +226,8 @@ impl Session {
         let Some(Logic::Closure(f)) = args.last() else {
             unreachable!()
         };
-        let (made, left_out) = a.table("x").map_columns(f, &tables::settings(a))?;
-        run.items_missing.borrow_mut().extend(left_out);
+        let (made, notes) = a.table("x").map_columns(f, &tables::settings(a))?;
+        run.notes.borrow_mut().add_calculation(notes);
         Ok((Value::Table(made), Default::default()))
     }
 }

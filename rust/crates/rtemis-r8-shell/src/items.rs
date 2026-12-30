@@ -4,7 +4,6 @@
 //! Each is computed before the calculation around it, which reads it by its text
 //! ([`item_name()`]).
 
-use rtemis_r8::access::is_na_real;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::Logic;
@@ -232,18 +231,6 @@ impl Session {
             ));
         }
         let sensitive = x.sensitive_columns().iter().any(|(n, _)| *n == name);
-        if let OwnedColumn::Double(x) = cells
-            && let Some(x) = x.iter().find(|x| !x.is_finite() && !is_na_real(**x))
-        {
-            let found = text_of(&Logic::Double(rtemis_r8::ir::Double::value(*x)));
-            return Err(refuse::column_not_finite(
-                &element(&name),
-                table,
-                &bare(&name),
-                (!sensitive).then_some(found),
-                at,
-            ));
-        }
         Ok(ArrayValue::array(cells.clone()).with_sensitive(sensitive))
     }
 }

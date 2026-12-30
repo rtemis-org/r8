@@ -219,6 +219,23 @@ fn doubles(out: &rtemis_r8::rules::calc::Outcome, i: usize) -> Vec<Option<f64>> 
     }
 }
 
+/// The cause of a `NaN` is read from a second evaluation of its rows, over the value that
+/// the one call of the function gave.
+#[test]
+fn a_calculation_that_gives_nan_calls_a_function_once() {
+    let k = || json!({"val": ["k"]});
+    let of = json!({"call": ["ns::wmean", "x", k(), "w", k()]});
+    let root = json!({"sqrt": [{"-": [k(), 4]}]});
+    let (out, seen) = run(&[json!({"+": [of, root]})], &[], false);
+    let out = out.unwrap();
+    assert_eq!(seen, ["ns::wmean(x, w, shift)"]);
+    let [nan] = &out.columns[0].nan[..] else {
+        panic!("{:?}", out.columns[0])
+    };
+    assert_eq!((nan.found.row, nan.found.count, nan.of), (0, 3, 5));
+    assert_eq!(nan.found.cause, rtemis_r8::rules::Undefined::NegativeRoot);
+}
+
 #[test]
 fn a_summary_calls_the_function_once_for_each_group() {
     let (out, seen) = run(
@@ -356,7 +373,9 @@ fn a_call_with_values_of_another_count_or_kind_is_refused() {
 #[test]
 fn an_argument_without_a_value_is_refused_by_its_row() {
     let (out, seen) = run(
-        &[json!({"call": ["ns::wmean", "x", {"/": [{"val": ["k"]}, 0]}, "w", {"val": ["k"]}]})],
+        &[
+            json!({"call": ["ns::wmean", "x", {"as_integer": [{"/": [{"val": ["k"]}, 0]}]}, "w", {"val": ["k"]}]}),
+        ],
         &[],
         false,
     );
@@ -364,7 +383,7 @@ fn an_argument_without_a_value_is_refused_by_its_row() {
         Err(NotComputed::Row { at, error, .. }) => {
             assert_eq!(
                 (at, error.row, error.cause),
-                (0, 0, Undefined::DivisionByZero)
+                (0, 0, Undefined::IntegerOverflow)
             );
         }
         other => panic!("not a row error: {other:?}"),

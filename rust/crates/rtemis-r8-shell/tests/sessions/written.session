@@ -82,12 +82,21 @@ r8> select(lab)
            ^^^
   Suggestion: write `labs`
 r8> labs |> set({ratio: crp / (age - 70)})
-`ratio` has no value in 1 row. [expression_no_value]
-    labs |> set({ratio: crp / (age - 70)})
-                        ^^^^^^^^^^^^^^^^
-    Expected: a value in every row
-    Received: division by zero in row 4
-  Suggestion: to give a missing value in place of division by zero, write `if age - 70 == 0 { missing } else { crp / (age - 70) }`
+<raven table> 8 rows × 6 columns
+┌───┬────────┬────────┬────────────┬───────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │     ratio │
+│   │ string │ string │ date       │    double │   integer │    double │
+│   │        │        │            │ 1 missing │ 1 missing │ 2 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │   -0.1448 │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │   -2.6429 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │   missing │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │       Inf │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │   missing │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │   -8.3500 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │   -0.1714 │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │   -0.7056 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┴───────────┘
 r8> labs |> set({ratio: if age - 70 == 0 { missing } else { crp / (age - 70) }}) |> select(ratio)
 <raven table> 8 rows × 1 column
 ┌───┬───────────┐
@@ -105,26 +114,57 @@ r8> labs |> set({ratio: if age - 70 == 0 { missing } else { crp / (age - 70) }})
 │ 8 │   -0.7056 │
 └───┴───────────┘
 r8> labs |> set({l: round(log(crp - 4.2)) + 1})
-`l` has no value in 1 row. [expression_no_value]
-    labs |> set({l: round(log(crp - 4.2)) + 1})
-                    ^^^^^^^^^^^^^^^^^^^^^^^^^
-    Expected: a value in every row
-    Received: a logarithm of a number that is not positive in row 1
-  Suggestion: to give a missing value in place of a logarithm of a number that is not positive, write `if crp - 4.2 <= 0 { missing } else { round(log(crp - 4.2)) + 1 }`
+<raven table> 8 rows × 6 columns
+┌───┬────────┬────────┬────────────┬───────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │         l │
+│   │ string │ string │ date       │    double │   integer │    double │
+│   │        │        │            │ 1 missing │ 1 missing │ 1 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │      -Inf │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │         4 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │   missing │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │         4 │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │         3 │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │         4 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │         2 │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │         3 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┴───────────┘
 r8> labs |> set({s: sqrt(crp - 10)})
-`s` has no value in 3 rows. [expression_no_value]
-    labs |> set({s: sqrt(crp - 10)})
-                    ^^^^^^^^^^^^^^
-    Expected: a value in every row
-    Received: the square root of a negative number in row 1, and in 2 other rows
-  Suggestion: to give a missing value in place of the square root of a negative number, write `if crp - 10 < 0 { missing } else { sqrt(crp - 10) }`
+`s` is NaN in 3 of 8 rows, first in row 1: the square root of a negative number.
+  Suggestion: to give a missing value instead, write `if crp - 10 < 0 { missing } else { sqrt(crp - 10) }`
+<raven table> 8 rows × 6 columns
+┌───┬────────┬────────┬────────────┬───────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │         s │
+│   │ string │ string │ date       │    double │   integer │    double │
+│   │        │        │            │ 1 missing │ 1 missing │ 4 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │       NaN │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │     2.915 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │   missing │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │     4.135 │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │       NaN │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │     4.837 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │       NaN │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │     1.643 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┴───────────┘
 r8> labs |> set({s: (crp - 10) ^ 0.5})
-`s` has no value in 3 rows. [expression_no_value]
-    labs |> set({s: (crp - 10) ^ 0.5})
-                    ^^^^^^^^^^^^^^^^
-    Expected: a value in every row
-    Received: a negative number to a power that is not a whole number in row 1, and in 2 other rows
-  Suggestion: to give a missing value in place of a negative number to a power that is not a whole number, write `if crp - 10 < 0 { missing } else { (crp - 10)^0.5 }`
+`s` is NaN in 3 of 8 rows, first in row 1: a negative number to a fractional power.
+  Suggestion: to give a missing value instead, write `if crp - 10 < 0 { missing } else { (crp - 10)^0.5 }`
+<raven table> 8 rows × 6 columns
+┌───┬────────┬────────┬────────────┬───────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │         s │
+│   │ string │ string │ date       │    double │   integer │    double │
+│   │        │        │            │ 1 missing │ 1 missing │ 4 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │       NaN │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │     2.915 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │   missing │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │     4.135 │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │       NaN │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │     4.837 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │       NaN │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │     1.643 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┴───────────┘
 r8> labs |> summarize({r: sum(crp, skip_missing = true) / (n() - 1)}, by = site)
 <raven table> 3 rows × 2 columns
 ┌───┬────────┬────────┐
@@ -136,24 +176,42 @@ r8> labs |> summarize({r: sum(crp, skip_missing = true) / (n() - 1)}, by = site)
 │ 3 │ south  │   20.5 │
 └───┴────────┴────────┘
 r8> labs |> summarize({r: mean(crp / (age - 70), skip_missing = true)})
-`r` has no value in 1 row. [expression_no_value]
-    labs |> summarize({r: mean(crp / (age - 70), skip_missing = true)})
-                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    Expected: a value in every row
-    Received: division by zero in row 1
-  Suggestion: to give a missing value in place of division by zero, write `mean(if age - 70 == 0 { missing } else { crp / (age - 70) }, skip_missing = true)`
+<raven table> 1 row × 1 column
+┌───┬────────┐
+│   │      r │
+│   │ double │
+├───┼────────┤
+│ 1 │    Inf │
+└───┴────────┘
 r8> labs |> set({ratio: crp / (age - 70) + crp / (age - 35)})
-`ratio` has no value in 2 rows. [expression_no_value]
-    labs |> set({ratio: crp / (age - 70) + crp / (age - 35)})
-                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    Expected: a value in every row
-    Received: division by zero in row 4, and in 1 other row
+<raven table> 8 rows × 6 columns
+┌───┬────────┬────────┬────────────┬───────────┬───────────┬───────────┐
+│   │ id     │ site   │ visit      │       crp │       age │     ratio │
+│   │ string │ string │ date       │    double │   integer │    double │
+│   │        │        │            │ 1 missing │ 1 missing │ 2 missing │
+├───┼────────┼────────┼────────────┼───────────┼───────────┼───────────┤
+│ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │  0.555172 │
+│ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │ -1.982143 │
+│ 3 │ p03    │ north  │ 2026-01-13 │   missing │        58 │   missing │
+│ 4 │ p04    │ east   │ 2026-01-15 │      27.1 │        70 │       Inf │
+│ 5 │ p05    │ south  │ 2026-01-16 │       9.8 │   missing │   missing │
+│ 6 │ p06    │ north  │ 2026-01-19 │      33.4 │        66 │ -7.272581 │
+│ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │       Inf │
+│ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │  0.041503 │
+└───┴────────┴────────┴────────────┴───────────┴───────────┴───────────┘
 r8> labs |> filter(crp / (age - 70) > 1)
-The rule has no value in 1 row. [expression_no_value]
-    labs |> filter(crp / (age - 70) > 1)
-                   ^^^^^^^^^^^^^^^^^^^^
-    Expected: a value in every row
-    Received: division by zero in row 4
+2 of 8 rows were left out because `crp` or `age` is missing in them.
+  `crp` is missing in 1 of them
+  `age` is missing in 1 of them
+  Suggestion: keep them with the condition `crp / (age - 70) > 1 || is_missing(crp / (age - 70) > 1)`;
+              leave them out without this message with the condition `crp / (age - 70) > 1 && !is_missing(crp / (age - 70) > 1)`
+<raven table> 1 row × 5 columns
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
 r8> labs |> set({l: LN(crp)})
 `LN()` must be written `log()`. [unknown_rule_function]
     labs |> set({l: LN(crp)})

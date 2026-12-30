@@ -1418,7 +1418,7 @@ fn a_condition_that_does_not_fit_the_file_is_refused() {
     let dir = Dir::new("condition-refused");
     for path in visits(&dir) {
         let (whole, _) = read(&path, None, options()).unwrap();
-        for text in ["agee > 65", "site > 3", "id", "1 / (id - 5) > 0"] {
+        for text in ["agee > 65", "site > 3", "id", "id * 2147483647 > 0"] {
             let by_filter = whole.filter(&condition(text), &Settings::default());
             let by_filter = by_filter.unwrap_err();
             let o = options().filter(condition(text));
@@ -1457,7 +1457,7 @@ fn a_group_that_the_statistics_exclude_is_not_read() {
     let of_part = "1 of the 2 rows read was left out because `age` is missing in it.";
     assert_eq!(rows_missing(&notes).as_deref(), Some(of_part));
     // A refusal of the condition names the row of the file.
-    let divides = condition("age > 65 && 1 / (id - 3) > 0");
+    let divides = condition("age > 65 && id * 2147483647 > 0");
     let by_filter = whole.filter(&divides, &Settings::default()).unwrap_err();
     let by_read = read(&path, None, options().filter(divides)).unwrap_err();
     assert_eq!(format!("{by_read}"), format!("{by_filter}"));

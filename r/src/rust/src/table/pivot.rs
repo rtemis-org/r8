@@ -21,6 +21,7 @@ use extendr_ffi::{
     VECTOR_ELT,
 };
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::calculation_nan::{CalculationNan, NanPlaces};
 use rtemis_r8::diagnostic::conversions::{Named, Subject};
 use rtemis_r8::ir::{FieldType, TypeDef};
 use rtemis_r8::plan::Status;
@@ -670,6 +671,11 @@ fn aggregate(
         Ok(o) => o,
         Err(refused) => return Ok(Err(refused)),
     };
+    // The groups of the cells, by the columns that the call names.
+    let by: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let of = (RView::Whole(c.x), h.def(), &by[..]);
+    let mut nan =
+        CalculationNan::of_columns(&over_cells.columns, names, of, &NanPlaces::Groups(None));
     let over: Vec<Robj> = over_cells
         .columns
         .iter()
@@ -680,7 +686,7 @@ fn aggregate(
         })
         .collect();
     let stated = &c.aggregates.as_ref().map_or(&[][..], |a| &a.types);
-    let over = match stored(p, over, names, stated.iter().cloned(), false)? {
+    let over = match stored(p, over, names, stated.iter().cloned(), false, &nan)? {
         Ok(over) => over,
         Err(refused) => return Ok(Err(refused)),
     };
@@ -699,15 +705,30 @@ fn aggregate(
         return Ok(Err(().into()));
     }
     let none: Vec<Robj> = match calc_settled(&host, of_none, names, true, true) {
-        Ok(Some(of_none)) => of_none.columns.iter().map(computed_vector).collect(),
+        Ok(Some(of_none)) => {
+            let of = (RView::Whole(c.x), h.def(), &[][..]);
+            let places = NanPlaces::CellsWithoutRows;
+            let mut found = CalculationNan::of_columns(&of_none.columns, names, of, &places);
+            found.iter_mut().for_each(|n| n.count = p.cells_absent);
+            nan.append(&mut found);
+            of_none.columns.iter().map(computed_vector).collect()
+        }
         Ok(None) => Vec::new(),
         Err(refused) => return Ok(Err(refused)),
     };
     // A cell that no row gives stores the optional form of its entry's type.
-    let none = match stored(p, none, names, stated.iter().cloned().map(optional), true)? {
+    let none = match stored(
+        p,
+        none,
+        names,
+        stated.iter().cloned().map(optional),
+        true,
+        &[],
+    )? {
         Ok(none) => none,
         Err(refused) => return Ok(Err(refused)),
     };
+    crate::conversion::note_nan("R8::pivot", nan);
     // The calls of bodies in R state their cost once the call's work is done.
     crate::conversion::note_host_calls(rtemis_r8::diagnostic::host_calls::HostCalls {
         function: "R8::pivot".to_string(),
@@ -764,6 +785,7 @@ fn stored(
     names: &[String],
     types: impl Iterator<Item = Option<FieldType>>,
     no_rows: bool,
+    nan: &[CalculationNan],
 ) -> Result<std::result::Result<Vec<Robj>, Robj>> {
     let given: HashMap<String, FieldType> = names
         .iter()
@@ -783,6 +805,7 @@ fn stored(
         given,
         &|meta| meta,
         &|errors| place(p, &names, no_rows, errors),
+        nan,
     )?;
     Ok(made.map(|v| {
         let fields = crate::value::fields(unsafe { v.get() });

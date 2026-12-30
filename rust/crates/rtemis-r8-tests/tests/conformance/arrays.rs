@@ -57,9 +57,13 @@ pub fn run(case: &Value) -> Option<String> {
     let shape = shape_of(&e, &shapes);
     let names: Vec<_> = names.iter().map(|(n, x)| (*n, x)).collect();
     let made = ArrayValue::calculate(&e, &names, &Settings::default());
-    let left_out = made.as_ref().map_or(0, |x| counted(&x.1));
+    let left_out = made.as_ref().map_or(0, |x| counted(&x.1.items_missing));
     if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
         return Some(format!("{left_out} items left out"));
+    }
+    let nan = made.as_ref().map_or(&[][..], |x| &x.1.nan_results);
+    if let Some(differs) = super::nan_differs(nan, expect) {
+        return Some(differs);
     }
     match (made, shape) {
         (Ok((x, _)), Ok(shape)) => {
@@ -130,13 +134,16 @@ pub fn run_map_columns(case: &Value) -> Option<String> {
     let rows = columns.first().map_or(0, OwnedColumn::len);
     let named = Arc::new(ColumnNames::from_iter(&names));
     let table = Table::new(rows, named, columns, Arc::new(metadata.finish())).unwrap();
-    let (made, left_out) = match table.map_columns(function, &Settings::default()) {
+    let (made, notes) = match table.map_columns(function, &Settings::default()) {
         Ok(made) => made,
         Err(e) => return refusal(expect, &e),
     };
-    let left_out = counted(&left_out);
+    let left_out = counted(&notes.items_missing);
     if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
         return Some(format!("{left_out} cells left out"));
+    }
+    if let Some(differs) = super::nan_differs(&notes.nan_results, expect) {
+        return Some(differs);
     }
     let Some(want) = expect["columns"].as_object() else {
         return Some(format!("{:?}, expected {expect}", made.columns()));

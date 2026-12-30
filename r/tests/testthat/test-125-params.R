@@ -599,11 +599,11 @@ test_that("a rule over constant defaults is checked at the declaration", {
     ),
     "- the defaults violate rule 1 at seed = NA"
   )
-  # A rule that does not evaluate over the defaults: a division by 0.
+  # A rule that is NaN over the defaults: a division of 0 by 0.
   refused(
     new_function(
       "f5",
-      function(a = arg(type_double(), 1), n = arg(type_double(), 0)) a / n,
+      function(a = arg(type_double(), 0), n = arg(type_double(), 0)) a / n,
       rules = list(rule(a / n > 0))
     ),
     "- rule 1 does not evaluate over the defaults"

@@ -209,7 +209,8 @@ fn a_correlation_of_each_group_is_that_of_its_rows() {
             }
         }
     }
-    let ratio = json!({"/": [{"val": ["a"]}, {"-": [{"val": ["b"]}, {"val": ["b"]}]}]});
+    let zero = json!({"-": [{"val": ["b"]}, {"val": ["b"]}]});
+    let ratio = json!({"as_integer": [{"/": [{"val": ["a"]}, zero]}]});
     let failed = summary(json!({"cor": [{"na_rm": [ratio, {"val": ["b"]}]}]}), 1);
     assert_eq!(failed.unwrap_err().code(), "expression_no_value");
 }

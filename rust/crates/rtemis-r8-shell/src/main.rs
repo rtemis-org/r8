@@ -467,12 +467,12 @@ fn main() -> ExitCode {
     // A signal ends the statement that runs, which removes its unfinished file.
     listen(&[SIGINT, SIGTERM]);
     let mut is_open = false;
-    let ended = status(interrupt::by_signal(guarded(|| {
+    let ended = status(interrupt::by_signal(|| {
         let ran = told(session.run(text, &mut Terminal::default()));
         // A question that no one answered is the run's to settle, by an option.
         is_open = matches!(&ran, Err(f) if f.error.code == "programs_changed");
         ran.is_ok()
-    })));
+    }));
     if is_open { ExitCode::from(2) } else { ended }
 }
 

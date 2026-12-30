@@ -287,7 +287,7 @@ test_that("r8dry_run() of a summary and a map leaves the rows it cannot know, an
   expect_identical(changed(f)$change, c("kept", "kept", "kept"))
   refuses(r8dry_run(r8filter(r, rule(nope > 1))), "expression_problems")
   refuses(
-    r8dry_run(r8filter(r, rule(log(sbp - 130) > 0))),
+    r8dry_run(r8filter(r, rule(as_integer(sbp / 7) > 0))),
     "expression_no_value"
   )
   expect_identical(

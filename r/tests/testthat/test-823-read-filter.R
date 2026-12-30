@@ -183,7 +183,7 @@ test_that("`filter` over a sensitive column states none of its cells", {
 
 test_that("a condition without a value in a row is refused as r8filter() refuses it", {
   for (f in both(c("id,age", "1,40", "2,50", "3,70"))) {
-    condition <- rule(1 / (id - 3) > 0)
+    condition <- rule(as_integer(6 / (id - 3)) > 0)
     whole <- r8read_table(f, verbosity = 0L)
     e <- expect_error(
       r8read_table(f, filter = condition, verbosity = 0L),

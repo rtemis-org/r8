@@ -13,22 +13,24 @@ use super::builder::ColumnBuilder;
 use super::error::TableError;
 use super::results::missing;
 use super::view::NamedViews;
-use super::{Assignment, Error, OwnedColumn, OwnedView, Settings, Table, Values};
+use super::{Assignment, Error, Notes, OwnedColumn, OwnedView, Settings, Table, Values};
 use crate::access::{Access, count_where, is_na_real};
+use crate::diagnostic::calculation_nan::{CalculationNan, NanPlaces, NanSubject};
 use crate::ir::build::is_constant;
 use crate::ir::closure::ELEMENT;
 use crate::ir::{CLOSURE_BODY, Double, FieldDef, FieldPath, FieldType, Logic, Operator};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::Name;
 use crate::problem::{Syntax, pointer_token};
-use crate::rules::calc::NotComputed;
+use crate::rules::calc::{NanEffect, NotComputed};
 use crate::rules::fault::{Part, expr, phrase};
+use crate::rules::guarded::guarded;
 use crate::rules::shapes::{
     ArrayShape, Reading, of_single_values, operand_path, reading, shape_of,
 };
 use crate::rules::text::shown_in;
 use crate::rules::{
-    ComputedError, EvalError, Fault, ItemsMissing, RowError, RuleError, Scalar, Shape,
+    ComputedError, EvalError, Fault, ItemsMissing, RowError, RuleError, Scalar, Shape, Undefined,
     evaluate_over_arrays, mixed_items, text,
 };
 use crate::table::reshape::Aggregate;
@@ -106,9 +108,10 @@ impl ArrayValue {
         Items::of_literal(e).map(ArrayValue::from)
     }
 
-    /// `(expression, names, settings) -> (value, left out)`: the value of `e`, whose names
-    /// are those of `names`, and the items that each `filter()` leaves out because its
-    /// condition is missing, for the message of the host.
+    /// `(expression, names, settings) -> (value, notes)`: the value of `e`, whose names are
+    /// those of `names`; the items that each `filter()` leaves out because its condition is
+    /// missing ([`Notes::items_missing`]); and where an operation gives `NaN`, if a value of
+    /// the result is `NaN` or missing ([`Notes::nan_results`]).
     ///
     /// An operation that gives a number, a text, or a date goes item by item; a summary
     /// gives one value, which for an empty array is missing, and 0 for `sum()`; `map()` gives
@@ -137,11 +140,11 @@ impl ArrayValue {
         e: &Logic,
         names: &[(&str, &ArrayValue)],
         settings: &Settings,
-    ) -> Result<(ArrayValue, Vec<ItemsMissing>), Error> {
+    ) -> Result<(ArrayValue, Notes), Error> {
         let sensitive = names.iter().any(|(_, x)| x.is_sensitive());
         let items = items_of(names);
-        let (made, left_out) = Items::calculated(e, &items, sensitive, settings)?;
-        Ok((ArrayValue::from(made).with_sensitive(sensitive), left_out))
+        let (made, notes) = Items::calculated(e, &items, sensitive, settings)?;
+        Ok((ArrayValue::from(made).with_sensitive(sensitive), notes))
     }
 
     /// `(expression, names, error) -> sentence`: the sentence of the operation of `e` that
@@ -281,7 +284,7 @@ impl Items {
         names: &[(&str, &Items)],
         withholds: bool,
         settings: &Settings,
-    ) -> Result<(Items, Vec<ItemsMissing>), Error> {
+    ) -> Result<(Items, Notes), Error> {
         let shapes: Vec<_> = names.iter().map(|(n, x)| (*n, x.shape())).collect();
         if let Err(mut why) = shape_of(e, &shapes) {
             // The shapes state no type, so that a call that a suggestion shows can be
@@ -299,7 +302,7 @@ impl Items {
             }
             return Err(refused(e, why));
         }
-        let left_out = RefCell::default();
+        let (left_out, nan) = (RefCell::default(), RefCell::default());
         let calculation = Calculation {
             names,
             shapes,
@@ -307,9 +310,23 @@ impl Items {
             withholds,
             elements: Vec::new(),
             left_out: &left_out,
+            nan: &nan,
         };
         let made = calculation.value(e, "").map_err(outside_a_table)?;
-        Ok((made, left_out.into_inner()))
+        // A part whose `NaN` reaches no value of the result is one that `e` tests.
+        let cells = made.cells();
+        let lacks = match cells {
+            OwnedColumn::Double(x) => x.iter().any(|x| x.is_nan()),
+            _ => OwnedView::of_column(cells).count_absent(cells.len()) > 0,
+        };
+        let mut nan_results: Vec<CalculationNan> = nan.into_inner();
+        nan_results.retain(|n| lacks || n.effect == NanEffect::LeftOut);
+        let notes = Notes {
+            items_missing: left_out.into_inner(),
+            nan_results,
+            ..Notes::default()
+        };
+        Ok((made, notes))
     }
 }
 
@@ -523,6 +540,8 @@ struct Calculation<'c> {
     elements: Vec<Items>,
     /// The items that each `filter()` leaves out because its condition is missing.
     left_out: &'c RefCell<Vec<ItemsMissing>>,
+    /// Where an operation gives `NaN`.
+    nan: &'c RefCell<Vec<CalculationNan>>,
 }
 
 impl Calculation<'_> {
@@ -656,13 +675,56 @@ impl Calculation<'_> {
             ty: None,
         };
         let made = operands.table()?.assign(&[values], &[], self.settings);
-        let (made, _) = made.map_err(|why| below(with_element(as_written(why, e)), at))?;
+        let (made, notes) = made.map_err(|why| below(with_element(as_written(why, e)), at))?;
+        let places = match is_array {
+            true => NanPlaces::Items,
+            false => NanPlaces::One,
+        };
+        self.note_nan(notes, (e, at), &places);
         let cells = made.columns().last().cloned();
         let cells = cells.expect("the column that the assignment adds");
         Ok(match is_array {
             true => Items::Array(cells),
             false => Items::Single(cells),
         })
+    }
+
+    /// Notes where `e`, the part at `at`, gives `NaN` in `places`, as `notes` of its call
+    /// over a table of its operands state it.
+    fn note_nan(&self, notes: Notes, (e, at): (&Logic, &str), places: &NanPlaces) {
+        let read = crate::rules::reads(e);
+        for n in notes.nan_results {
+            // The names of the user's values, whose constants the table does not hold.
+            let infinite = |(name, x): &(&str, &Items)| {
+                let (Items::Array(cells) | Items::Single(cells)) = x;
+                let at = if x.shape().is_array() {
+                    n.first as usize
+                } else {
+                    0
+                };
+                match cells {
+                    OwnedColumn::Double(v) if read.iter().any(|r| r == name) => v
+                        .get(at)
+                        .filter(|v| v.is_infinite())
+                        .map(|v| (name.to_string(), *v)),
+                    _ => None,
+                }
+            };
+            let shows = n.cause == Undefined::InfiniteValues && !self.withholds;
+            let named = self.names.iter().filter(|_| shows);
+            let made = CalculationNan {
+                subject: NanSubject::Calculation(e.clone()),
+                places: match n.effect {
+                    NanEffect::LeftOut => NanPlaces::Items,
+                    _ => places.clone(),
+                },
+                guarded: guarded(e, n.cause),
+                infinite: named.filter_map(infinite).collect(),
+                path: at.to_string(),
+                ..n
+            };
+            made.added_to(&mut self.nan.borrow_mut());
+        }
     }
 
     /// The value of `e`, a summary.
@@ -691,7 +753,8 @@ impl Calculation<'_> {
             ty: None,
         };
         let made = operands.table()?.summarize(&[summary], &[], self.settings);
-        let (made, _) = made.map_err(|e| below(e, at))?;
+        let (made, notes) = made.map_err(|e| below(e, at))?;
+        self.note_nan(notes, (e, at), &NanPlaces::One);
         Ok(Items::Single(made.columns()[0].clone()))
     }
 
@@ -884,9 +947,10 @@ impl Calculation<'_> {
                 ty => ty,
             };
             let item = missing(&ty, 1, "an item")?;
-            let left_out = self.left_out.borrow().clone();
+            let (left_out, nan) = (self.left_out.borrow().clone(), self.nan.borrow().clone());
             let made = value(Items::Single(item));
             *self.left_out.borrow_mut() = left_out;
+            *self.nan.borrow_mut() = nan;
             return made.and_then(|x| x.cells().take(&[])).map_err(|_| {
                 let known = "an item, so that the type of its values is known";
                 let of = phrase!["the array of ", Operator::Map];
@@ -895,11 +959,25 @@ impl Calculation<'_> {
             });
         }
         let mut cells = Vec::with_capacity(n);
+        let mut nan = self.nan.take();
         for i in 0..n as u32 {
             let item = Items::Single(of.take(&[i])?);
             let made = value(item).map_err(|e| at_item(e, i as usize))?;
             cells.push(made.into_cells());
+            // A value of the item is one place of the array.
+            for x in self.nan.take() {
+                let of_item = CalculationNan {
+                    places: NanPlaces::Items,
+                    count: 1,
+                    of: n as u64,
+                    first: u64::from(i),
+                    ..x.clone()
+                };
+                let is_left_out = x.effect == NanEffect::LeftOut;
+                if is_left_out { x } else { of_item }.added_to(&mut nan);
+            }
         }
+        self.nan.replace(nan);
         joined(cells, self.settings)
     }
 

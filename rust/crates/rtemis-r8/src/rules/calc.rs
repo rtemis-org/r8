@@ -35,7 +35,7 @@ use super::rows::{
     typed_column,
 };
 use super::sums::SumBatch;
-use super::{Ty, TypeLookup};
+use super::{Ty, TypeLookup, Undefined};
 use crate::access::{Access, is_na_real};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::{ColumnDef, FieldType, Logic, TableDef};
@@ -158,6 +158,40 @@ pub struct Computed {
     /// Whether the expression reads a sensitive column, whatever it computes of it: a mean
     /// of the column is sensitive, and `n()`, which reads no column, is not.
     pub sensitive: bool,
+    /// Where an operation of the expression gives `NaN`, for the message `calculation_nan`:
+    /// the cells of the column that it reaches, and the rows that an aggregate leaves out.
+    pub nan: Vec<NanFound>,
+}
+
+/// What an operation that gives `NaN` does to a computed column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NanEffect {
+    /// Cells of the column are `NaN`.
+    Nan,
+    /// Cells of the column are missing, as a comparison with `NaN` is.
+    Missing,
+    /// An aggregate that skips missing cells leaves rows out.
+    LeftOut,
+}
+
+/// The places where an operation of an expression gives `NaN` of operands that are not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NanFound {
+    /// What follows from it.
+    pub effect: NanEffect,
+    /// The first place, from 0, the number of places, and the cause in the first: rows, or
+    /// the groups of a summary for an effect on its cells.
+    pub found: RowError,
+    /// The number of rows, or of groups.
+    pub of: usize,
+    /// The first row of the first group, for places that are groups.
+    pub first_row: Option<usize>,
+    /// The expression that gives a missing value in those places, where one comparison
+    /// states the fault.
+    pub guarded: Option<Box<Logic>>,
+    /// The infinite cells that the expression reads in the first row, for the cause
+    /// [`Undefined::InfiniteValues`]; none for groups, and none of a sensitive column.
+    pub infinite: Vec<(String, f64)>,
 }
 
 impl Computed {
@@ -1734,7 +1768,7 @@ pub(super) fn cell_state(b: &Block<'_, '_>, i: usize) -> u8 {
 
 /// Records the error of state `s` at row `row`: the first error, at its row,
 /// and the number of rows with one.
-fn note_error(error: &mut Option<RowError>, row: usize, s: u8) {
+pub(super) fn note_error(error: &mut Option<RowError>, row: usize, s: u8) {
     match error {
         Some(e) => e.count += 1,
         None => {
@@ -1814,7 +1848,7 @@ fn double_of(b: &Block<'_, '_>, i: usize) -> (f64, u8) {
 /// Evaluates `e` into `buf`, the cells of the rows from `lo`, a block at a
 /// time: whether a cell is an infinity or a `NaN` other than R's missing
 /// value, and the first error, at its row, with the number of rows with one.
-/// `kernel`, the kernel of `e`, writes each block without a zero divisor,
+/// `kernel`, the kernel of `e`, writes each block that it can,
 /// and the evaluation by blocks writes the others ([`super::kernel`]). A range of another thread than the caller's stops at
 /// a block where `cancel` is set.
 fn doubles_in<'a, A: Access<'a>>(
@@ -2245,6 +2279,7 @@ fn with_row_scope<'a, A: Access<'a>, R, E: From<NotGrouped>>(
             cells,
             aggregates: 0,
             kept_missing: Vec::new(),
+            refuses_nan: false,
         };
         let eval = Eval::new(&keys_of, &|n| held.cells(n), rows, None, 1)
             .map_err(|e| E::from(NotGrouped::Table(super::rows::TableNotRead::Rows(e))))?;
@@ -2693,9 +2728,10 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                 };
                 let started = Instant::now();
                 let mut non_finite = None;
+                let e = &calc.rows.invariant;
+                let mut nan = None;
                 let data = match buffer {
                     Some(buf) => {
-                        let e = &calc.rows.invariant;
                         // By ranges of rows on the call's threads, where the
                         // blocks read only numbers that the host holds as arrays.
                         let shared = (!summary && super::parallel::threads_for(n, threads) > 1)
@@ -2708,12 +2744,19 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                         };
                         let kernel = kernel.as_ref();
                         let (seen, found) = match shared {
-                            Some(shared) => doubles_on_threads(&shared, e, kernel, n, threads, buf),
-                            None => doubles_in(&eval, e, kernel, 0, buf, None),
+                            Some(shared) => {
+                                doubles_on_threads(&shared, e, kernel, n, threads, &mut *buf)
+                            }
+                            None => doubles_in(&eval, e, kernel, 0, &mut *buf, None),
                         }
                         .map_err(|e| unread(e, rows))?;
                         error = found;
                         non_finite = Some(seen);
+                        if error.is_none() {
+                            nan = eval
+                                .nan_in_doubles(e, buf, seen.nan)
+                                .map_err(|e| unread(e, rows))?;
+                        }
                         None
                     }
                     None => {
@@ -2721,10 +2764,11 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                         for lo in (0..n).step_by(BLOCK) {
                             crate::progress::tick_block();
                             let hi = (lo + BLOCK).min(n);
-                            let b = eval
-                                .block(&calc.rows.invariant, lo, hi)
-                                .map_err(|e| unread(e, rows))?;
+                            let b = eval.block(e, lo, hi).map_err(|e| unread(e, rows))?;
                             append(&mut data, &b, lo, hi - lo, &mut error);
+                        }
+                        if error.is_none() {
+                            nan = eval.nan_in(e, &data).map_err(|e| unread(e, rows))?;
                         }
                         Some(data)
                     }
@@ -2755,7 +2799,29 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                         guarded: None,
                     });
                 }
+                let left_out = eval
+                    .left_out_as_nan(&calc.rows)
+                    .map_err(|e| unread(e, rows))?;
+                let left_out = left_out.map(|found| (NanEffect::LeftOut, found));
+                let nan = nan.into_iter().chain(left_out).map(|(effect, found)| {
+                    let by_group = summary && effect != NanEffect::LeftOut;
+                    let of_group = groups.as_ref().filter(|_| by_group);
+                    let first_row = of_group.and_then(|g| g.first.get(found.row));
+                    let shows_cells = found.cause == Undefined::InfiniteValues && !by_group;
+                    NanFound {
+                        infinite: match shows_cells && !reads_sensitive(calc) {
+                            true => eval.infinite_cells(&calc.rows, found.row),
+                            false => Vec::new(),
+                        },
+                        effect,
+                        of: if by_group { n } else { rows },
+                        first_row: first_row.map(|&r| r as usize),
+                        guarded: super::guarded::guarded(exprs[at], found.cause).map(Box::new),
+                        found,
+                    }
+                });
                 columns.push(Computed {
+                    nan: nan.collect(),
                     kind,
                     unit,
                     data,

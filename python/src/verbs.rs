@@ -457,10 +457,9 @@ pub fn map_items(
     let e = build::call(Operator::Map, vec![of, Logic::Closure(Box::new(f))]);
     let items = ArrayValue::array(items.clone());
     let made = py.detach(|| ArrayValue::calculate(&e, &[("x", &items)], &Settings::default()));
-    let (made, left_out) = made.map_err(|e| failed(py, &e))?;
+    let (made, notes) = made.map_err(|e| failed(py, &e))?;
     if verbosity > 0 {
-        let records: Vec<_> = left_out.iter().map(|m| m.record(&PythonSyntax)).collect();
-        tell(py, &records)?;
+        tell(py, &notes.diagnostics(&PythonSyntax))?;
     }
     Ok(Column {
         items: Items::Column(made.cells().clone()),
@@ -859,12 +858,7 @@ pub fn table_verb<'py>(
                 return Err(raised::<PyTypeError>(py, &ReturnTypeOfText {}));
             }
             let f = function(&f, ExprPlace::Calculation)?;
-            run(&|| {
-                let (made, left_out) = x.map_columns(&f, settings)?;
-                let mut notes = Notes::default();
-                notes.items_missing = left_out;
-                Ok((made, notes))
-            })
+            run(&|| x.map_columns(&f, settings))
         }
         "join" | "join_asof" | "join_overlap" => join(verb, x, &a, settings)?,
         "convert" => {
