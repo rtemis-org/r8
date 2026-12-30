@@ -199,6 +199,15 @@ export const look = EditorView.theme({
     background: "color-mix(in srgb, currentColor 11%, transparent)",
     fontSize: "0.92em",
   },
+  // As high as a line of the code. The line beside the sentence is a part of the background.
+  ".r8-rationale": {
+    fontFamily: "var(--r8-tip-font, system-ui, sans-serif)",
+    paddingLeft: "calc(6px + 1.2em)",
+    backgroundImage: "linear-gradient(var(--r8-keyword, light-dark(#5B58A5, #A3A4F8)) 0 0)",
+    backgroundPosition: "6px 50%",
+    backgroundSize: "2px 1.3em",
+    backgroundRepeat: "no-repeat",
+  },
   ".r8-code-comment": color("muted", "#767676", "#8f8f8f"),
   // The gray of a comment has a contrast below 4.5 to 1 with the selection.
   ".r8-code-comment::selection": { color: "light-dark(#000, #FFF)" },

@@ -199,6 +199,28 @@ for (const name of names) {
       assert.deepEqual(await texts(), ["double", "integer"]);
     });
 
+    test("a line of `///` is a sentence, and its text at the cursor", async () => {
+      await write("x = 1\n  /// Why it is\ny = 2  # /// no\n///\n/// More\n");
+      await show({ formatsRationales: true });
+      await press();
+      const second = page.locator(".cm-line").nth(1);
+      const box = await second.boundingBox();
+      const shown = async () => (await lines()).map((l) => l.replace(/integer|\n/g, ""));
+      assert.deepEqual(await shown(), ["x = 1", "  Why it is", "y = 2  # /// no", "///", "More", ""]);
+      await second.click();
+      assert.equal((await shown())[1], "  /// Why it is");
+      assert.equal((await second.boundingBox())?.height, box?.height);
+      await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowUp");
+      assert.equal((await shown())[1], "  Why it is");
+      await second.click();
+      await page.evaluate(() => r8.editor.view.contentDOM.blur());
+      await page.waitForTimeout(100);
+      assert.equal((await shown())[1], "  Why it is");
+      await show({});
+      assert.equal((await shown())[4], "/// More");
+    });
+
     test("an edit of a field changes its entry alone, in one undo", async () => {
       const given = await page.evaluate(() => r8.editor.editMetadata({ title: "A", custom: { n: 2.5 } }));
       assert.equal(given, null);

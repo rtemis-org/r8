@@ -32,6 +32,7 @@ import { indentAsTyped, type TypedLine } from "./indent.ts";
 import { insertKeys } from "./insert.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import { blocks, type MetadataValue, type ScriptArgument, type ScriptParts, setFolded } from "./parts.ts";
+import { rationales, setRationales } from "./rationale.ts";
 import type { LspMessage, Session } from "./session.ts";
 import { type EditOutcome, propose, type ProposedEdit, suggestions } from "./suggestion.ts";
 import { tabInScript } from "./tab.ts";
@@ -72,6 +73,8 @@ export type ScriptDisplay = {
   /** Folds the lines of the blocks `metadata` and `args`, for a page that shows them beside the
    * text. A block with an error stays. */
   foldsBlocks?: boolean;
+  /** Shows a line of `///` as a sentence, and its text where the cursor is. */
+  formatsRationales?: boolean;
   /** Where the types of the statements stand: `code`, the default, for one column past the code,
    * and `edge` for the right edge. A type stands after the end of its line in both. */
   typesAt?: BadgePlace;
@@ -212,6 +215,7 @@ export class ScriptEditor {
           suggestions,
           blocks,
           badges,
+          rationales,
           this.#client.plugin(this.#uri, "r8"),
           search({ top: true }),
           tips({ session, showHelp }),
@@ -461,6 +465,11 @@ export class ScriptEditor {
       if (this.#isClosed) return;
       const at = (place: Range["start"], side?: number) => mapping.mapPosition(this.#uri, place, side);
       const colors = colored((tokens?.data ?? []) as number[], at);
+      // `///` begins a comment as well.
+      const comments = tokensOf((tokens?.data ?? []) as number[]).filter(({ kind }) => kind === "comment");
+      const starts = comments.map(({ line, character }) => ({ line, character }));
+      const isRationale = (place: Range["start"]) => doc.line(place.line + 1).text.startsWith("///", place.character);
+      const said = this.#display.formatsRationales ? starts.filter(isRationale).map((place) => at(place, 1)) : [];
       const shown = faults.map((fault) => this.#fault(fault, fixes ?? [], mapping));
       const both = this.#display.foldsBlocks ? [parts?.metadata?.fields && parts.metadata, parts?.arguments?.arguments && parts.arguments] : [];
       const folded = both.flatMap((b) => (b ? [{ from: at(b.range.start, -1), to: at(b.range.end, 1) }] : []));
@@ -472,7 +481,12 @@ export class ScriptEditor {
         column: columnOf(state.doc, isFolded),
       };
       this.view.dispatch(setDiagnostics(state, shown), {
-        effects: [setMarks.of(RangeSet.of(colors, true)), setFolded.of(folded), setBadges.of(types)],
+        effects: [
+          setMarks.of(RangeSet.of(colors, true)),
+          setFolded.of(folded),
+          setBadges.of(types),
+          setRationales.of(said),
+        ],
       });
       if (parts) this.#onParts?.(parts);
     });
