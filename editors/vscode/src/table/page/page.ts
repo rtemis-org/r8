@@ -88,7 +88,9 @@ function show(next: Shown): void {
   document.body.classList.remove("empty");
   if (document.body.classList.contains("refused")) {
     document.body.classList.remove("refused");
-    grid.focus();
+    if (document.hasFocus()) {
+      grid.focus();
+    }
   }
   tellLines(note, next.note);
   const { plain_filter } = next;
@@ -607,5 +609,8 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
 });
 
 measure();
-grid.focus();
+// A page in a frame leaves the focus in the prompt that opened the table.
+if (document.hasFocus()) {
+  grid.focus();
+}
 editor.postMessage({ ready: true });

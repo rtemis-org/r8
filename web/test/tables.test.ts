@@ -152,8 +152,11 @@ for (const name of names) {
     });
 
     test(":view and an output open tabs of their own, and a tab closes", async () => {
+      await page.locator("#script .cm-content").click();
       await page.evaluate(() => r8.run(":view labs |> filter(crp == 7)"));
       await has(1, 1, "p1", "labs |> filter(crp == 7)");
+      // The focus stays where the user writes.
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "script");
       assert.equal(await tab("labs").getAttribute("aria-selected"), "false");
       await page.evaluate(async () => {
         const { drawDocument } = (await import(`/${"view"}.js`)) as typeof ViewScript;

@@ -109,13 +109,20 @@
   )::selection {
   color: light-dark(#000, #fff);
 }
-/* The button over a table that opens it in a viewer. */
+.r8-document:has(> .r8-open-viewer) {
+  position: relative;
+}
+/* The button that opens a table in a viewer. It lies over the line above the table, so that
+   the table has the whole width. */
 .r8-open-viewer {
-  float: right;
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
   padding: 0 0.5rem;
   border: 1px solid var(--r8-line);
   border-radius: 4px;
-  background: none;
+  background: var(--r8-background, Canvas);
   color: var(--r8-muted);
   font: inherit;
   cursor: pointer;
