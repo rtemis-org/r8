@@ -831,6 +831,14 @@ for (const name of names) {
       ]);
       assert.ok(scrolled > 100);
       assert.ok(numbers <= text + 1, `${numbers} and ${text}`);
+      // The start of the line brings its number back, also where the editor stands within the page.
+      await page.evaluate(() => (document.body.style.paddingLeft = "80px"));
+      await page.keyboard.press("Home");
+      await page.waitForFunction(() => {
+        const root = document.querySelector("#script")?.shadowRoot;
+        return root?.querySelector(".cm-scroller")?.scrollLeft === 0;
+      }, undefined, { timeout: 5000 });
+      await page.evaluate(() => (document.body.style.paddingLeft = ""));
       await write(kept);
     });
 
