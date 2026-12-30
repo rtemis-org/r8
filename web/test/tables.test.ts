@@ -63,6 +63,8 @@ for (const name of names) {
       await page.route(`${served.address}trial.ttf`, (route) => {
         return route.fulfill({ contentType: "font/ttf", path: FONT });
       });
+      // WebKit isolates a page only after one that the server itself gave.
+      await page.goto(`${served.address}index.html`);
       await page.goto(address);
       await page.evaluate(async () => {
         const load = (name: string) => import(`/${name}.js`);
@@ -285,13 +287,38 @@ for (const name of names) {
       const csv = `id\n${Array.from({ length: 1_000_000 }, (_, i) => text(i)).join("\n")}\n`;
       await page.evaluate((csv) => r8.session.addFile("long.csv", new Blob([csv])), csv);
       await page.evaluate(() => r8.run('long = read_table("long.csv")'));
-      await page.evaluate(() => r8.tables.open({ name: "long" }));
+      // Without the isolation of its page, a stop would end r8 itself.
+      assert.ok(await page.evaluate(() => r8.session.hasInPlaceInterrupt));
+      await page.evaluate(async () => {
+        // The stop follows the question at once, since these rows can take 30 ms to sort.
+        const { session, tables } = r8;
+        const open = session.viewer;
+        session.viewer = async (of) => {
+          const viewer = await open.call(session, of);
+          if (!viewer) return viewer;
+          const ask: typeof viewer.ask = (method, params) => {
+            const answer = viewer.ask<never>(method, params);
+            if (method === "r8/arrange") setTimeout(() => session.interrupt());
+            return answer;
+          };
+          return { ...viewer, ask };
+        };
+        await tables.open({ name: "long" });
+        session.viewer = open;
+      });
       await has(1, 1, "x0", "long");
       await frame("long").locator('.header [aria-colindex="1"]').click();
-      await page.waitForTimeout(100);
-      await page.evaluate(() => r8.session.interrupt());
       await frame("long").locator("#message", { hasText: "You stopped this filter or sort." }).waitFor();
       await has(1, 1, "x0", "long");
+      // A table that is asked for while a statement runs opens after it.
+      await page.evaluate(() => {
+        void r8.run(`last = long${" |> sort(id, descending = id) |> sort(id)".repeat(100)}`);
+        void r8.tables.open({ name: "labs" });
+      });
+      await page.getByText("`labs` opens here when it ends or you stop it.").waitFor();
+      await page.evaluate(() => r8.session.interrupt());
+      await page.locator(".r8-tables > .r8-empty").waitFor({ state: "hidden" });
+      await has(1, 1, "p0");
       const values = await page.evaluate(async () => (await r8.session.values()).values.map((v) => v.name));
       assert.deepEqual(values.sort(), ["html", "labs", "long"]);
     });

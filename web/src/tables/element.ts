@@ -11,6 +11,8 @@ const PATIENCE = 400;
 const EMPTY = "Click a table under Values to sort and filter it here, or write `:view` with its name at the prompt.";
 const WAITS = "A statement is running. This table shows its rows after that statement ends.";
 const ENDED = "This table was not filtered or sorted, because r8 let it go. Run the script, and open the table again.";
+/** The words of the core for a stop that comes before r8 has the question, or that ends r8. */
+const STOPPED = "You stopped this filter or sort. The table keeps the rows that it showed before.";
 const NOT_LOADED = "The table was not opened, because a part of this page did not load. Check your connection, and open it again.";
 
 export type TablesOptions = {
@@ -94,7 +96,11 @@ export class Tables {
   /** Opens the table that a name holds, or that of an output with the text of its statement. */
   async open(of: { name: string } | { output: number; text: string } | ViewDocument): Promise<void> {
     const text = "name" in of ? of.name : of.text.trim();
-    const viewer = await this.#options.session.viewer(of);
+    const slow = setTimeout(() => {
+      this.#say(`The statement that you ran is not finished. \`${text}\` opens here when it ends or you stop it.`);
+      this.#options.show();
+    }, PATIENCE);
+    const viewer = await this.#options.session.viewer(of).finally(() => clearTimeout(slow));
     if (!viewer) {
       const what = "name" in of ? `\`${text}\` must hold a table.` : "This table is gone.";
       this.#say(`${what} Run the statement that makes it, and open it again.`);
@@ -255,7 +261,8 @@ export class Tables {
       return answer;
     } catch (error) {
       if (!isLong) return undefined;
-      const message = error instanceof Error ? error.message : String(error);
+      const { name, message: why } = error instanceof Error ? error : new Error(String(error));
+      const message = name === "InterruptedError" ? STOPPED : why;
       const refused = { ...(params as Arrangement), rows: null, total: 0, message, statement: null };
       this.#arranged(tab, refused);
       return refused as T;
