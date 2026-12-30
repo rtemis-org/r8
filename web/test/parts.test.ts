@@ -102,6 +102,15 @@ for (const name of names) {
       assert.equal(await source(), FIRST.replace("x = low", "zx = low"));
     });
 
+    test("a dictated text of two lines leaves the folded blocks as they are", async () => {
+      await write(`${FIRST}\n`);
+      await press("ControlOrMeta+End");
+      await page.keyboard.insertText("\nz = 1");
+      assert.equal((await source()).replace(/\n+z = 1$/, ""), FIRST);
+      await page.keyboard.type("0");
+      assert.match(await source(), /\nz = 10$/);
+    });
+
     test("the whole text is selected with its folded blocks, copied, deleted, and brought back", async () => {
       await page.evaluate(() => {
         document.addEventListener("copy", (event) => Object.assign(r8, { copied: event.clipboardData?.getData("text/plain") }));

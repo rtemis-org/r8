@@ -102,6 +102,36 @@ const guard = EditorState.transactionFilter.of((change) => {
   return takes ? [] : change;
 });
 
+/** Gives folded lines the empty line at their end back. CodeMirror reads the page's text again after some
+ * inputs, such as a dictated text with a line break, and then loses the last break of a replaced range
+ * that ends with an empty line. */
+const kept = EditorState.transactionFilter.of((change) => {
+  const { startState: state } = change;
+  if (!change.isUserEvent("input") || !change.docChanged || !state.selection.main.empty) return change;
+  let takes = false;
+  change.changes.iterChangedRanges((from, to) => (takes ||= takesFolded(state, from, to)));
+  if (!takes) return change;
+  const old = state.doc.toString();
+  let text = change.newDoc.toString();
+  let lost = 0;
+  state.field(folded).between(0, old.length, (_, end) => {
+    const isLost = old[end - 1] === "\n" && text.startsWith(old.slice(0, end)) && text[end] !== "\n";
+    if (isLost) text = `${text.slice(0, end)}\n${text.slice(end)}`;
+    lost += Number(isLost);
+  });
+  if (lost === 0) return change;
+  const most = Math.min(old.length, text.length);
+  let [from, after] = [0, 0];
+  while (from < most && old[from] === text[from]) from++;
+  while (after < most - from && old.at(-1 - after) === text.at(-1 - after)) after++;
+  return {
+    changes: { from, to: old.length - after, insert: text.slice(from, text.length - after) },
+    selection: { anchor: change.newSelection.main.head + lost },
+    userEvent: "input.type",
+    scrollIntoView: true,
+  };
+});
+
 /** Keeps a cursor out of folded lines: it stands on the first line after them. A selected text can
  * hold them, as that of the whole script does, and is copied and deleted with them. The browser gives
  * a selection that begins with them back from the first line after them, which is no change of it. */
@@ -118,4 +148,4 @@ const selection = EditorState.transactionFilter.of((change) => {
   return isSame && !before.empty ? [change, { selection: before }] : change;
 });
 
-export const blocks: Extension = [folded, guard, selection];
+export const blocks: Extension = [folded, guard, kept, selection];
