@@ -19,16 +19,29 @@ default:
 
 # The allowances of JSON and of host wording, the private names, rustfmt,
 # clippy, the documentation with every feature and with the default features,
-# the tests, and the clippy and the build of `rtemis-r8` for
-# wasm32-unknown-emscripten. A warning of clippy or of rustdoc is an error.
+# the tests, the clippy and the build of `rtemis-r8` for
+# wasm32-unknown-emscripten, and the crates of the benchmarks and of the test
+# packages. A warning of clippy or of rustdoc is an error.
 # Check the workspace crates: allowances, format, clippy, docs, and tests
 [working-directory: "rust"]
-rust-check: prune check-json check-host-wording check-private-names && ci-wasm32
+rust-check: prune check-json check-host-wording check-private-names && ci-wasm32 check-side-crates
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
     cargo test --workspace --all-features --locked
+
+# The crates of the benchmarks and of the test packages, each its own workspace,
+# which no command over rust/ compiles. A crate without a committed lock takes
+# the versions of rust/Cargo.lock.
+# Compile the crates of the benchmarks and of R's test packages
+check-side-crates:
+    @for d in $(git ls-files 'bench/*Cargo.toml' 'r/tests/*Cargo.toml' | xargs -n 1 dirname); do \
+        locked=--locked; \
+        git ls-files --error-unmatch "$d/Cargo.lock" >/dev/null 2>&1 || { cp rust/Cargo.lock "$d/Cargo.lock"; locked=; }; \
+        echo "$d"; \
+        cargo check --quiet --all-targets --offline $locked --manifest-path "$d/Cargo.toml" --target-dir target/side || exit 1; \
+    done
 
 # The Cargo build directories of the repository, each marked by the
 # .rustc_info.json that every cargo command writes at its root: target/ and the
