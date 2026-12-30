@@ -47,6 +47,7 @@ export type FunctionName =
   | "unpivot"
   | "unread_columns"
   | "values"
+  | "viewer"
   | "whole_files"
   | "write"
   | "write_cells"

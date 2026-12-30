@@ -136,6 +136,18 @@ mod exports {
         with(|h, send| send(h.layout(output, width)));
     }
 
+    /// Sends the answer to a question of the page of a viewer, `{"method": ..., "params": ...}`.
+    ///
+    /// # Safety
+    ///
+    /// `question` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_viewer(question: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let question = unsafe { read(question, length) };
+        with(|h, send| send(h.viewer(&question)));
+    }
+
     /// Lets the table of the output `output` go, whose place on the page is cleared.
     #[unsafe(no_mangle)]
     pub extern "C" fn r8_release(output: usize) {

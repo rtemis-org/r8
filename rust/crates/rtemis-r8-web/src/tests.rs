@@ -80,6 +80,14 @@ impl Drop for Labs {
     }
 }
 
+/// The only document that `text`, a command, gives.
+fn command(host: &mut Host, text: &str) -> String {
+    let mut sent = Vec::new();
+    host.run(text, &mut |d| sent.push(d));
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    sent.remove(0)
+}
+
 /// Each output is a document of its statement as it comes, and one ends each statement
 /// with its name, its position in the log, and what it read.
 #[test]
@@ -197,6 +205,96 @@ fn a_table_is_laid_out_as_the_prompt_prints_it() {
     }
     host.release(1);
     assert_eq!(text(&read(&host.layout(1, 80))), GONE);
+}
+
+/// `:view` gives the page of a viewer the number of its table, and the page then asks for its
+/// cells, its rows by a condition and an order, and the completions of a condition.
+#[test]
+fn a_viewer_asks_for_the_rows_that_it_shows() {
+    let labs = Labs::new("viewer", 120);
+    let mut host = Host::default();
+    run(&mut host, &labs.read());
+    let printed = run(&mut host, "labs |> filter(arm == 2)")[0]["output_id"].clone();
+    let entries = read(&command(&mut host, ":log"))["entries"].clone();
+    let view = read(&command(&mut host, ":view labs |> filter(arm == 1)"));
+    let (kind, output) = (&view["kind"], &view["output"]);
+    assert_eq!(kind, "view");
+    assert_eq!(view["text"], "labs |> filter(arm == 1)");
+    assert!(text(&view).starts_with("`:view` must be run in a terminal of VS Code"));
+    assert_eq!(read(&command(&mut host, ":log"))["entries"], entries);
+    let ask = |method: &str, params: Json| {
+        let question = json!({"method": method, "params": params}).to_string();
+        let answer = read(&host.viewer(&question));
+        assert_eq!(answer["kind"], "viewer_answer");
+        answer["answer"].clone()
+    };
+    let page = |output: &Json| json!({"output": output, "rows": [0, 2], "columns": [0, 1]});
+    assert_eq!(ask("r8/page", page(output))["n_rows"], 40);
+    let opened = ask("r8/open", json!({"name": "labs"}))["output"].clone();
+    assert_eq!(ask("r8/page", page(&opened))["n_rows"], 120);
+    assert_eq!(
+        ask("r8/open", json!({"name": "none"})),
+        json!({"output": null})
+    );
+    let shown = json!({"shown": printed, "text": "labs |> filter(arm == 2)"});
+    let shown = ask("r8/open", shown)["output"].clone();
+    assert_eq!(ask("r8/page", page(&shown))["n_rows"], 40);
+    let lost = json!({"shown": 99, "text": "labs"});
+    assert_eq!(ask("r8/open", lost), json!({"output": null}));
+    let by = json!([{"name": "arm", "descending": true}]);
+    let of = json!({"output": opened, "request": 1, "condition": "crp > 20", "by": by});
+    let found = ask("r8/arrange", of);
+    assert!(found["rows"].as_u64().is_some_and(|n| n > 0 && n < 120));
+    let statement = "labs |>\n  filter(crp > 20) |>\n  sort(arm, descending = arm)";
+    assert_eq!(found["statement"], statement);
+    assert_eq!(ask("r8/page", page(&opened))["n_rows"], found["rows"]);
+    let of = json!({"output": opened, "text": "cr", "cursor": 2});
+    assert_eq!(ask("r8/condition", of)["completions"][0]["text"], "crp");
+    assert!(ask("r8/role_styles", json!({}))["missing"]["dark"].is_string());
+    for (method, output) in [("r8/none", &opened), ("r8/page", &json!(99))] {
+        assert_eq!(ask(method, page(output)), Json::Null, "{method}");
+    }
+    ask("r8/close", json!({"output": opened}));
+    assert_eq!(ask("r8/page", page(&opened)), Json::Null);
+    assert_eq!(read(&host.viewer("{"))["answer"], Json::Null);
+}
+
+/// A stop ends the sort of a viewer, of all rows and of those of a condition. Its pages stay, and
+/// the session goes on.
+#[test]
+fn a_stop_ends_the_sort_of_a_viewer() {
+    let labs = Labs::new("viewer-stop", 200_000);
+    let mut host = Host::default();
+    run(&mut host, &labs.read());
+    let output = read(&command(&mut host, ":view labs"))["output"].clone();
+    let ask = |method: &str, of: Json| {
+        let question = json!({"method": method, "params": of}).to_string();
+        read(&host.viewer(&question))["answer"].clone()
+    };
+    let by = json!([{"name": "id", "descending": false}]);
+    for (request, condition) in [(1, Json::Null), (2, json!("crp * 2 > arm"))] {
+        let of = json!({"output": output, "request": request, "condition": condition, "by": by});
+        guard::STOP.set(true);
+        let stopped = ask("r8/arrange", of.clone());
+        assert!(
+            !guard::STOP.take(),
+            "the walk of {request} asks for the stop"
+        );
+        assert_eq!(
+            (&stopped["rows"], &stopped["total"]),
+            (&Json::Null, &json!(200_000))
+        );
+        assert_eq!((&stopped["condition"], &stopped["by"]), (&condition, &by));
+        assert!(
+            stopped["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("stopped"))
+        );
+        let page = json!({"output": output, "rows": [0, 1], "columns": [0, 1]});
+        assert_eq!(ask("r8/page", page)["n_rows"], 200_000);
+        assert!(ask("r8/arrange", of)["rows"].is_number());
+    }
+    assert_eq!(run(&mut host, "labs")[0]["kind"], "table");
 }
 
 /// No document holds a cell of a sensitive column: neither the output of a table, nor
@@ -493,10 +591,6 @@ fn a_command_gives_its_answer() {
     ]);
     assert_eq!((&log["kind"], &log["entries"]), (&json!("log"), &entries));
     for (command, message) in [
-        (
-            ":view labs",
-            "`:view` must be run in a terminal of VS Code, not on a web page.\n  Suggestion: write `labs` to show the table here",
-        ),
         (
             ":save a.r8",
             "`:save` must be run in r8 at a terminal, not on a web page.",

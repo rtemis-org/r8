@@ -14,7 +14,9 @@ use std::ops::Range;
 use rtemis_r8::diagnostic::{Diagnostic, Severity, Suggestion};
 use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::table::owned::PageOptions;
+use rtemis_r8::table::view::Viewers;
 use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_shell::document::viewer::{keep, unanswered_json, view_json, viewer_json};
 use rtemis_r8_shell::document::{
     End, OutputDocument, call_help_json, columns_json, completions_json, help_json,
     is_complete_json, levels_json, log_json, message_json, offset, page_json, reset_json,
@@ -22,8 +24,8 @@ use rtemis_r8_shell::document::{
 };
 use rtemis_r8_shell::server::Local;
 use rtemis_r8_shell::{
-    Command, Entry, HelpText, HelpTitle, Session, Sink, TypeLabel, Value, call_fault_text,
-    stopped_text,
+    Command, Entry, HelpText, HelpTitle, Session, Sink, Transcript, TypeLabel, Value,
+    call_fault_text, stopped_text,
 };
 
 pub use given::GiveBytes;
@@ -75,6 +77,9 @@ fn answered(call: impl FnOnce() -> String) -> String {
     }
 }
 
+/// Where the messages say that a command of the terminal has no use.
+const PLACE: &str = "on a web page";
+
 /// A session, and the tables that the page holds: those of outputs, and those of typed
 /// functions.
 #[derive(Default)]
@@ -87,6 +92,8 @@ pub struct Host {
     tables: BTreeMap<usize, Held>,
     /// The number of tables that the page has held.
     shown: usize,
+    /// The tables of the page's viewers, each with the rows that it shows.
+    viewers: Viewers,
 }
 
 /// Adds to the refusal of a directory that is not there what a page has in its place, where
@@ -106,6 +113,9 @@ impl Host {
         let command = Command::of(text);
         if command != Some(Command::Reset) {
             self.session.forget_reset();
+        }
+        if let Some(Command::View(table)) = command {
+            return self.view(table, send);
         }
         if let Some(command) = command {
             return send(self.command(command));
@@ -169,10 +179,36 @@ impl Host {
                 Ok(message) => message_json(&message, Severity::Info),
                 Err(message) => message_json(&message, Severity::Error),
             },
-            (None, other) => {
-                message_json(&other.at_terminal_text("on a web page"), Severity::Error)
-            }
+            (None, other) => message_json(&other.at_terminal_text(PLACE), Severity::Error),
         })
+    }
+
+    /// Gives `send` the table that `text` after `:view` gives, for a viewer that the page opens,
+    /// after the messages of `text`.
+    fn view(&self, text: &str, send: &mut dyn FnMut(String)) {
+        let text = text.trim();
+        let mut said = Transcript::default();
+        let told = answered(|| match self.session.view(text, &mut said) {
+            Ok(table) => view_json(keep(&self.viewers, &self.session, text, table), text, PLACE),
+            Err(message) => message_json(&message, Severity::Error),
+        });
+        let said = said.text();
+        if !said.trim().is_empty() {
+            send(message_json(said.trim_end(), Severity::Info));
+        }
+        send(told);
+    }
+
+    /// `question -> document`: the answer to the page of a viewer. A stop ends a sort and a
+    /// condition as it ends a statement, and the viewer keeps the rows that it shows.
+    pub fn viewer(&self, question: &str) -> String {
+        let unanswered = |why: &str| unanswered_json(&self.viewers, question, why);
+        let shown = |output| self.tables.get(&output).map(|held| held.table.clone());
+        match guarded(|| viewer_json(&self.viewers, &self.session, shown, question)) {
+            Ended::Whole(answer) => answer,
+            Ended::Stopped => unanswered(&stopped_text()),
+            Ended::Fault(place) => unanswered(&call_fault_text(&place)),
+        }
     }
 
     /// `(output, rows, columns) -> document`: another page of the table of an output, or a
