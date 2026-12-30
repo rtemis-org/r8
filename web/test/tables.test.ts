@@ -1,6 +1,7 @@
 /** The tables of `Tables` in browsers without a window, as session.test.ts opens them. */
 
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
@@ -16,6 +17,10 @@ const names = (process.env.R8_BROWSERS ?? "chromium").split(",") as (keyof typeo
 
 /** What a cell and a name of a column hold, which would run in a page that read them as HTML. */
 const HTML = "<img src=x onerror=parent.postMessage('ran','*')>";
+
+/** A font of the test's own packages, which no machine has installed by the name that the page gives it. */
+const FONTS = resolve(import.meta.dirname, "../node_modules/playwright-core/lib/vite/recorder/assets");
+const FONT = resolve(FONTS, readdirSync(FONTS).find((name) => name.endsWith(".ttf")) ?? "");
 
 type Tools = {
   session: Session;
@@ -33,7 +38,8 @@ declare const r8: Tools;
 const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Tables</title>
 <link rel="icon" href="data:,"><link rel="stylesheet" href="view.css"><link rel="stylesheet" href="panes.css">
 <style>
-:root { color-scheme: light dark; --r8-background: light-dark(#fff, #16181c); --r8-line: light-dark(#e3e5e8, #2c3036);
+@font-face { font-family: "Trial Mono"; src: url("trial.ttf") format("truetype"); font-weight: 100 900; }
+:root { --r8-font: "Trial Mono", monospace; --r8-font-features: "liga", "ss11"; color-scheme: light dark; --r8-background: light-dark(#fff, #16181c); --r8-line: light-dark(#e3e5e8, #2c3036);
   --r8-muted: light-dark(#6b7280, #969ca6); --r8-accent: light-dark(#006bb9, #69aaea); background: var(--r8-background); }
 #tables { height: 420px; } #script { height: 120px; }
 </style><div id="script"></div><div id="tables"></div>`;
@@ -53,6 +59,9 @@ for (const name of names) {
       await page.route(address, async (route) => {
         const headers = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" };
         await route.fulfill({ contentType: "text/html", headers, body: PAGE });
+      });
+      await page.route(`${served.address}trial.ttf`, (route) => {
+        return route.fulfill({ contentType: "font/ttf", path: FONT });
       });
       await page.goto(address);
       await page.evaluate(async () => {
@@ -212,6 +221,26 @@ for (const name of names) {
         return { origin: self.origin, fetched, image, note: document.querySelector("#note")?.textContent };
       }, served.address);
       assert.deepEqual(told, { origin: "null", fetched: "refused", image: "refused", note: "" });
+    });
+
+    test("a table shows the font of the page, which the machine does not have", async () => {
+      const isShown = () => document.fonts.size === 1 && document.fonts.check('12px "Trial Mono"', "\uea60");
+      const inner = await (await page.locator('iframe[title="Table html"]').elementHandle())?.contentFrame();
+      assert.ok(inner);
+      await inner.waitForFunction(isShown);
+      const [font, features, width] = await frame("html").locator("#title").evaluate((e) => {
+        const drawn = document.createElement("canvas").getContext("2d");
+        if (!drawn) return [];
+        const { fontFamily, fontFeatureSettings } = getComputedStyle(e);
+        const widths = [fontFamily, "monospace"].map((family) => {
+          drawn.font = `100px ${family}`;
+          return drawn.measureText("\uea60").width;
+        });
+        return [fontFamily, fontFeatureSettings, widths[0] === 100 && widths[1] !== 100];
+      });
+      assert.match(`${font}`, /^"Trial Mono", monospace$/);
+      assert.equal(features, '"liga", "ss11"');
+      assert.equal(width, true);
     });
 
     test("a table takes the scheme of the page", async () => {

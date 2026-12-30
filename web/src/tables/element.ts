@@ -2,7 +2,7 @@
 
 import type { OutputDocument, ViewDocument } from "../documents.ts";
 import type { Session, TableViewer } from "../session.ts";
-import { type Arrangement, type FromPage, frameOf, loadTables, type Look, type ToPage, variablesOf } from "./load.ts";
+import { type Arrangement, type Face, facesOf, type FromPage, frameOf, loadTables, type Look, type ToPage, variablesOf } from "./load.ts";
 
 /** The time in milliseconds after which a table says what it waits for, and the page hears that r8
  * sorts or filters. */
@@ -60,6 +60,7 @@ export class Tables {
   #shown: Tab | undefined;
   #isRunning = false;
   #variables = new Set<string>();
+  #faces: Promise<Face[]> | undefined;
   readonly #dress = () => this.#tabs.forEach((tab) => this.#tell(tab, { look: this.#look() }));
   readonly #themes = new MutationObserver(this.#dress);
   readonly #scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -227,6 +228,8 @@ export class Tables {
   async #hear(tab: Tab, message: FromPage): Promise<void> {
     if ("ready" in message) {
       this.#tell(tab, { look: this.#look() });
+      this.#faces ??= facesOf(this.#look().values["--vscode-editor-font-family"] ?? "");
+      void this.#faces.then((faces) => this.#tell(tab, { faces }));
       this.#tell(tab, { distributions: true });
       return this.#show(tab);
     }
@@ -280,6 +283,7 @@ export class Tables {
     element.append(probe);
     const scheme = getComputedStyle(probe).color === "rgb(255, 255, 255)" ? "dark" : "light";
     probe.remove();
-    return { scheme, values: { ...Object.fromEntries(values), "--vscode-editor-font-size": style.fontSize } };
+    const features = valueOf("--r8-font-features") || "normal";
+    return { scheme, features, values: { ...Object.fromEntries(values), "--vscode-editor-font-size": style.fontSize } };
   }
 }
