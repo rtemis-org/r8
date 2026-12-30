@@ -302,69 +302,119 @@ impl Viewers {
     /// or the last clone of these viewers is: it holds the table, and not the viewers. `None`
     /// where the question is none, or the table is let go.
     pub fn arrange(&self, output: usize, of: &Json, host: impl Rows) -> Option<()> {
-        let request = of["request"].as_u64().filter(|n| *n != GONE)?;
-        let columns = of["by"].as_array().into_iter().flatten();
-        let column = |c: &Json| Some((c["name"].as_str()?.to_string(), c["descending"] == true));
-        let is_new = of["is_new"] == true;
-        let mut arrangement = Arrangement {
-            condition: of["condition"].as_str().unwrap_or_default().to_string(),
-            by: columns.map(column).collect::<Option<_>>()?,
-        };
-        let (table, name, text, asked) = {
-            let mut held = self.held();
-            let view = held.view(output)?;
-            view.asked.store(request, Relaxed);
-            let asked = Arc::clone(&view.asked);
-            (
-                view.table.clone(),
-                view.name.clone(),
-                view.text.clone(),
-                asked,
-            )
-        };
+        let mut question = self.question(output, of)?;
         let viewers = Arc::downgrade(&self.0);
         std::thread::spawn(move || {
-            FINDS.set(Some((asked, request)));
+            FINDS.set(Some((Arc::clone(&question.asked), question.request)));
             progress::set_hook(Some(end_if_late));
-            let find = || host.find(&table, &name, &mut arrangement, is_new);
-            let found = catch_unwind(AssertUnwindSafe(find));
+            let find = || question.find(&host);
+            let found = catch_unwind(AssertUnwindSafe(find)).unwrap_or_else(|_| Err(host.fault()));
             let Some(viewers) = viewers.upgrade().map(Viewers) else {
                 return;
             };
-            let mut held = viewers.held();
-            let Some(view) = held.view(output) else {
+            let Some(told) = viewers.settle(&question, &host, found) else {
                 return;
             };
-            if view.asked.load(Relaxed) != request {
-                return;
-            }
-            let (rows, message) = match found {
-                Ok(Ok((rows, message))) => (Some(rows.len()), {
-                    let is_as_it_is = arrangement == Arrangement::default();
-                    view.rows = (!is_as_it_is).then(|| (request, Arc::new(rows)));
-                    message
-                }),
-                Ok(Err(message)) => (None, message),
-                Err(_) => (None, host.fault()),
-            };
-            let tell = held.tell.clone();
-            drop(held);
-            let Arrangement { condition, by } = &arrangement;
-            let by = by
-                .iter()
-                .map(|(name, down)| json!({"name": name, "descending": down}));
-            let told = json!({
-                "output": output, "request": request, "rows": rows, "total": table.rows(),
-                "condition": Some(condition).filter(|c| !c.is_empty()),
-                "by": by.collect::<Json>(),
-                "message": message.trim(),
-                "statement": rows.and_then(|_| host.statement(&text, &arrangement)),
-            });
+            let tell = viewers.held().tell.clone();
             if let Some(tell) = tell {
                 tell(told);
             }
         });
         Some(())
+    }
+
+    /// Finds the rows that [`Viewers::arrange()`] finds within this call, for a host without
+    /// threads, and gives what [`Viewers::tell_by()`] takes there. The hook of the host's own
+    /// statements ends the walk, which unwinds through this call and leaves the pages as they
+    /// are.
+    pub fn arrange_here(&self, output: usize, of: &Json, host: &impl Rows) -> Option<Json> {
+        let mut question = self.question(output, of)?;
+        let found = question.find(host);
+        self.settle(&question, host, found)
+    }
+
+    /// The arrangement that `of` asks for of the table `output`, which ends an earlier one.
+    fn question(&self, output: usize, of: &Json) -> Option<Question> {
+        let request = of["request"].as_u64().filter(|n| *n != GONE)?;
+        let columns = of["by"].as_array().into_iter().flatten();
+        let column = |c: &Json| Some((c["name"].as_str()?.to_string(), c["descending"] == true));
+        let arrangement = Arrangement {
+            condition: of["condition"].as_str().unwrap_or_default().to_string(),
+            by: columns.map(column).collect::<Option<_>>()?,
+        };
+        let mut held = self.held();
+        let view = held.view(output)?;
+        view.asked.store(request, Relaxed);
+        Some(Question {
+            output,
+            request,
+            arrangement,
+            is_new: of["is_new"] == true,
+            table: view.table.clone(),
+            name: view.name.clone(),
+            text: view.text.clone(),
+            asked: Arc::clone(&view.asked),
+        })
+    }
+
+    /// Gives the pages the rows `found` for `question`, and gives the answer to it; `None` where
+    /// a later question follows or the table is let go.
+    fn settle(&self, question: &Question, host: &impl Rows, found: Found) -> Option<Json> {
+        let Question {
+            output,
+            request,
+            arrangement,
+            table,
+            ..
+        } = question;
+        let mut held = self.held();
+        let view = held.view(*output)?;
+        if view.asked.load(Relaxed) != *request {
+            return None;
+        }
+        let (rows, message) = match found {
+            Ok((rows, message)) => (Some(rows.len()), {
+                let is_as_it_is = *arrangement == Arrangement::default();
+                view.rows = (!is_as_it_is).then(|| (*request, Arc::new(rows)));
+                message
+            }),
+            Err(message) => (None, message),
+        };
+        drop(held);
+        let Arrangement { condition, by } = arrangement;
+        let by = by
+            .iter()
+            .map(|(name, down)| json!({"name": name, "descending": down}));
+        Some(json!({
+            "output": output, "request": request, "rows": rows, "total": table.rows(),
+            "condition": Some(condition).filter(|c| !c.is_empty()),
+            "by": by.collect::<Json>(),
+            "message": message.trim(),
+            "statement": rows.and_then(|_| host.statement(&question.text, arrangement)),
+        }))
+    }
+}
+
+/// The rows of an arrangement with what the host says of them, or its refusal.
+type Found = Result<(Vec<u32>, String), String>;
+
+/// An arrangement that a viewer asks for.
+struct Question {
+    output: usize,
+    request: u64,
+    arrangement: Arrangement,
+    is_new: bool,
+    table: Table,
+    name: String,
+    /// What gave the table.
+    text: String,
+    /// The number of the arrangement that the viewer asked for last.
+    asked: Arc<AtomicU64>,
+}
+
+impl Question {
+    fn find(&mut self, host: &impl Rows) -> Found {
+        host.find(&self.table, &self.name, &mut self.arrangement, self.is_new)
     }
 }
 

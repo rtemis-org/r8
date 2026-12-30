@@ -26,6 +26,7 @@ use crate::{
 };
 
 pub mod typed;
+pub mod viewer;
 
 /// One output of a statement, or the end of one.
 #[derive(Debug)]

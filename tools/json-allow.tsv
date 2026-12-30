@@ -18,6 +18,7 @@ document	rust/crates/rtemis-r8/src/table/view/document.rs  # the page of a table
 document	rust/crates/rtemis-r8-shell/src/channel.rs  # the messages of r8's prompt to an editor  # raised 2026-12-25: an editor reads JSON-RPC, as from the language server
 document	rust/crates/rtemis-r8-shell/src/document.rs  # what a statement gives, for the script of a page  # raised 2026-12-25: a page's script reads JSON
 document	rust/crates/rtemis-r8-shell/src/document/typed.rs  # what the script of a page asks of tables, and the answers  # raised 2026-12-26: a page's script reads and writes JSON
+document	rust/crates/rtemis-r8-shell/src/document/viewer.rs  # the questions of the page of a table, and the answers  # raised 2026-12-29: a page's script reads and writes JSON
 document	rust/crates/rtemis-r8-shell/src/kernel/cells.rs  # the outputs of a notebook's cells  # raised 2026-12-26: Jupyter reads and writes JSON alone
 document	rust/crates/rtemis-r8-shell/src/kernel/charts.rs  # the forms of a chart in a notebook  # raised 2026-12-26: Jupyter reads and writes JSON alone
 document	rust/crates/rtemis-r8-shell/src/kernel/connection.rs  # the connection file of a Jupyter kernel  # raised 2026-12-25: Jupyter reads and writes JSON alone

@@ -126,6 +126,28 @@ fn a_page_holds_the_rows_that_the_host_found() {
     assert!(ask(json!({"request": 5, "by": [{}]})).is_none());
 }
 
+/// A host without threads gets the same answer within the call. A walk that its own hook ends
+/// leaves the pages as they are.
+#[test]
+fn the_rows_are_found_within_the_call_of_a_host_without_threads() {
+    let (viewers, output, told) = viewers();
+    let of = json!({"request": 1, "condition": "reverse"});
+    let here = viewers.arrange_here(output, &of, &Words(None));
+    let reversed = cells(&viewers, output);
+    assert_eq!(told.try_recv().ok(), None);
+    assert!(viewers.arrange(output, &of, Words(None)).is_some());
+    assert_eq!(here, told.recv_timeout(WAIT).ok());
+    let next = json!({"request": 2, "condition": "forever"});
+    let earlier = progress::set_hook(Some(|| resume_unwind(Box::new("stopped"))));
+    let walk = || viewers.arrange_here(output, &next, &Words(None));
+    let ended = catch_unwind(AssertUnwindSafe(walk));
+    progress::set_hook(earlier);
+    assert_eq!(ended.unwrap_err().downcast_ref(), Some(&"stopped"));
+    assert_eq!(cells(&viewers, output), reversed);
+    viewers.close(output);
+    assert!(viewers.arrange_here(output, &of, &Words(None)).is_none());
+}
+
 /// The thread of an arrangement ends once nobody waits for its rows, and tells nothing.
 #[test]
 fn a_thread_ends_with_its_question_its_table_or_its_viewers() {

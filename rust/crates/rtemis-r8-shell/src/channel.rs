@@ -7,7 +7,6 @@
 //! two variables there is no thread and no message.
 
 use std::io::{self, BufReader, Read, Write};
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -81,9 +80,7 @@ pub struct Holding {
 impl Holding {
     /// Keeps `table`, which `text` gave, for a tab of the editor, and gives its number.
     pub fn keep(&self, text: &str, table: Table) -> usize {
-        let is_name = self.session.get(text).is_some();
-        let name = if is_name { text } else { "table" };
-        self.viewers.keep(text, name, table)
+        document::viewer::keep(&self.viewers, &self.session, text, table)
     }
 
     /// Sends the answers to the arrangements to `queue`.
@@ -612,42 +609,18 @@ pub fn answer(asked: &Request, held: &Held) -> Option<Json> {
             of["input"] = json!(input);
             Some(of)
         }
-        "r8/role_styles" => Some(document::role_styles()),
-        // The table that a name holds, for a tab of its own; no number for another value.
         "r8/open" => {
-            let held = self::held(held);
-            let table = match held.session.get(of["name"].as_str()?) {
-                Some(Value::Table(table)) => Some(table.clone()),
-                _ => None,
-            };
-            let output = table.map(|t| held.keep(of["name"].as_str().unwrap_or_default(), t));
-            Some(json!({"input": held.input, "output": output}))
-        }
-        "r8/close" => {
-            let output = number("output");
-            viewers.close(output);
-            Some(json!({"output": output}))
-        }
-        "r8/page" => {
-            // No statement waits for the page.
-            viewers.page(number("output"), of)
-        }
-        // What the field of a tab's condition shows at the place `cursor`, in UTF-16 units.
-        "r8/condition" => {
-            let (table, name) = viewers.table(number("output"))?;
-            let text = of["text"].as_str()?;
-            let cursor = document::offset(text, 0, number("cursor"));
-            let find = || {
-                let (session, call) = last(held).1.at_condition(table, &name);
-                document::condition(&session, &call, text, cursor)
-            };
-            catch_unwind(AssertUnwindSafe(find)).ok()
+            let (input, session) = last(held);
+            let mut opened = document::viewer::answer(&viewers, || session, "r8/open", of)?;
+            opened["input"] = json!(input);
+            Some(opened)
         }
         "r8/arrange" => {
             viewers.arrange(number("output"), of, last(held).1)?;
             Some(json!({"output": number("output"), "request": of["request"]}))
         }
-        _ => None,
+        // No statement waits for a page.
+        method => document::viewer::answer(&viewers, || last(held).1, method, of),
     }
 }
 
