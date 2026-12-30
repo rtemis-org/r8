@@ -937,7 +937,7 @@ fn an_editor_on_the_page_has_the_language_server() {
         assert_eq!(result["name"], topic);
         let html = result["html"].as_str().expect("a page");
         assert!(
-            html.contains(holds) && !html.contains("All functions</h1>"),
+            html.contains(holds) && !html.contains("Index</h1>"),
             "{html}"
         );
     }

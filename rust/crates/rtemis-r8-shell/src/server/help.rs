@@ -39,23 +39,24 @@ const MOST_USED: [(&str, &[&str]); 3] = [
 ];
 
 /// `help` in HTML inside Markdown, short, since an editor gives the text at the pointer a
-/// fraction of its height: the function, what it does, and a link that opens what is left
-/// out here; its usage; its examples; and its arguments in three columns.
+/// fraction of its height: the function, whose name opens its help, and what it does; a link
+/// to all of its arguments where some are left out here; its usage; its examples; and its
+/// arguments in three columns.
 pub fn function_in_html(help: &FunctionHelp) -> String {
     let name = help.function;
     let shown = MOST_USED.iter().find(|(f, _)| *f == name).map(|(_, a)| *a);
-    let link = match shown {
-        Some(_) => format!("All {} arguments", help.arguments.len()),
-        None => "Open the help".to_string(),
-    };
     let mut blocks = help.blocks();
     for b in &mut blocks {
         let is_shown = |a: &&ArgumentHelp| shown.is_none_or(|s| s.contains(&&*a.name));
         b.arguments.retain(is_shown);
     }
     blocks.retain(|b| !b.arguments.is_empty());
-    let mut out = format!("{}&nbsp;&nbsp; [{link}]({})\n\n", head(help), command(name));
-    out += &usage(help, shown);
+    let mut out = named(&link(name, &name_of(help)), &help.about);
+    if shown.is_some() {
+        let count = help.arguments.len();
+        out += &format!("&nbsp;&nbsp; [All {count} arguments]({})", command(name));
+    }
+    out += &format!("\n\n{}", usage(help, shown));
     if !calls(help).is_empty() {
         out += &format!("\n\n{}", examples(help));
     }
@@ -107,12 +108,11 @@ fn listed(functions: &[(&str, String)]) -> String {
     functions.iter().map(line).collect()
 }
 
-/// The page that lists every function of `helps` under its group, each with a link to its help,
+/// The index of the help: every function of `helps` under its group, each with a link to its help,
 /// after the forms of a statement, a script and its parts, and what differs from dplyr and polars. These stand in sections
 /// without a heading or a paragraph, the elements that a page narrows by the words of a search.
 pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
-    let mut body =
-        title("All functions") + &syntax_sections() + &parts_section() + &differences_section();
+    let mut body = title("Index") + &syntax_sections() + &parts_section() + &differences_section();
     let mut group = "";
     for help in helps {
         if group != help.group {
@@ -186,14 +186,14 @@ fn section(heading: &str, forms: &[Syntax]) -> String {
 }
 
 /// `body` between the head of a page, with the `group` of its function, and the foot: the version
-/// of the r8 that writes the page, and links to the list of functions and to the page `address` of
+/// of the r8 that writes the page, and links to the index and to the page `address` of
 /// the documentation's website.
 fn framed(group: &str, body: &str, address: &str) -> String {
     format!(
         "<header><span>{group}</span><span>r8 Documentation</span></header>\n{body}\n\
          <footer><span>r8 {}</span>{}<a href=\"https://docs.rtemis.org/r8/{address}\">docs.rtemis.org</a></footer>",
         env!("CARGO_PKG_VERSION"),
-        link("", "All functions"),
+        link("", "Index"),
     )
 }
 
@@ -217,11 +217,15 @@ fn link(function: &str, html: &str) -> String {
 
 /// The function and what it does.
 fn head(help: &FunctionHelp) -> String {
-    let name = match help.form {
+    named(&name_of(help), &help.about)
+}
+
+/// The name that `help` is of, in its color.
+fn name_of(help: &FunctionHelp) -> String {
+    match help.form {
         Some(_) => r8(help.function),
         None => colored(FUNCTION, help.function),
-    };
-    named(&name, &help.about)
+    }
 }
 
 /// The HTML `name` before what it does.
@@ -665,7 +669,7 @@ mod tests {
             let html = function_in_html(&help);
             let first = html.lines().next().expect("a line");
             assert!(
-                first.contains(&text(&help.about)) && first.ends_with(')'),
+                first.contains(&text(&help.about)) && first.contains(&command(help.function)),
                 "{first}"
             );
             let plain = code_parts(&help.about).filter(|(is_code, _)| !is_code);

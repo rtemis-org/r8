@@ -128,8 +128,8 @@ for (const name of names) {
       await script().focus();
       await page.keyboard.press("F1");
       await page.locator("#help h1", { hasText: "filter" }).waitFor();
-      await page.locator("#help a", { hasText: "All functions" }).click();
-      await page.locator("#help h1", { hasText: "All functions" }).waitFor();
+      await page.locator("#help a", { hasText: "Index" }).click();
+      await page.locator("#help h1", { hasText: "Index" }).waitFor();
       await script().focus();
       await page.keyboard.press("ControlOrMeta+Enter");
       await page.locator("#results .r8-table tbody tr").first().waitFor();
@@ -300,7 +300,7 @@ for (const name of names) {
       assert.equal(await source(), "one = 1\ntwo = 2");
     });
 
-    test("a function at the pointer shows its usage in colors, and a button for its help", async () => {
+    test("a function at the pointer shows its usage in colors, and its name opens its help", async () => {
       await write('labs = read_table("labs.csv")\nlabs |> summarize({n: n()}, by = site)');
       const tip = page.locator("#script .r8-tip");
       await page.locator("#script .r8-code-function", { hasText: "summarize" }).hover();
@@ -309,7 +309,7 @@ for (const name of names) {
       assert.equal(await tip.locator("ul").count(), 0);
       const { width = 0, height = 0 } = (await page.locator("#script .cm-tooltip-hover").boundingBox()) ?? {};
       assert.ok(width > 100 && width < 560 && height > 40 && height < 240, `${width} by ${height}`);
-      await tip.getByRole("button", { name: "Show the help" }).click();
+      await tip.getByRole("button", { name: "Show the help of summarize" }).click();
       await page.locator("#help h1", { hasText: "summarize" }).waitFor();
     });
 
@@ -370,9 +370,9 @@ for (const name of names) {
     test("the list of functions is narrowed by words, and leads to a page and back", async () => {
       const help = page.locator("#help");
       const names = async () => (await help.locator("p:visible a").allInnerTexts()).join(" ");
-      const field = help.getByLabel("Find a function");
+      const field = help.getByLabel("Search the index");
       await page.locator("#tab-help").click();
-      if ((await field.count()) === 0) await help.locator("a", { hasText: "All functions" }).click();
+      if ((await field.count()) === 0) await help.locator("a", { hasText: "Index" }).click();
       await field.waitFor();
       const all = await names();
       // The head of a list, which has no group, begins where the text under it does.

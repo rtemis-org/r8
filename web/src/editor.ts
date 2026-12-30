@@ -316,7 +316,7 @@ export class ScriptEditor {
   }
 
   /**
-   * The page of the help of `topic`, of the function at the cursor, or of all functions for an
+   * The page of the help of `topic`, of the function at the cursor, or the index for an
    * empty text; `null` where no function has the name or stands there.
    */
   async functionHelpPage(topic?: string): Promise<HelpPage | null> {
