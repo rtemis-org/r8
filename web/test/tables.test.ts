@@ -66,7 +66,10 @@ for (const name of names) {
         tools.tables = new Tables({
           session,
           show: () => {},
-          write: (statement) => tools.written.push(statement),
+          write: (statement) => {
+            tools.written.push(statement);
+            void tools.script.insertStatement(statement);
+          },
           onBusy: (isBusy) => tools.busy.push(isBusy),
         });
         tools.values = new Values({ session, show: (name) => void tools.tables.open({ name }) });
@@ -112,7 +115,11 @@ for (const name of names) {
       await has(1, 2, "291");
       await frame().getByRole("button", { name: "Write into Script" }).click();
       const written = await page.waitForFunction(() => r8.written[0]);
-      assert.equal(await written.jsonValue(), "labs |>\n  filter(crp > 290) |>\n  sort(crp)");
+      const statement = "labs |>\n  filter(crp > 290) |>\n  sort(crp)";
+      assert.equal(await written.jsonValue(), statement);
+      const script = `labs\n${statement}\nother = 1 # labs\nnone`;
+      await page.waitForFunction((text) => r8.script.text === text, script);
+      await page.evaluate(() => (r8.script.text = "labs\nother = 1 # labs\nnone"));
     });
 
     test("a condition that r8 refuses says why, and the rows stay", async () => {

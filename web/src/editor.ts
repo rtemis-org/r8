@@ -280,13 +280,7 @@ export class ScriptEditor {
     if (part === "statement" && !empty) {
       return this.#taken(from, to);
     }
-    this.#client.sync();
-    const line = state.doc.lineAt(head);
-    const params = {
-      textDocument: { uri: this.#uri },
-      positions: [{ line: line.number - 1, character: head - line.from }],
-    };
-    const [around] = await this.#ask<SelectionRange[]>("textDocument/selectionRange", params);
+    const around = await this.#around(head);
     if (!around) return this.#taken(0, 0);
     const { range } = part === "cell" && around.parent ? around.parent : around;
     const [start, end] = [offset(state, range.start), offset(state, range.end)];
@@ -297,6 +291,37 @@ export class ScriptEditor {
       this.view.dispatch({ changes, selection: { anchor: to + 1 }, scrollIntoView: true });
     }
     return taken;
+  }
+
+  /** Writes the statement `text` below the one at the cursor, with the cursor at its start. Nothing
+   * runs. */
+  async insertStatement(text: string): Promise<void> {
+    const before = this.view.state;
+    const { head } = before.selection.main;
+    const found = await this.#around(head).catch(() => undefined);
+    const { state } = this.view;
+    const isSame = state.doc.eq(before.doc);
+    const [start, end] = found && isSame ? [offset(state, found.range.start), offset(state, found.range.end)] : [0, 0];
+    const cursor = state.selection.main.head;
+    const line = state.doc.lineAt(start <= cursor && cursor <= end ? end : cursor);
+    const isBlank = line.text.trim() === "";
+    this.view.dispatch({
+      changes: isBlank ? { from: line.from, to: line.to, insert: text } : { from: line.to, insert: `\n${text}` },
+      selection: { anchor: isBlank ? line.from : line.to + 1 },
+      annotations: isolateHistory.of("full"),
+      scrollIntoView: true,
+    });
+  }
+
+  /** The places of the statement at `head` and of its cell. */
+  async #around(head: number): Promise<SelectionRange | undefined> {
+    this.#client.sync();
+    const line = this.view.state.doc.lineAt(head);
+    const params = {
+      textDocument: { uri: this.#uri },
+      positions: [{ line: line.number - 1, character: head - line.from }],
+    };
+    return (await this.#ask<SelectionRange[]>("textDocument/selectionRange", params))[0];
   }
 
   /** The part of the script from `from` to `to`. */
