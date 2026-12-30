@@ -13,6 +13,10 @@ import type {
 /** A page of the table of an output, or of a `Table`, which is none. */
 type TablePage = TableDocument | Omit<TableDocument, "output_id">;
 
+/** The time in milliseconds without a change of its width after which a table gets lines of the
+ * new one. */
+const PAUSE = 150;
+
 /** `count` rows or columns from the one at `offset`, which counts from 0. */
 export type Slice = { offset: number; count: number };
 
@@ -26,6 +30,12 @@ export type ViewOptions = {
   rows?: number;
   /** The columns of a turned page, 20 by default. */
   columns?: number;
+  /**
+   * Gives the table of an output as r8's prompt prints it in lines of `width` characters, as
+   * `Session.layout()` does. Where this is given, the table of an output is drawn as these
+   * lines, in the width that its element has on the page.
+   */
+  layout?: (output: number, width: number) => Promise<TextDocument>;
 };
 
 /**
@@ -39,7 +49,7 @@ export type ViewOptions = {
  * whose cells and heads have `r8-number` in a column of numbers, and `r8-row` for the number
  * of a row; `r8-about` holds the type of a column under its name, `r8-plot` the plot of its
  * distribution, and `r8-turns` the buttons, `r8-turn`. `r8-lines` holds lines of text, with
- * `r8-error` for an error, and `r8-banner` the `r8-logo` with its lines. A part of a line, a type, and a missing cell have the class of
+ * `r8-error` for an error and `r8-box` for a table in its box, and `r8-banner` the `r8-logo` with its lines. A part of a line, a type, and a missing cell have the class of
  * their role, such as `r8-role-column_name` and `r8-role-missing`, which `styleRoles()`
  * gives its color.
  */
@@ -47,6 +57,10 @@ export function drawDocument(
   given: OutputDocument | TablePage,
   options: ViewOptions = {},
 ): HTMLElement | null {
+  const { layout } = options;
+  if (given.kind === "table" && "output_id" in given && given.lines && layout) {
+    return tableInBox(given.lines, (width) => layout(given.output_id, width));
+  }
   const content = contentOf(given, options);
   return content && element("div", "r8-document", ...content);
 }
@@ -109,6 +123,37 @@ function element(name: string, className: string, ...children: Child[]): HTMLEle
   const made = document.createElement(name);
   if (className) made.className = className;
   made.append(...children);
+  return made;
+}
+
+/** A table as `given`, the lines of its box, until its place on the page has a width, and then
+ * as those that `layout` gives for the characters that fit. */
+function tableInBox(given: Span[][], layout: (width: number) => Promise<TextDocument>): HTMLElement {
+  const box = (of: Span[][]) => {
+    const drawn = lines(of, false);
+    drawn.classList.add("r8-box");
+    return drawn;
+  };
+  const made = element("div", "r8-document", box(given));
+  let last = 0;
+  const fit = async () => {
+    const probe = element("pre", "r8-lines r8-box", "0".repeat(100));
+    probe.style.cssText = "position: absolute; visibility: hidden";
+    made.append(probe);
+    const width = Math.floor((made.clientWidth / probe.getBoundingClientRect().width) * 100);
+    probe.remove();
+    // An element that is hidden or off the page has no width.
+    if (!(width > 0 && Number.isFinite(width)) || width === last) return;
+    last = width;
+    const { kind, lines: fitted } = await layout(width);
+    if (kind === "value" && last === width) made.replaceChildren(box(fitted));
+  };
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  new ResizeObserver(() => {
+    clearTimeout(wait);
+    // The lines before stay where r8 gives none, as after the end of its session.
+    wait = setTimeout(() => fit().catch(() => {}), last === 0 ? 0 : PAUSE);
+  }).observe(made);
   return made;
 }
 

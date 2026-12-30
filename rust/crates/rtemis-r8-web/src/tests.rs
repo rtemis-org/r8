@@ -178,7 +178,9 @@ fn a_table_is_laid_out_as_the_prompt_prints_it() {
     let labs = Labs::new("layout", 120);
     let mut host = Host::default();
     run(&mut host, &labs.read());
-    assert_eq!(run(&mut host, "labs")[0]["output_id"], 1);
+    let output = &run(&mut host, "labs")[0];
+    assert_eq!(output["output_id"], 1);
+    assert_eq!(output["lines"], read(&host.layout(1, WIDTH))["lines"]);
     let mut session = Session::new();
     let mut given = Transcript::default();
     let typed = format!("{}\nlabs", labs.read());

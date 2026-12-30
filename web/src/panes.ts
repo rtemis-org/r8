@@ -159,7 +159,13 @@ export class Results {
 
   /** The element of `given`, which the pane keeps until `remove()`. */
   #drawn(given: OutputDocument): HTMLElement | null {
-    const made = drawDocument(given, { turn: (...of) => this.#session.page(...of) });
+    const layout = async (output: number, width: number) => {
+      const table = await this.#session.layout(output, width);
+      const { scrollHeight, scrollTop, clientHeight } = this.element;
+      if (scrollHeight - scrollTop - clientHeight < 2) requestAnimationFrame(() => this.#toEnd());
+      return table;
+    };
+    const made = drawDocument(given, { layout });
     if (!made) return null;
     this.#places.set(given, made);
     const link = (title: string, show: () => void, ...line: (Node | string)[]) => {

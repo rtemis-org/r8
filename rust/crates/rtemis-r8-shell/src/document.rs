@@ -44,6 +44,8 @@ pub enum OutputDocument<'a> {
         output: usize,
         /// The page.
         page: &'a TablePage,
+        /// The table as the prompt prints it.
+        text: &'a Text,
     },
     /// A value that is no table, as the prompt prints it.
     Value(&'a Text),
@@ -111,7 +113,11 @@ impl OutputDocument<'_> {
             OutputDocument::Started { at, text } => {
                 json!({"kind": "started", "at": range(text, *at)})
             }
-            OutputDocument::Table { output, page } => self::page(*output, page),
+            OutputDocument::Table { output, page, text } => {
+                let mut of = self::page(*output, page);
+                of["lines"] = lines(&text.lines);
+                of
+            }
             OutputDocument::Value(text) => value(text),
             OutputDocument::Chart(chart, text) => json!({
                 "kind": "chart",

@@ -35,7 +35,7 @@ pub use whole::{files_of_open, files_of_text};
 
 /// The rows and the columns of a table that its output shows. The page asks for others.
 const FIRST_PAGE: (usize, usize) = (50, 20);
-/// The characters of a line of the structure of a value.
+/// The characters of a line of a table and of the structure of a value.
 const WIDTH: usize = 80;
 
 /// The answer for an output whose table the page let go.
@@ -357,7 +357,8 @@ impl Sink for Page<'_> {
         let (rows, columns) = FIRST_PAGE;
         let page = &table.page(0..rows, 0..columns, &self.options);
         self.tables.insert(output, Held::whole(table.clone()));
-        self.send(&OutputDocument::Table { output, page });
+        let text = &value.layout(WIDTH);
+        self.send(&OutputDocument::Table { output, page, text });
     }
 
     fn binding(&mut self, line: &Diagnostic, _: SourceSpan) {

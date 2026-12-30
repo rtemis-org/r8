@@ -87,11 +87,11 @@ for (const name of names) {
       await page.locator("#run").click();
       await page.locator("#charts .r8-chart canvas").waitFor();
       await ready();
-      assert.equal(await page.locator("#results .r8-table").count(), 2);
+      assert.equal(await page.locator("#results .r8-box").count(), 2);
       const sources = await page.locator("#results .r8-source").allTextContents();
       assert.ok(sources.some((s) => s.startsWith("labs |>\n  draw_scatter(")), sources.join("\n---\n"));
       assert.equal(await page.locator("#results .r8-waiting, #results canvas").count(), 0);
-      assert.equal(await page.locator("#charts .r8-table").count(), 0);
+      assert.equal(await page.locator("#charts .r8-box").count(), 0);
       await page.locator("#tab-values").click();
       const table = page.locator("#values button").first();
       assert.match((await table.textContent()) ?? "", /^labs: table, 400 rows × 5 columns/);
@@ -104,7 +104,7 @@ for (const name of names) {
       await page.locator("#results .r8-show").click();
       await page.locator("#charts canvas").first().waitFor();
       assert.ok(!(await page.locator("#values").isVisible()));
-      assert.equal(await page.locator("#results .r8-table").count(), 3);
+      assert.equal(await page.locator("#results .r8-box").count(), 3);
     });
 
     test("a fault is marked as it is typed, and its fix corrects it", async () => {
@@ -139,9 +139,9 @@ for (const name of names) {
       await page.locator("#help h1", { hasText: "Index" }).waitFor();
       await script().focus();
       await page.keyboard.press("ControlOrMeta+Enter");
-      await page.locator("#results .r8-table tbody tr").first().waitFor();
+      await page.locator("#results .r8-box").first().waitFor();
       await ready();
-      assert.equal(await page.locator("#results .r8-table tbody tr").count(), 1);
+      assert.match((await page.locator("#results .r8-box").textContent()) ?? "", /^<raven table> 1 row ×[^]*│ p007 /);
     });
 
     test("keys write a section, a cell, and a pipe, and AltGr writes its own character", async () => {
@@ -436,7 +436,7 @@ for (const name of names) {
       await page.locator("#clear").click();
       await prompt().focus();
       await page.keyboard.press("Enter");
-      await page.locator("#results .r8-table tbody tr").first().waitFor();
+      await page.locator("#results .r8-box").first().waitFor();
       await ready();
       assert.equal((await shown(prompt())).trim(), "");
       await page.keyboard.type("a = 40 + 2");
@@ -687,6 +687,40 @@ for (const name of names) {
       assert.equal(got.lines.length, 2);
       assert.notEqual(got.page, "table");
       assert.equal(got.left, "Nothing");
+    });
+
+    test("a table stands in the box of the prompt, in the width of its place", async () => {
+      const boxes = await page.evaluate(async () => {
+        const [sessions, panes] = ["./session.js", "./panes.js"];
+        const { Session } = (await import(sessions)) as typeof import("../src/session.ts");
+        const { Results } = (await import(panes)) as typeof import("../src/panes.ts");
+        const session = await Session.start();
+        const names = Array.from({ length: 12 }, (_, i) => `column_${i}`);
+        await session.addFile("wide.csv", new Blob([`${names}\n${names.map((_, i) => i)}\n`]));
+        const of = new Results({ session });
+        const place = document.body.appendChild(document.createElement("div"));
+        place.append(of.element);
+        const widest = () =>
+          Math.max(...[...place.querySelectorAll(".r8-line")].map((line) => (line.textContent ?? "").trimEnd().length));
+        const drawn: [width: number, widest: number, scrolls: boolean][] = [];
+        const drawIn = async (width: number, isDrawn: (widest: number) => boolean) => {
+          place.style.width = `${width}px`;
+          for (let i = 0; i < 100 && !isDrawn(widest()); i++) await new Promise((r) => setTimeout(r, 50));
+          const box = place.querySelector(".r8-box")!;
+          drawn.push([width, widest(), box.scrollWidth > box.clientWidth]);
+        };
+        place.style.width = "1600px";
+        const text = 'read_table("wide.csv")';
+        await session.run(text, of.beginRun(text));
+        await drawIn(1600, (widest) => widest > 100);
+        await drawIn(500, (widest) => widest < 80);
+        session.close();
+        place.remove();
+        return drawn;
+      });
+      const [wide, narrow] = boxes;
+      assert.ok(wide![1] > 100 && narrow![1] < 80, JSON.stringify(boxes));
+      assert.deepEqual(boxes.map(([, , scrolls]) => scrolls), [false, false]);
     });
 
     test("a file that is dropped is read by the cell that the keys run, and a stop ends the read", async () => {

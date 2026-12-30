@@ -16,6 +16,12 @@
 .r8-line {
   display: block;
 }
+/* The lines of a box touch, so that its sides have no gaps, and a narrow place scrolls them. */
+.r8-box {
+  overflow-x: auto;
+  line-height: 1.2;
+  white-space: pre;
+}
 .r8-document:has(> .r8-banner) {
   container-type: inline-size;
 }

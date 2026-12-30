@@ -59,6 +59,9 @@ export type TableDocument = {
   missing_word: string;
   columns: PageColumn[];
   rules: Span[][];
+  /** Of the output of a statement: the whole table as r8's prompt prints it, in lines of 80
+   * characters, which `Session.layout()` gives in another width. */
+  lines?: Span[][];
 };
 
 /** The help of a topic, empty for the overview, and its line for a page that shows it elsewhere. */
