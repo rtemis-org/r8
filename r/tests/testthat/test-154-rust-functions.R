@@ -376,7 +376,8 @@ test_that("a function whose body is in Rust checks its guarantees", {
       "say('value', share(c(1, 2), 2L))",
       "e <- caught(share(c(1, 2, 3), 2L))",
       "say('exit', codes(e), grepl('Received: .result = 6, sum(x) / n = 3', conditionMessage(e), fixed = TRUE))",
-      "say('entry', codes(caught(share(c(1, 2), 0L))))",
+      # 0 divided by 0 is NaN, which a guarantee refuses.
+      "say('entry', codes(caught(share(c(0, 0), 0L))))",
       # The guarantees read the stored form of `n`, an integer.
       "say('stored', suppressMessages(share(c(1, 2), 2)))",
       # A body that fails leaves nothing of its call for the next one.
@@ -384,7 +385,7 @@ test_that("a function whose body is in Rust checks its guarantees", {
       # The calls of a table's expression, each over its group.
       "x <- Raven(g = c('a', 'a', 'b'), v = c(1, 2, 4))",
       "say('groups', r8summarize(x, list(s = calc(share(v, 2L))), by = 'g')$s)",
-      "e <- caught(r8summarize(x, list(s = calc(share(v, 0L))), by = 'g'))",
+      "e <- caught(r8summarize(x, list(s = calc(share(v * 0, 0L))), by = 'g'))",
       "say('group entry', class(e)[1], codes(e$parent))",
       "x <- Raven(g = c('a', 'b', 'b', 'b'), v = c(1, 2, 3, 4))",
       "e <- caught(r8summarize(x, list(s = calc(share(v, 2L))), by = 'g'))",
