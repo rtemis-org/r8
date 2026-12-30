@@ -82,6 +82,11 @@ const byUtf8 = (a, b) => Buffer.compare(Buffer.from(a, "utf8"), Buffer.from(b, "
 
 const unwrap = (t) => (t.kind === "option" ? t.inner : t);
 const TAG = { logical: 1, integer: 2, double: 3, character: 4, date: 5, posixct: 6, posixct_open: 6, factor: 7, factor_open: 7, civil_datetime: 8, position: 9 };
+// Whether one missing value stands for a whole value of the type `t`, and whether a value of
+// it can be both absent and missing, so that a `null` is missing and an absent member is left out.
+const missingWhole = (t) => t.allow_missing === true && !t.kind.startsWith("factor");
+const holdsBoth = (t) => t.kind === "option" && missingWhole(t.inner);
+const isMissing = (t, v) => v === null && (missingWhole(t) || holdsBoth(t));
 const tagOf = (t) => TAG[unwrap(t).kind] ?? 0;
 // The instants of `v`, a date-time of the open type `t` or several, which a
 // document writes beside their zone; any other value as it is. The content hash
@@ -238,16 +243,16 @@ function makeLookup(docs) {
 }
 
 // The value of the field `f` whose member of the document is `x`: the default
-// where the document leaves the member out, and otherwise the member, whose
-// `null`, valid at an option, is the missing value.
-const given = (f, x) => (x === undefined ? f.default ?? null : x);
+// where the document leaves the member out, `undefined` for an absent one whose type can be
+// missing as well, and otherwise the member.
+const given = (f, x) => (x === undefined ? f.default ?? (holdsBoth(f.type) ? undefined : null) : x);
 
 // The normalized JSON form, which `canonical` cases state.
 function normalizer(find) {
   const fields = (defs, v) => Object.fromEntries(defs.map((f) => {
-    const x = v?.[f.name];
-    return [f.name, val(f.type, given(f, x))];
-  }));
+    const x = given(f, v?.[f.name]);
+    return [f.name, x === undefined ? x : val(f.type, x)];
+  }).filter(([, x]) => x !== undefined));
   const named = (q, v) => {
     const t = find(q);
     if (t.kind === "struct") return fields(t.fields, v);
@@ -319,7 +324,8 @@ function hashWriter(find) {
   };
   const value = (t, v) => {
     if (unwrap(t).kind === "host_class") { out.u8(v === null ? 0 : 13); return; }
-    if (v === null) { out.u8(0); return; }
+    if (isMissing(t, v)) { out.u8(24); return; }
+    if (v === null || v === undefined) { out.u8(0); return; }
     switch (t.kind) {
       case "option": return value(t.inner, v);
       case "logical": out.u8(1); out.u8(v ? 1 : 0); return;
@@ -558,9 +564,10 @@ class Form extends Bytes {
     this.seq(operands, (y) => this.logic(y));
   }
 
-  // The literal of `x`, read by its type `t`.
+  // The literal of `x`, read by its type `t`: 16 is its missing value, and 0 its absent one.
   literal(t, x) {
-    if (x === null) return this.u8(0);
+    if (isMissing(t, x)) return this.u8(16);
+    if (x === null || x === undefined) return this.u8(0);
     switch (t.kind) {
       case "option": return this.literal(t.inner, x);
       case "logical": this.u8(1); return this.flag(x);
@@ -572,7 +579,7 @@ class Form extends Bytes {
       case "date": this.u8(6); return this.i32(days(x));
       case "factor":
         this.u8(10);
-        return this.seq(x, (l) => { if (l === null) this.u8(0); else { this.u8(4); this.str(l); } });
+        return this.seq(x, (l) => { if (l === null) this.u8(16); else { this.u8(4); this.str(l); } });
       case "factor_open": this.u8(9); this.strs(x.levels); return this.seq(x.codes, (c) => this.i32(c));
       case "vec": this.u8(10); return this.seq(x, (y) => this.literal(t.element, y));
       case "btree_map": {
@@ -632,13 +639,15 @@ class Form extends Bytes {
   param(p) {
     if (typeof p === "string") { this.u8(0); return this.str(p); }
     const bare = !p.dispatch && p.type === undefined && p.default === undefined && p.host_default === undefined
-      && !p.decided_default && p.compute === undefined && p.columns_of === undefined;
+      && p.compute === undefined && p.columns_of === undefined;
     if (bare) { this.u8(0); return this.str(p.name); }
     this.u8(1); this.str(p.name); this.flag(p.dispatch);
     this.opt(p.type, (t) => this.fieldType(t));
-    if (p.default === undefined) this.u8(0); else { this.u8(1); this.literal(p.type, p.default); }
+    // The one default of an option is its absent value.
+    if (p.default === undefined) this.u8(0);
+    else if (p.type?.kind === "option") { this.u8(1); this.u8(0); }
+    else { this.u8(1); this.literal(p.type, p.default); }
     this.opt(p.host_default, (h) => { this.str(h.host); this.str(h.text); });
-    this.flag(p.decided_default);
     this.opt(p.compute, (c) => this.logic(c));
     this.opt(p.columns_of, (c) => this.str(c));
   }

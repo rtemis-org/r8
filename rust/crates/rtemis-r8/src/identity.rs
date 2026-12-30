@@ -89,7 +89,8 @@
 //! record and 14 a map (a count, then each member's name and literal); 13 an
 //! enum's value (its variant's name, then 0 for a unit variant, 1 for a
 //! struct variant, or 2 for a newtype variant, followed by its members); 15 a
-//! value of a concrete type (its qualified name, then the literal). A default
+//! value of a concrete type (its qualified name, then the literal); 16 the
+//! missing value of a type that admits one. A default
 //! enters as its literal, built through its field's type where the IR is
 //! built.
 //!
@@ -98,7 +99,7 @@
 //! A parameter is 0 and its name where it holds nothing beyond its name and
 //! its description, and otherwise 1, its name, the flag `dispatch`, an
 //! optional type, an optional default (a literal), an optional default of a
-//! host (its host and its text), the flag `decided_default`, an optional
+//! host (its host and its text), an optional
 //! expression `compute`, and an optional `columns_of`. A return type is 0
 //! where there is none, 1 for `Self`, and 2 followed by the type. A function
 //! is its name, its version (`u32`), its parameters, an optional count of positional parameters
@@ -133,7 +134,7 @@
 //!   type enters as its qualified name.
 //! - The digest of a method's formals is the SHA-256 of `"R8MF"`, its
 //!   parameters (a count, then each: its name, an optional default as a
-//!   literal, an optional default of a host, and the flag `decided_default`),
+//!   literal, and an optional default of a host),
 //!   and an optional count of positional parameters
 //!   ([`method_formals_digest`]).
 //! - The hash of a trait is the SHA-256 of `"R8TH"` and the trait
@@ -732,6 +733,7 @@ impl Form {
     pub fn literal(&mut self, l: &Literal) {
         match l {
             Literal::Null => self.u8(0),
+            Literal::Missing => self.u8(16),
             Literal::Logical(b) => {
                 self.u8(1);
                 self.flag(*b);
@@ -829,7 +831,6 @@ impl Form {
             ty,
             default,
             host_default,
-            decided_default,
             compute,
             description: _,
             columns_of,
@@ -838,7 +839,6 @@ impl Form {
             && ty.is_none()
             && default.is_none()
             && host_default.is_none()
-            && !decided_default
             && compute.is_none()
             && columns_of.is_none()
         {
@@ -850,25 +850,19 @@ impl Form {
         self.option(ty.as_ref(), Self::field_type);
         self.option(default.as_deref(), Self::literal);
         self.option(host_default.as_ref(), Self::host_default);
-        self.flag(*decided_default);
         self.option(compute.as_ref(), Self::logic);
         self.option(columns_of.as_deref(), Self::str);
     }
 
     /// A parameter as the formals of a generic hold it: its name and default.
     fn formal(&mut self, p: &ParamDef) {
-        let (default, host, decided) = match p {
-            ParamDef::Name(_) => (None, None, false),
-            ParamDef::Full(p) => (
-                p.default.as_deref(),
-                p.host_default.as_ref(),
-                p.decided_default,
-            ),
+        let (default, host) = match p {
+            ParamDef::Name(_) => (None, None),
+            ParamDef::Full(p) => (p.default.as_deref(), p.host_default.as_ref()),
         };
         self.str(p.name());
         self.option(default, Self::literal);
         self.option(host, Self::host_default);
-        self.flag(decided);
     }
 
     fn host_default(&mut self, h: &HostDefault) {

@@ -891,12 +891,12 @@ impl<T: FieldValue> FieldValue for Option<T> {
     fn to_literal(&self) -> Result<Literal, String> {
         match self {
             Some(x) => x.to_literal(),
-            None => Ok(Literal::Null),
+            None => Ok(Self::field_type().no_value()),
         }
     }
     fn from_literal(l: Literal) -> Result<Self, String> {
         match l {
-            Literal::Null => Ok(None),
+            Literal::Null | Literal::Missing => Ok(None),
             other => T::from_literal(other).map(Some),
         }
     }

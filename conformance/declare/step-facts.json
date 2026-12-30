@@ -550,9 +550,12 @@
                         "constant": {
                           "kind": "value",
                           "type": {
-                            "kind": "vec",
-                            "element": {
-                              "kind": "character"
+                            "kind": "option",
+                            "inner": {
+                              "kind": "vec",
+                              "element": {
+                                "kind": "character"
+                              }
                             }
                           },
                           "value": [

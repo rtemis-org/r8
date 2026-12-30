@@ -1,0 +1,153 @@
+{
+  "$corpus": 1,
+  "description": "The absent and the missing value of a field, which a document, a hash, and a file tell apart.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "states",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Dose",
+        "description": "A dose that can be absent and can be missing.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "mg",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "allow_missing": true
+              }
+            },
+            "description": "The dose: absent where none was planned, and missing where it was not recorded."
+          },
+          {
+            "name": "site",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": "The site, which can be absent alone."
+          },
+          {
+            "name": "weight",
+            "type": {
+              "kind": "double",
+              "allow_missing": true
+            },
+            "description": "The weight, which can be missing alone."
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "absent-canonical",
+      "description": "A field that is left out is absent: the canonical form.",
+      "op": "canonical",
+      "type": "states::Dose",
+      "input": {
+        "weight": 60.5
+      },
+      "expect": {
+        "json": "{\"site\":null,\"weight\":60.5}"
+      }
+    },
+    {
+      "id": "absent-hash",
+      "description": "A field that is left out is absent: the content hash.",
+      "op": "hash",
+      "type": "states::Dose",
+      "input": {
+        "weight": 60.5
+      },
+      "expect": {
+        "hash": "sha256:f96c8e3d539b24768208ef29b24efa569b54804db4c08982462657b4a4d8cb93"
+      }
+    },
+    {
+      "id": "missing-canonical",
+      "description": "`null` is the missing value of a field whose type admits one: the canonical form.",
+      "op": "canonical",
+      "type": "states::Dose",
+      "input": {
+        "mg": null,
+        "weight": 60.5
+      },
+      "expect": {
+        "json": "{\"mg\":null,\"site\":null,\"weight\":60.5}"
+      }
+    },
+    {
+      "id": "missing-hash",
+      "description": "`null` is the missing value of a field whose type admits one: the content hash.",
+      "op": "hash",
+      "type": "states::Dose",
+      "input": {
+        "mg": null,
+        "weight": 60.5
+      },
+      "expect": {
+        "hash": "sha256:6e253f8a912399d2850978db38ac0299520b81984994c0593d1b2c69f3e5fb5c"
+      }
+    },
+    {
+      "id": "nan-canonical",
+      "description": "A `NaN` is a value: the canonical form.",
+      "op": "canonical",
+      "type": "states::Dose",
+      "input": {
+        "mg": "NaN",
+        "weight": 60.5
+      },
+      "expect": {
+        "json": "{\"mg\":\"NaN\",\"site\":null,\"weight\":60.5}"
+      }
+    },
+    {
+      "id": "nan-hash",
+      "description": "A `NaN` is a value: the content hash.",
+      "op": "hash",
+      "type": "states::Dose",
+      "input": {
+        "mg": "NaN",
+        "weight": 60.5
+      },
+      "expect": {
+        "hash": "sha256:de0b769d32acd9d0d36b49595f4869a4b801673aefc9a928d3f6b35414dacabb"
+      }
+    },
+    {
+      "id": "value-canonical",
+      "description": "A value, beside the missing value of a type that is no option: the canonical form.",
+      "op": "canonical",
+      "type": "states::Dose",
+      "input": {
+        "mg": 2.5,
+        "site": "arm",
+        "weight": null
+      },
+      "expect": {
+        "json": "{\"mg\":2.5,\"site\":\"arm\",\"weight\":null}"
+      }
+    },
+    {
+      "id": "value-hash",
+      "description": "A value, beside the missing value of a type that is no option: the content hash.",
+      "op": "hash",
+      "type": "states::Dose",
+      "input": {
+        "mg": 2.5,
+        "site": "arm",
+        "weight": null
+      },
+      "expect": {
+        "hash": "sha256:7da2cc094d54a5f4693bc52328f25e94a180ab8f9697c40591a3f762e60a9a0f"
+      }
+    }
+  ]
+}

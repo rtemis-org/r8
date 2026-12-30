@@ -72,7 +72,7 @@ pub fn default_line(
     s: &dyn Syntax,
 ) -> String {
     let text = match d {
-        Literal::Null if under_option(ty).is_scalar() => s.missing_value().to_string(),
+        Literal::Missing => s.missing_value().to_string(),
         Literal::Null => s.shown(&Shown::Absent),
         d => literal_text(d, ty, lookup, s),
     };
@@ -149,7 +149,7 @@ fn kind_and_size(d: &Literal, s: &dyn Syntax) -> String {
         )
     };
     match d {
-        Literal::Null => s.missing_value().to_string(),
+        Literal::Null | Literal::Missing => s.missing_value().to_string(),
         Literal::Logical(b) => s.shown(&Shown::Bool(*b)),
         Literal::Integer(i) => s.integer(*i),
         Literal::Double(x) => s.double(x.get()),

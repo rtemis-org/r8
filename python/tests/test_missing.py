@@ -176,6 +176,28 @@ def test_a_type_admits_the_missing_value(tmp_path: Path) -> None:
     assert r8.read(tmp_path / "doses.r8d") == doses
 
 
+class Plan(r8.Struct, namespace="missing"):
+    mg: float | r8.Missing | None = r8.optional(r8.type_double(allow_missing=True))
+    note: str | None = r8.optional(r8.type_character())
+
+
+def test_a_field_can_be_absent_and_can_be_missing(tmp_path: Path) -> None:
+    states = [Plan(), Plan(mg=missing), Plan(mg=nan), Plan(mg=1.5)]
+    assert states[0].mg is None and states[1].mg is missing
+    assert Plan(mg=None) == states[0]
+    assert "mg=None" in repr(states[0]) and "mg=missing" in repr(states[1])
+    assert states[0] != states[1] and states[1] != states[3]
+    assert '"mg"' not in r8.to_json(states[0]) and '"mg":null' in r8.to_json(states[1])
+    for i, x in enumerate(states):
+        file = tmp_path / f"{i}.r8d"
+        r8.write(x, file)
+        for back in (r8.read(file), r8.from_json(Plan, r8.to_json(x))):
+            assert back == x and repr(back) == repr(x)
+    # A missing value stands only where the type admits one.
+    text = refused("na_value", Plan, note=missing)
+    assert "`allow_missing=True`" in text
+
+
 def test_a_default_stands_for_a_field_left_out_alone() -> None:
     class Weight(r8.Struct, namespace="missing"):
         kg: float | r8.Missing = r8.field(

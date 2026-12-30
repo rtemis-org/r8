@@ -177,7 +177,7 @@
 == alloc::vec::Vec<f64> []
   literal List([])
 == alloc::vec::Vec<core::option::Option<i32>> [Some(1), None]
-  literal List([Integer(1), Null])
+  literal List([Integer(1), Missing])
 == std::collections::hash::map::HashMap<alloc::string::String, f64> {"b": 1.5}
   literal Map([("b", Double(1.5))])
 == alloc::collections::btree::map::BTreeMap<alloc::string::String, i32> {"a": 2, "b": 1}

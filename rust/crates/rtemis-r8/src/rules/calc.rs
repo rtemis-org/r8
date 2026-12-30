@@ -242,9 +242,6 @@ pub enum Argument<'c> {
     /// The parameter's default, a literal of its type, which the expression
     /// omits; a host reads it through [`crate::ir::LiteralRef`].
     Default(&'c crate::ir::Literal),
-    /// The parameter's default that the function decides, which the
-    /// expression omits: the function receives the host's null.
-    Decided,
 }
 
 /// The value of a call of a typed function: one value of its return type.

@@ -972,12 +972,12 @@ test_that("calc() refuses a call that the declaration of its function does not a
     calc(scaled(weight, w = 1)),
     "rule_expression_failed"
   )
-  # A default that the function decides is `NULL` in the body.
+  # An argument that the call leaves out is `NULL` in the body.
   later <- new_function(
     "later",
     function(
       v = arg(type_vec(type_double())),
-      k = arg(type_double(), NULL, description = "The length of `v`.")
+      k = arg(optional(type_double()), description = "The length of `v`.")
     ) {
       if (is.null(k)) as.double(length(v)) else k
     },

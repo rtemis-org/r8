@@ -10,8 +10,8 @@ use super::files;
 use super::read::{Cells, Place, ReadSeek, Source};
 use super::write::nests;
 use super::{
-    Buffer, Column, Contents, Form, Nest, R8dError, Stated, Step, TableContents, footer_error,
-    is_scalar, pointer, table_columns,
+    ABSENT, Buffer, Column, Contents, Form, MISSING, Nest, PRESENT, R8dError, Stated, Step,
+    TableContents, footer_error, is_scalar, pointer, table_columns,
 };
 use crate::file_value::{OwnedDirectory, OwnedFile};
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef};
@@ -37,13 +37,8 @@ pub trait Build {
     /// dimension.
     fn absent(&mut self) -> Result<Self::Value, R8dError>;
 
-    /// The `null` of the field type `ft`, an option: [`Build::absent`],
-    /// or a host's own form of it, such as R's typed `NA` at one value of an
-    /// option of a scalar type.
-    fn null_of(&mut self, ft: &FieldType) -> Result<Self::Value, R8dError> {
-        let _ = ft;
-        self.absent()
-    }
+    /// The missing value of `ft`, an atomic type that admits it, such as R's typed `NA`.
+    fn missing(&mut self, ft: &FieldType) -> Result<Self::Value, R8dError>;
 
     /// A vector of a column kind: a value of a scalar type, a `type_vec()`
     /// of one, a factor, the values of a `type_btree_map()` of a scalar type,
@@ -173,6 +168,9 @@ struct Check;
 impl Build for Check {
     type Value = ();
     fn absent(&mut self) -> Result<(), R8dError> {
+        Ok(())
+    }
+    fn missing(&mut self, _: &FieldType) -> Result<(), R8dError> {
         Ok(())
     }
     fn vector(&mut self, _: Cells<'_>) -> Result<(), R8dError> {
@@ -439,16 +437,23 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
     fn node_of(&mut self, ft: &'w FieldType) -> Result<B::Value, R8dError> {
         match ft {
             FieldType::AllowMissing { inner } if inner.is_factor() => self.node_of(inner),
-            FieldType::Option { inner } | FieldType::AllowMissing { inner } => match self.r.u8()? {
-                0 => self.b.null_of(ft),
-                1 if matches!(**inner, FieldType::HostClass { .. }) => {
-                    Err(self.bad("holds a host-only value, which a file does not hold"))
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+                let is_option = matches!(ft, FieldType::Option { .. });
+                // One byte states both that a value is there and that it is not missing.
+                let missing = if is_option { inner } else { ft };
+                match self.r.u8()? {
+                    ABSENT if is_option => self.b.absent(),
+                    PRESENT if matches!(**inner, FieldType::HostClass { .. }) => {
+                        Err(self.bad("holds a host-only value, which a file does not hold"))
+                    }
+                    PRESENT if missing.is_missing_whole() => self.node(missing.split_missing().0),
+                    PRESENT => self.node(inner),
+                    MISSING if missing.is_missing_whole() => self.b.missing(missing),
+                    b => Err(self.bad(format!(
+                        "holds the byte {b} for the presence of an optional value"
+                    ))),
                 }
-                1 => self.node(inner),
-                b => Err(self.bad(format!(
-                    "holds the byte {b} for the presence of an optional value"
-                ))),
-            },
+            }
             FieldType::HostClass { .. } => self.b.absent(),
             FieldType::File { .. } | FieldType::Directory { .. } => self.files(ft),
             _ if is_scalar(ft) => self.scalar(ft),

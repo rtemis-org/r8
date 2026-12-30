@@ -3,7 +3,7 @@
 
 use super::{Literal, LiteralError, Members, Reason, Step, VariantValue};
 use crate::access::{
-    Access, HostZone, MISSING_CODE, absent_at, concrete, is_na_real, is_open_instant,
+    Access, HostZone, MISSING_CODE, State, concrete, is_na_real, is_open_instant, state_at,
 };
 use crate::ir::Double;
 use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
@@ -119,8 +119,10 @@ impl Builder<'_> {
     }
 
     fn value<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A) -> Result<Literal, LiteralError> {
-        if absent_at(v, ft) {
-            return Ok(Literal::Null);
+        match state_at(v, ft) {
+            State::Absent => return Ok(Literal::Null),
+            State::Missing => return Ok(Literal::Missing),
+            State::Value => {}
         }
         let lookup = self.lookup;
         match ft {
@@ -131,7 +133,7 @@ impl Builder<'_> {
             FieldType::Double(_) => {
                 let x = v.double()?;
                 Ok(if is_na_real(x) {
-                    Literal::Null
+                    Literal::Missing
                 } else {
                     Literal::Double(Double::value(x))
                 })
@@ -308,7 +310,7 @@ impl Builder<'_> {
                 .iter()
                 .map(|&c| match f.level(c) {
                     Some(l) => Literal::Character(l.into()),
-                    None => Literal::Null,
+                    None => Literal::Missing,
                 })
                 .collect();
             return Ok(Literal::List(cells));
@@ -352,7 +354,7 @@ impl Builder<'_> {
                     let mut failed = None;
                     names.seq.each_character_in(0, names.len, |_, r| match r {
                         Ok(Some(s)) => items.push(Literal::Character(s.into())),
-                        Ok(None) => items.push(Literal::Null),
+                        Ok(None) => items.push(Literal::Missing),
                         Err(f) => {
                             failed.get_or_insert(f);
                         }

@@ -771,17 +771,17 @@ fn r_item(
     use crate::canonical::{civil_datetime_text, date_text, datetime_text};
     use crate::ir::{FieldType as T, Literal as L};
     Some(match (ty, l) {
-        (_, L::Null) if present => "NA".to_string(),
-        (T::Logical, L::Null) => "NA".to_string(),
-        (T::Integer(_) | T::Position, L::Null) => "NA_integer_".to_string(),
-        (T::Double(_), L::Null) => "NA_real_".to_string(),
+        (_, L::Null | L::Missing) if present => "NA".to_string(),
+        (T::Logical, L::Null | L::Missing) => "NA".to_string(),
+        (T::Integer(_) | T::Position, L::Null | L::Missing) => "NA_integer_".to_string(),
+        (T::Double(_), L::Null | L::Missing) => "NA_real_".to_string(),
         (
             T::Character(_)
             | T::Date
             | T::Posixct { .. }
             | T::PosixctOpen { .. }
             | T::CivilDatetime,
-            L::Null,
+            L::Null | L::Missing,
         ) => "NA_character_".to_string(),
         (T::Logical, L::Logical(b)) => if *b { "TRUE" } else { "FALSE" }.to_string(),
         (T::Integer(_), L::Integer(i)) => format!("{i}L"),
@@ -828,7 +828,7 @@ pub fn datetimes_source(
     let ty = crate::ir::FieldType::PosixctOpen {
         round_to_microsecond: false,
     };
-    let present = items.iter().any(|x| !matches!(x, crate::ir::Literal::Null));
+    let present = items.iter().any(crate::ir::Literal::is_value);
     let texts = (items.iter())
         .map(|x| r_item(x, &ty, present, r_double))
         .collect::<Option<Vec<_>>>()?;
@@ -883,7 +883,7 @@ fn vector_text(
         });
         return datetimes_source(items, Some(zone.unwrap_or("")), names);
     }
-    let present = items.iter().any(|x| !matches!(x, L::Null));
+    let present = items.iter().any(L::is_value);
     let texts = (items.iter())
         .map(|x| r_item(x, element, present, double))
         .collect::<Option<Vec<_>>>()?;
@@ -911,12 +911,12 @@ fn vector_text(
 }
 
 /// `(cells, levels, ordered) -> source`: the R source of a factor whose
-/// cells are `cells`, each the level it names or [`Literal::Null`] for a
+/// cells are `cells`, each the level it names or [`Literal::Missing`] for a
 /// missing cell, over the `levels` in order: `factor(cells, levels = )`,
 /// with `ordered = TRUE` for an ordered factor. `None` where a cell is no
 /// string.
 ///
-/// [`Literal::Null`]: crate::ir::Literal::Null
+/// [`Literal::Missing`]: crate::ir::Literal::Missing
 pub fn factor_source(
     cells: &[crate::ir::Literal],
     levels: &[Box<str>],
@@ -1058,6 +1058,9 @@ impl Syntax for RSyntax {
         is_source: bool,
     ) -> Option<String> {
         use crate::ir::{FieldType as T, Literal as L};
+        if let (T::Option { .. }, L::Null) = (ty, l) {
+            return Some("NULL".to_string());
+        }
         let ty = bare(ty);
         let double: DoubleText = if is_source { r_double } else { r_double_shown };
         // The missing value of an item of a list is `NA` at a scalar type and
@@ -1125,7 +1128,7 @@ impl Syntax for RSyntax {
             (T::FactorOpen { ordered, .. }, L::Factor { levels, codes }) => {
                 let cells: Vec<L> = (codes.iter())
                     .map(|&c| match c {
-                        crate::access::MISSING_CODE => Some(L::Null),
+                        crate::access::MISSING_CODE => Some(L::Missing),
                         c => (usize::try_from(c).ok())
                             .and_then(|c| levels.get(c.checked_sub(1)?))
                             .map(|l| L::Character(l.clone())),

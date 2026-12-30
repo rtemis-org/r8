@@ -13,7 +13,7 @@ impl Cell {
     /// map's names, and the declaration of each value of a named type.
     pub(super) fn is_stored(&self, ty: &FieldType, within: &Within<'_>) -> bool {
         match (ty, self) {
-            (FieldType::AllowMissing { inner }, Cell::Missing | Cell::Absent) => inner.is_scalar(),
+            (FieldType::AllowMissing { inner }, Cell::Missing) => inner.is_scalar(),
             (FieldType::Option { .. }, Cell::Absent) => true,
             (FieldType::Option { inner } | FieldType::AllowMissing { inner }, x) => {
                 x.is_stored(inner, within)

@@ -384,15 +384,17 @@ fn a_null_is_a_constant_of_an_option() {
         };
         c.constant(of, &spec, "")
     };
-    let null = |ty: &FieldType| {
+    let held = |ty: &FieldType, value| {
         Some(Constant::Value {
             ty: ty.clone(),
-            value: Literal::Null,
+            value,
         })
     };
-    assert_eq!(read(&items, ConstantSpec::Null), null(&items));
+    let absent = held(&items, Literal::Null);
+    assert_eq!(read(&items, ConstantSpec::Null), absent);
     assert_eq!(read(&one, ConstantSpec::Null), None);
-    assert_eq!(read(&one, value(Literal::Null, true, &[])), null(&one));
+    let missing = held(&one, Literal::Missing);
+    assert_eq!(read(&one, value(Literal::Null, true, &[])), missing);
 }
 
 /// Every constant that no workflow holds is refused at once, and so is the

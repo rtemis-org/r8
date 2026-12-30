@@ -37,7 +37,7 @@ use fits::{OF_A_FIT, numbers};
 impl Table {
     /// `(table, kind, arguments) -> (chart, notes)`: the chart of the kind `kind` that
     /// `arguments` states, each a name of [`ChartKind::parameters()`] but `data` with its
-    /// value. An argument whose value is [`Literal::Null`] counts as left out.
+    /// value. An argument whose value is [`Literal::Null`] or [`Literal::Missing`] counts as left out.
     ///
     /// A point is drawn where every column that places, sizes, or colors it has a finite
     /// value. The notes state how many points are left out.
@@ -327,7 +327,7 @@ impl Table {
                 let why = format!("`{function}()` has no option `{name}`");
                 return Err(TableError::Parts(why));
             };
-            if let Some(ty) = p.ty().filter(|_| *value != Literal::Null) {
+            if let Some(ty) = p.ty().filter(|_| value.is_value()) {
                 let value = LiteralRef::new(value);
                 let options = Options::default();
                 let lookup = self.table_type();
@@ -401,7 +401,7 @@ impl Call<'_> {
     /// The value that the call gives for `name`.
     fn given(&self, name: &str) -> Option<&Literal> {
         let of = self.arguments.iter().find(|(n, _)| *n == name);
-        of.map(|(_, l)| l).filter(|l| **l != Literal::Null)
+        of.map(|(_, l)| l).filter(|l| l.is_value())
     }
 
     fn refused(&self, argument: &'static str, why: Why) -> TableError {

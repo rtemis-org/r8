@@ -35,7 +35,7 @@
 #'   refused, naming the parameter to use.
 #' @param default Optional: The default value, used when the field is absent: a
 #'   value of the type, or `NA` where the type has `allow_missing = TRUE`. `NULL` is
-#'   refused for a type that does not admit it (`default_null`). A field of
+#'   refused for a type that is not [optional()] (`default_null`). A field of
 #'   [optional()] takes no default but `NULL` (`option_default`): a call that
 #'   leaves it out gives `NULL`.
 #' @param description Character: What the field holds.

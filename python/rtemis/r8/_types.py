@@ -258,8 +258,10 @@ def type_sparse_matrix(
 def optional(type: FieldType) -> FieldType:
     """A value of the type `type`, or `None`.
 
-    `type` is that of a whole object, such as a list or a map. The type of a single value
-    takes `allow_missing=True` in its own call.
+    `None` is the absent value: that of a field or an argument which a call leaves out.
+    A missing value, `r8.missing`, is one that the type admits by `allow_missing=True` in
+    its own call. A column, an element of an array, and a value of a map are never absent,
+    and take no type of `optional()`.
     """
     return field_type("R8::optional", locals())
 

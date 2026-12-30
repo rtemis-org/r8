@@ -43,8 +43,9 @@
 //!   and the magic bytes again.
 //!
 //! A node holds no tag of its kind: the declarations decide the form of each
-//! node from its type. A value of an option is a byte, 0 for an absent
-//! value and 1 before a present one. A value of a scalar type is its cell, a
+//! node from its type. A value of an option, and one of an atomic type that
+//! admits a missing value, is a byte, 0 for an absent value, 1 before a value,
+//! and 2 for a missing one. A value of a scalar type is its cell, a
 //! text its length and UTF-8 bytes, a date or a date-time its form's byte
 //! first, and a date-time of `type_posixct_open()` its zone after it. A value
 //! of a vector type holds its length, a date or a date-time element type its
@@ -152,6 +153,15 @@ const STAGE: usize = 1 << 18;
 
 /// R's `NA_real_`, the bits of a missing double.
 const NA_REAL: u64 = crate::abi::NA_DOUBLE_BITS;
+
+/// The byte of an absent value of an option, in place of one.
+const ABSENT: u8 = 0;
+
+/// The byte before a value, where its type admits an absent or a missing one.
+const PRESENT: u8 = 1;
+
+/// The byte of the missing value of an atomic type, in place of a value.
+const MISSING: u8 = 2;
 
 /// Why a `.r8d` file could not be written or read.
 #[derive(Debug, Clone, PartialEq, Eq)]

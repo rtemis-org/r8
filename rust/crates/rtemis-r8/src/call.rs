@@ -48,7 +48,7 @@ pub fn undocumented_params(def: &FunctionDef) -> Vec<String> {
 fn has_default(p: &ParamDef) -> bool {
     match p {
         ParamDef::Name(_) => false,
-        ParamDef::Full(p) => p.default.is_some() || p.host_default.is_some() || p.decided_default,
+        ParamDef::Full(p) => p.default.is_some() || p.host_default.is_some(),
     }
 }
 
@@ -57,10 +57,9 @@ fn has_default(p: &ParamDef) -> bool {
 /// ([`undocumented_params`]). A parameter without a default is required; one
 /// of type `option()` admits `null`. A default in JSON form is `default`, one
 /// that is the call which makes a file or a directory is the annotation
-/// `x-r8.default_call`, one that the function decides `x-r8.decided_default`, beside
-/// the parameter's description, which states its rule, one written in a
-/// host's language is the annotation `x-r8.host_default`, and the parameter
-/// whose columns a parameter names `x-r8.columns_of`.
+/// `x-r8.default_call`, one written in a host's language is the annotation
+/// `x-r8.host_default`, and the parameter whose columns a parameter names
+/// `x-r8.columns_of`.
 /// A double is a number, and `"Infinity"` or `"-Infinity"` as well where the
 /// default is one that JSON's numbers do not hold.
 /// The function's rules, its return type, and its guarantees, `x-r8.ensures`, are
@@ -89,7 +88,9 @@ pub fn arguments_schema(
         if !q.description.is_empty() {
             s["description"] = json!(&*q.description);
         }
-        let default = q.default.as_ref().map(|d| d.to_tree(ty, lookup));
+        // An absent default has no `null` where that is the missing value of the type.
+        let is_absent = |d: &crate::ir::Literal| *d == crate::ir::Literal::Null && ty.holds_both();
+        let default = (q.default.as_ref().filter(|d| !is_absent(d))).map(|d| d.to_tree(ty, lookup));
         // The call that makes a file is no document of a file.
         let is_call = crate::ir::FileCall::is_of(ty);
         if let Some(Ok(d)) = default.as_ref().filter(|_| !is_call) {
@@ -107,9 +108,6 @@ pub fn arguments_schema(
         }
         if let Some(Ok(d)) = default.filter(|_| is_call) {
             annotate("default_call", json!(d));
-        }
-        if q.decided_default {
-            annotate("decided_default", json!(true));
         }
         if let Some(c) = &q.columns_of {
             annotate("columns_of", json!(&**c));
@@ -470,13 +468,8 @@ pub fn read_call(
 /// option, where it has a default: the argument omitted.
 fn omit_suggestion(p: &ParamDef) -> Option<crate::diagnostic::Suggestion> {
     let ParamDef::Full(q) = p else { return None };
-    let words = if q.default.is_some() {
-        format!("omit `{}` to take its default", q.name)
-    } else if q.decided_default {
-        format!("omit `{}`, whose value the function decides", q.name)
-    } else {
-        return None;
-    };
+    q.default.as_ref()?;
+    let words = format!("omit `{}` to take its default", q.name);
     Some(crate::diagnostic::Suggestion::words(words))
 }
 
@@ -493,14 +486,14 @@ fn admitted_list(admitted: &[QualifiedName]) -> String {
 /// The record that the rules of a call read: each argument in `given`, and
 /// the constant default in JSON form, filled by `fill_defaults()`, of each
 /// omitted argument that has one; with the names of the omitted arguments
-/// whose default the function decides or is written in a host's language,
-/// which the record does not hold.
+/// whose default is written in a host's language, which the record does not
+/// hold.
 pub(crate) fn rule_record<'a>(
     params: &'a [ParamDef],
     given: &[(String, Tree)],
     lookup: &dyn TypeLookup,
 ) -> (Tree, Vec<&'a str>) {
-    let mut decided = Vec::new();
+    let mut unread = Vec::new();
     let mut values: Vec<(Box<str>, Tree)> = Vec::with_capacity(params.len());
     for p in params {
         if let Some((_, v)) = given.iter().find(|(k, _)| k == p.name()) {
@@ -509,15 +502,19 @@ pub(crate) fn rule_record<'a>(
         }
         if let ParamDef::Full(q) = p {
             if let (Some(d), Some(ty)) = (&q.default, &q.ty) {
+                // An absent argument is none, as `null` is the missing value of its type.
+                if **d == crate::ir::Literal::Null && ty.holds_both() {
+                    continue;
+                }
                 let mut d = d.to_tree(ty, lookup).unwrap_or(Tree::Null);
                 fill_defaults(&mut d, ty, lookup);
                 values.push((q.name.as_str().into(), d));
-            } else if q.host_default.is_some() || q.decided_default {
-                decided.push(q.name.as_str());
+            } else if q.host_default.is_some() {
+                unread.push(q.name.as_str());
             }
         }
     }
-    (Tree::Object(values.into_boxed_slice()), decided)
+    (Tree::Object(values.into_boxed_slice()), unread)
 }
 
 /// The problems of the rules `rules` over the parameters `params` of a
@@ -528,8 +525,7 @@ pub(crate) fn rule_record<'a>(
 /// defaults holds each constant default, filled at every depth
 /// (`Literal::fill_defaults()`), in declared order, as a call that gives no
 /// argument reads it. A rule that reads a
-/// required parameter, or one whose default the function decides or is
-/// written in a host's language, is checked at each call alone, since a
+/// required parameter, or one whose default is written in a host's language, is checked at each call alone, since a
 /// parameter that the record does not hold is absent and `is_missing()` of it is
 /// true. A rule that does not compile is the problem of the declaration's
 /// other checks.
@@ -577,8 +573,7 @@ pub fn check_param_defaults(
 
 /// The violations of the rules of `def` by the arguments `given`, with the
 /// defaults in JSON form of omitted arguments; a rule that reads an omitted
-/// argument whose default the function decides or is written in a host's
-/// language goes to `unchecked`. The rules are compiled for the call. The
+/// argument whose default is written in a host's language goes to `unchecked`. The rules are compiled for the call. The
 /// first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) problems are listed and
 /// the others counted ([`ErrorList`]).
 fn rule_problems(
@@ -589,13 +584,13 @@ fn rule_problems(
     unchecked: &mut Vec<ValueError>,
 ) {
     let scope: Vec<FieldDef> = def.rule_scope();
-    let (record, decided) = rule_record(&def.params, given, lookup);
+    let (record, unread) = rule_record(&def.params, given, lookup);
     let view = JsonOf::of(TreeRef::new(&record));
     let mut list = ErrorList::default();
     for (ri, r) in def.rules.iter().enumerate() {
         let rule = crate::rules::CompiledRule::compile(r, &scope, lookup).ok();
         let reads = |n: &&&str| rule.as_ref().is_some_and(|x| x.reads_field(n));
-        if let Some(n) = decided.iter().find(reads) {
+        if let Some(n) = unread.iter().find(reads) {
             unchecked.push(ValueError {
                 code: "rule_unchecked",
                 path: "/arguments".to_string(),

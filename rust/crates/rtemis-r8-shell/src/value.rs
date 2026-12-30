@@ -412,7 +412,7 @@ fn entry_texts(kept: &Entries) -> Vec<String> {
 /// The notation of the type of the constant `l`; `None` for `missing`, which states
 /// no kind.
 fn kind_of(l: &Logic) -> Option<String> {
-    let l = literal(l).filter(|l| *l != Literal::Null)?;
+    let l = literal(l).filter(Literal::is_value)?;
     let ty = constant_type(LiteralRef::new(&l), true)?;
     Some(held_notation(&ty, SYNTAX))
 }
@@ -522,7 +522,7 @@ pub(crate) fn is_scalar(l: &Logic) -> bool {
 /// type holds it; `None` for an expression.
 pub(crate) fn literal(l: &Logic) -> Option<Literal> {
     Some(match l {
-        Logic::Null => Literal::Null,
+        Logic::Null => Literal::Missing,
         Logic::Bool(b) => Literal::Logical(*b),
         Logic::Integer(i) => Literal::Integer(*i),
         Logic::Double(x) => Literal::Double(*x),

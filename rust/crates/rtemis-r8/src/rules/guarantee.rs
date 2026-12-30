@@ -743,7 +743,7 @@ mod tests {
         );
         assert_eq!(
             call(ensures, json!({"ids": [1, 2, 3], "n": 1}), json!([1, 3])),
-            ["entry", "guarantee_error /ensures/below Absent limit"]
+            ["entry", "guarantee_error /ensures/below Missing limit"]
         );
     }
 
@@ -849,12 +849,12 @@ mod tests {
             let refusal = format!("guarantee_error /ensures/0 {part}");
             ["entry".to_string(), refusal]
         };
-        assert_eq!(one(json!({"invariant": below})), entry("Absent limit"));
+        assert_eq!(one(json!({"invariant": below})), entry("Missing limit"));
         let positive = json!({">": [limit, {"$integer": 0}]});
         let empty = json!({"===": [n, {"$integer": 0}]});
         assert_eq!(
             one(json!({"invariant": empty, "when": positive})),
-            entry("Absent limit")
+            entry("Missing limit")
         );
         // An operand of `||`, a branch, and a presence test answer without it.
         for x in [
@@ -886,12 +886,12 @@ mod tests {
             one(&all, json!([1, 2])),
             [
                 "exit 0".to_string(),
-                format!("{at}/.result/0 Absent limit"),
-                format!("{at}/.result/1 Absent limit"),
+                format!("{at}/.result/0 Missing limit"),
+                format!("{at}/.result/1 Missing limit"),
             ]
         );
         let any = json!({"any": [of, {"closure": [".x", over]}]});
-        let refused = ["exit 0".to_string(), format!("{at} Absent limit")];
+        let refused = ["exit 0".to_string(), format!("{at} Missing limit")];
         assert_eq!(one(&any, json!([1])), refused);
         assert_eq!(one(&json!({"!": [any]}), json!([1])), refused);
         // A missing element of the value, beside one that decides.

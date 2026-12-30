@@ -152,7 +152,10 @@ test_that("a bound, an element, and a default state what the type must be", {
     )
     expect_problem(
       struct_of(a = field(type_double(), default = NULL)),
-      paste0(null, " [default_null]")
+      paste0(
+        null,
+        ", or write the type as `optional(type_double())` [default_null]"
+      )
     )
     expect_problem(
       new_struct("C", extends = P, defaults = list(n = NULL)),
@@ -174,8 +177,8 @@ test_that("a bound, an element, and a default state what the type must be", {
     expect_problem(
       new_function("f", function(x = arg(type_integer(), NULL)) x),
       paste0(
-        "parameter `x` must have a `description` that says how the function sets it, ",
-        "because its default is `NULL`; write `arg(type, NULL, description = \"...\")`"
+        "the default of `x` must be a value of its type, not `NULL`; ",
+        "leave `default` out, or write the type as `optional(type_integer())` [default_null]"
       )
     )
   })

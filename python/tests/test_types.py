@@ -160,14 +160,11 @@ def test_an_exception_of_an_argument_is_raised_as_it_is() -> None:
         r8.type_double(values=Broken())
 
 
-def test_optional_refuses_a_single_value_with_the_call_that_admits_a_missing_one() -> (
-    None
-):
-    with pytest.raises(r8.DeclarationError) as e:
-        r8.optional(DOUBLE)
-    assert e.value.code == "option_atomic"
-    call = str(e.value).split("`")[-2]
-    assert eval(call, {"r8": r8}) == r8.type_double(allow_missing=True)
+def test_optional_takes_a_single_value_apart_from_its_missing_one() -> None:
+    option = r8.optional(DOUBLE)
+    assert option != r8.type_double(allow_missing=True)
+    assert option != r8.optional(r8.type_double(allow_missing=True))
+    assert eval(repr(option), {"r8": r8}) == option
 
 
 def test_a_type_nests_at_most_100_levels() -> None:

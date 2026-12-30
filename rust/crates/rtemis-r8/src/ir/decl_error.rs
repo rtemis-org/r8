@@ -130,6 +130,17 @@ pub(crate) enum DefaultsOf {
     Call,
 }
 
+/// The place of a type whose value is never absent.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Placed {
+    /// A cell of the column of this name.
+    Cell(String),
+    /// An element of a vector, a matrix, an array, or a sparse matrix.
+    Element,
+    /// A value of a map.
+    MapValue,
+}
+
 /// What `like` of a table type names where it names no table: a field type
 /// of another kind, a registered type of another kind, by its qualified
 /// name, or no type.
@@ -204,6 +215,11 @@ pub(crate) enum DeclErrorKind {
     },
     /// `optional()` of an option.
     OptionOption,
+    /// `optional(inner)` at a place that is never absent.
+    OptionalMisplaced {
+        inner: Box<FieldType>,
+        place: Placed,
+    },
     /// A sparse matrix of the type `ty`, other than doubles or logicals.
     SparseElement { ty: Box<FieldType> },
     /// `type_dyn()` of a trait that dispatches on several parameters.
@@ -291,16 +307,14 @@ pub(crate) enum DeclErrorKind {
         text: String,
         ty: Box<FieldType>,
     },
-    /// A default that the function decides, at a parameter without a type.
-    DecidedUntyped { param: String },
-    /// A default that the function decides, at an option of a scalar type
-    /// (`scalar`) or of another type.
-    DecidedOption { param: String, scalar: bool },
-    /// A default that the function decides, without a description.
-    DecidedDescription { param: String },
     /// A default other than `null` at a field or a parameter of an option of
     /// the type `inner`, which is no scalar.
-    OptionDefault { name: String, inner: Box<FieldType> },
+    OptionDefault {
+        name: String,
+        inner: Box<FieldType>,
+        /// Whether the default is a missing value, which `inner` does not admit.
+        missing: bool,
+    },
     /// A default on a column of a table.
     ColumnDefault { column: String },
     /// A column of a table of the type `ty`, which no column takes: positions,
@@ -648,6 +662,7 @@ impl DeclErrorKind {
             K::FieldTableSensitive { matrix: true, .. } => "field_matrix_sensitive",
             K::FieldTableSensitive { .. } => "field_table_sensitive",
             K::OptionOption => "option_option",
+            K::OptionalMisplaced { .. } => "optional_misplaced",
             K::SparseElement { .. } => "sparse_element",
             K::DynDispatch { .. } => "dyn_dispatch",
             K::PatternInvalid { .. } => "pattern_invalid",
@@ -676,9 +691,6 @@ impl DeclErrorKind {
             K::ParamCompute { .. } => "param_compute",
             K::ParamDefaults { .. } => "param_defaults",
             K::ParamHostDefault { .. } => "param_host_default",
-            K::DecidedUntyped { .. } => "decided_untyped",
-            K::DecidedOption { .. } => "decided_option",
-            K::DecidedDescription { .. } => "decided_description",
             K::OptionDefault { .. } => "option_default",
             K::ColumnDefault { .. } => "column_default",
             K::TableColumn { .. } => "table_column",
@@ -890,6 +902,7 @@ impl DeclErrorKind {
                 let null = absent(s);
                 format!("{option} must not hold {option}, since `{null}` would have two meanings; write {option} once")
             }
+            K::OptionalMisplaced { inner, place } => optional_misplaced(inner, place, s),
             K::SparseElement { ty } => format!(
                 "the elements of a sparse matrix must be of {} or {}{}",
                 s.function("R8::double"),
@@ -993,36 +1006,35 @@ impl DeclErrorKind {
                 text,
                 ty,
             } => host_default(param, host, text, ty, s),
-            K::DecidedUntyped { param } => format!(
-                "parameter `{param}` has no type; a default that the function decides belongs to a typed parameter"
-            ),
-            K::DecidedOption {
-                param,
-                scalar: true,
-            } => format!(
-                "parameter `{param}` is an option of a scalar type, whose default is its missing value, `{}`, or a value of the type; the function receives the missing value and decides what it means",
-                s.missing_value()
-            ),
-            K::DecidedOption {
-                param,
-                scalar: false,
-            } => format!(
-                "parameter `{param}` is an option, whose one default is `{}`, which the function receives",
-                absent(s)
-            ),
-            K::DecidedDescription { param } => format!(
-                "parameter `{param}` must have a `description` that says how the function sets it, because its default is `{}`; write `{}`",
-                absent(s),
-                decided_in_r(param, "", false).0
-            ),
-            K::OptionDefault { name, inner } => {
-                let option = option_of(inner, s);
-                let (is, write) = match written(inner) {
-                    Some(t) => (option, format!("the type as `{}`", s.call(&t))),
+            K::OptionDefault {
+                name,
+                inner,
+                missing,
+            } => {
+                let text = |ty: &FieldType| match s.has_type_text() {
+                    true => super::type_text::print(ty),
+                    false => written(ty).map(|t| s.call(&t)),
+                };
+                let option = match s.has_type_text() {
+                    true => (text(inner)).map_or("an option".into(), |t| format!("`optional({t})`")),
+                    false => option_of(inner, s),
+                };
+                let kept = match missing {
+                    true => &FieldType::AllowMissing {
+                        inner: inner.clone(),
+                    },
+                    false => &**inner,
+                };
+                let (is, write) = match text(kept) {
+                    Some(t) => (option, format!("the type as `{t}`")),
                     None => ("an option".into(), format!("the type without {option}")),
                 };
+                let leave = match s.has_type_text() {
+                    true => "leave the default out",
+                    false => "leave `default` out",
+                };
                 format!(
-                    "the default of `{name}` must be `{}`, because its type is {is}; leave `default` out, or write {write} to keep the default",
+                    "the default of `{name}` must be `{}`, because its type is {is}; {leave}, or write {write} to keep the default",
                     absent(s)
                 )
             }
@@ -1512,6 +1524,33 @@ fn option_of(ty: &FieldType, s: &dyn Syntax) -> String {
         )
 }
 
+/// The sentence of [`DeclErrorKind::OptionalMisplaced`]. A type that can admit a missing
+/// value is given with it, and another type as it stands.
+fn optional_misplaced(inner: &FieldType, place: &Placed, s: &dyn Syntax) -> String {
+    let (of, part, parts) = match place {
+        Placed::Cell(column) => (format!("the type of column `{column}`"), "a cell", "cells"),
+        Placed::Element => (
+            "the type of the elements".to_string(),
+            "an element",
+            "elements",
+        ),
+        Placed::MapValue => (
+            "the type of the values of a map".to_string(),
+            "a value of a map",
+            "values",
+        ),
+    };
+    let option = s.function("R8::option");
+    let admits = inner.is_scalar() || inner.is_factor() || inner.admits_missing();
+    let ty = crate::ir::build::with_missing(inner.clone(), admits);
+    let fix = match written(&ty).map(|t| s.call(&t)) {
+        Some(t) if admits => format!("write `{t}` to admit missing {parts}"),
+        Some(t) => format!("write `{t}`"),
+        None => format!("leave {option} out"),
+    };
+    format!("{of} must not be an option, because {part} is never absent; {fix}")
+}
+
 /// The end of a sentence that refuses the type `ty` of an element, as a
 /// declaration writes it: `` , not `type_character()` ``; empty where its call
 /// does not fit a message.
@@ -1577,29 +1616,27 @@ fn host_default(param: &str, host: &str, text: &str, ty: &FieldType, s: &dyn Syn
     }
     if host != "r" {
         return format!(
-            "the default of parameter `{param}` must be a value of its type, or one that the function decides (`decided_default`), whose rule its description states, not the expression `{text}`, written in {} `{host}`",
+            "the default of parameter `{param}` must be a value of its type, not the expression `{text}`, written in {} `{host}`",
             crate::problem::Neutral.host(),
         );
     }
-    let (call, body) = decided_in_r(param, text, option && inner.is_scalar());
+    let (call, body) = decided_in_r(param, text, ty);
     format!(
         "the default of parameter `{param}` must be a constant, such as 1 or c(1, 2), not the expression `{text}`; write `{call}`, and `{body}` in the body"
     )
 }
 
-/// `(parameter, expression, scalar option) -> call of arg(), statement`: how a
-/// function in R computes a default itself: the default that the call
-/// declares, and the statement that replaces it. An option of a scalar type
-/// takes its missing value, and another type `NULL`.
-fn decided_in_r(param: &str, text: &str, missing: bool) -> (String, String) {
-    let (default, is) = match missing {
-        true => ("NA", "is.na"),
-        false => ("NULL", "is.null"),
+/// `(parameter, expression, type) -> call of arg(), statement`: how a function
+/// in R computes a default itself: the call that declares the parameter, and
+/// the statement that replaces the absent value, or the missing one at a type
+/// that admits it.
+fn decided_in_r(param: &str, text: &str, ty: &FieldType) -> (&'static str, String) {
+    let (call, is) = match ty {
+        FieldType::Option { .. } => ("arg(type)", "is.null"),
+        ty if ty.is_missing_whole() => ("arg(type, NA)", "is.na"),
+        _ => ("arg(optional(type))", "is.null"),
     };
-    (
-        format!("arg(type, {default}, description = \"...\")"),
-        format!("if ({is}({param})) {param} <- {text}"),
-    )
+    (call, format!("if ({is}({param})) {param} <- {text}"))
 }
 
 /// `host's class -> its call`: the type `ty` as the declaration writes it, with
@@ -1720,6 +1757,12 @@ fn unheld_default(
         "type_file(...)" => "file",
         "type_directory(...)" => "directory",
         _ => "sparse matrix",
+    };
+    let ty = match ty {
+        "type_table(...)" if s.has_type_text() => "table",
+        "type_file(...)" if s.has_type_text() => "File",
+        "type_directory(...)" if s.has_type_text() => "Directory",
+        _ => ty,
     };
     if site == D::Column && whole {
         return column_types(Some(name), Some(ty), s);
@@ -2014,6 +2057,7 @@ mod tests {
         let kind = |inner| DeclErrorKind::OptionDefault {
             name: "w".to_string(),
             inner: Box::new(inner),
+            missing: false,
         };
         let doubles: FieldType =
             serde_json::from_str(r#"{"kind": "vec", "element": {"kind": "double"}}"#).unwrap();

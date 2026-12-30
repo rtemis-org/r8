@@ -15,7 +15,7 @@ pub(crate) use plots::bar_line;
 
 use std::borrow::Cow;
 
-use crate::access::{Access, count_missing};
+use crate::access::{Access, State, count_missing, state_at};
 use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::message::group_digits;
 use crate::name::QualifiedName;
@@ -2164,8 +2164,8 @@ fn value<'a, A: Access<'a>>(
     let words = Words::of(options.syntax);
     if crate::access::absent_at(x, ft) {
         // A scalar is missing, and a whole object absent.
-        line.push(match ft {
-            ft if ft.is_missing_whole() => Span::new(words.missing, Role::Muted),
+        line.push(match state_at(x, ft) {
+            State::Missing => Span::new(words.missing, Role::Muted),
             _ => absent(options),
         });
         return Nested::None;

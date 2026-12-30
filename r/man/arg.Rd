@@ -64,29 +64,27 @@ extend it, \code{arg(type_dyn(Fit))} any implementor of the trait \code{Fit}, an
 }
 \section{Defaults}{
 
-A typed parameter without a default is required. Its default is one of
-three kinds:
+A typed parameter without a default is required, except one of
+\code{\link[=optional]{optional()}}. Its default is one of two kinds:
 \itemize{
 \item A value of its type, a constant such as \code{500L}, \code{"gini"}, or \code{c(1, 2)},
-which the formals show in its stored form: \code{n_trees = arg(type_integer(min = 1L), 500)} gives \code{n_trees = 500L}.
-\item \code{NULL}, with a \code{description} that states its rule, for a default that the
-function decides: \code{mtry = arg(type_integer(min = 1L), NULL, description = "...")} shows \code{mtry = NULL}. The body receives \code{NULL} where a call omits
-the argument or gives \code{NULL}, and decides the value, as in \code{if (is.null(mtry)) mtry <- ...}; a value given is checked against the type,
-so \code{mtry = NA_integer_} is refused.
-\item At an option of a scalar type, its missing value \code{NA}, or a value of the
-type: \code{min_gain = arg(type_double(allow_missing = TRUE), NA)} shows \code{min_gain = NA_real_}, and the body tests it with \code{is.na()}. At an option of another
-type, such as \code{optional(type_vec(type_double()))}, the one default is
-\code{NULL}, the option's value null.
+which the formals show in its stored form: \code{n_trees = arg(type_integer(min = 1L), 500)} gives \code{n_trees = 500L}. The missing
+value \code{NA} is one where the type admits it: \code{min_gain = arg(type_double(allow_missing = TRUE), NA)} shows \code{min_gain = NA_real_},
+and the body tests it with \code{is.na()}.
+\item \code{NULL}, the absent value, at a parameter of \code{\link[=optional]{optional()}}, whose one
+default it is: \code{mtry = arg(optional(type_integer(min = 1L)))} shows
+\code{mtry = NULL}, as \code{arg(optional(type_integer(min = 1L)), NULL)} does. The
+body receives \code{NULL} where a call leaves the argument out or gives \code{NULL},
+and can set the value itself, as in \code{if (is.null(mtry)) mtry <- ...},
+whose rule the \code{description} states. A value given is checked against the
+type, so \code{mtry = NA_integer_} is refused.
 }
 
-\code{NULL} given at a call means the argument not given wherever \code{NULL} is no
-value of the parameter's type: it takes a value as the default, so
-\code{f(n_trees = NULL)} gives \code{500L} and \code{f(min_gain = NULL)} gives \code{NA_real_};
-the body receives it where the function decides the default; and it is a
-missing required argument, \code{missing_argument}, where the parameter has no
-default. A parameter of \code{\link[=optional]{optional()}} takes \code{NULL} as a value, and as its
-default where it states none: \code{arg(optional(T))} and
-\code{arg(optional(T), NULL)} are one declaration.
+At a parameter of any other type, \code{NULL} as the default is refused
+(\code{default_null}), and \code{NULL} given at a call means the argument not given:
+it takes the default, so \code{f(n_trees = NULL)} gives \code{500L} and
+\code{f(min_gain = NULL)} gives \code{NA_real_}, and it is a missing required
+argument, \code{missing_argument}, where the parameter has no default.
 
 At an atomic type with \code{allow_missing = TRUE} whose default is a value, such as \code{gain = arg(type_double(allow_missing = TRUE), 0.5)}, R's \code{NULL} and Python's \code{None}
 differ. In R, an omitted argument and \code{NULL} give \code{0.5}, and \code{NA} gives the
@@ -95,7 +93,7 @@ the missing value. Each host's null is the argument not given where the
 parameter's type admits no null value of that host, and the value null
 where it does.
 
-A typed parameter takes no default that R alone evaluates: \code{n = arg(type_integer(), length(x))} is refused, with the form \code{n = arg(type_integer(), NULL, description = "...")} and the line \code{if (is.null(n)) n <- length(x)} in the body. A parameter without a type keeps a
+A typed parameter takes no default that R alone evaluates: \code{n = arg(type_integer(), length(x))} is refused, with the form \code{n = arg(optional(type_integer()), description = "...")} and the line \code{if (is.null(n)) n <- length(x)} in the body. A parameter without a type keeps a
 default written in R, such as \code{n = length(x)} in \code{\link[=params]{params()}}, evaluated at
 each call that omits the argument. \code{arg(default = expr)} gives a parameter
 without a type a default that is itself a type, such as \code{arg(default = GBM)}.

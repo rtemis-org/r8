@@ -75,7 +75,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use sha2::{Digest, Sha256};
 
 use crate::access::{
-    Access, Codes, Dimnames, Positions, SemiNode, Table, is_na_real, micros_nearest,
+    Access, Codes, Dimnames, Positions, SemiNode, State, Table, is_na_real, micros_nearest,
+    state_at,
 };
 use crate::emit::Sensitive;
 use crate::ir::{Column, FieldDef, FieldType, TypeDef};
@@ -116,6 +117,7 @@ const CIVIL_DATETIME: u8 = 20;
 const POSITION: u8 = 21;
 const FILE: u8 = 22;
 const DIRECTORY: u8 = 23;
+const MISSING: u8 = 24;
 
 /// The bit of the flags of a file that states that its names follow.
 const FILE_NAMES: u8 = 1;
@@ -1141,8 +1143,10 @@ impl V2<'_, '_> {
             let held = !v.is_absent() || self.host_only.contains(&self.path);
             return self.s.u8(if held { HOST } else { ABSENT });
         }
-        if crate::access::absent_at(v, ft) {
-            return self.s.u8(ABSENT);
+        match state_at(v, ft) {
+            State::Absent => return self.s.u8(ABSENT),
+            State::Missing => return self.s.u8(MISSING),
+            State::Value => {}
         }
         let lookup = self.lookup;
         match ft {

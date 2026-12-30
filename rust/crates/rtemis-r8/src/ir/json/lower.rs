@@ -266,6 +266,10 @@ impl Lower<'_> {
     ) -> Option<Box<Literal>> {
         let t = d?;
         self.seen += 1;
+        // The one default of an option is its absent value.
+        if let (Tree::Null, FieldType::Option { .. }) = (&*t, ty) {
+            return Some(Box::new(Literal::Null));
+        }
         match Literal::from_tree(&t, ty, self.lookup?) {
             Ok(l) => Some(Box::new(l)),
             Err(e) => {
@@ -451,7 +455,6 @@ impl Lower<'_> {
             ty,
             default,
             host_default: q.host_default,
-            decided_default: q.decided_default,
             compute: q.compute,
             description: q.description,
             columns_of: q.columns_of,
@@ -677,7 +680,11 @@ impl Lower<'_> {
                     too_deep_error(&type_path)
                 } else {
                     let lookup = self.lookup.unwrap_or(&NoLookup);
-                    match Literal::from_tree(&value, &ty, lookup) {
+                    let value = match (value, &ty) {
+                        (None, FieldType::Option { .. }) => Ok(Literal::Null),
+                        (value, _) => Literal::from_tree(&value.unwrap_or(Tree::Null), &ty, lookup),
+                    };
+                    match value {
                         Ok(value) => return Constant::Value { ty, value },
                         Err(e) => {
                             let at = format!("{path}/value");

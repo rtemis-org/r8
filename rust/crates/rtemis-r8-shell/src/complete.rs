@@ -1097,7 +1097,7 @@ fn as_functions(mut found: Found) -> Found {
 /// takes a path.
 fn constants(p: &ParamDef) -> Found {
     let quoted = |v: &str| (SYNTAX.string(v), String::new());
-    match p.ty() {
+    match p.ty().map(FieldType::present) {
         Some(FieldType::Character(t)) => t.values.iter().flatten().map(|v| quoted(v)).collect(),
         Some(FieldType::Logical) => ["true", "false"]
             .map(|v| (v.to_string(), String::new()))

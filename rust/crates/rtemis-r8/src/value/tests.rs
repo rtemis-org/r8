@@ -31,7 +31,7 @@ fn docs(limit: i32) -> Snapshot {
         {"kind": "struct", "name": "Fit", "version": 1, "fields": [
             {"name": "rate", "type": {"kind": "double", "min": 0}, "default": 0.5},
             {"name": "steps", "type": vec(serde_json::json!({"kind": "double"}))},
-            {"name": "note", "type": optional(serde_json::json!({"kind": "character"}))},
+            {"name": "note", "type": {"kind": "option", "inner": {"kind": "character"}}},
             {"name": "held", "type": optional(named("t::Box"))},
         ], "rules": [
             {"id": "low", "invariant": {"<": [{"val": ["rate"]}, 1]}, "description": "`rate` is below 1"},

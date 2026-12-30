@@ -18,8 +18,8 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::Value;
 
 use crate::access::{
-    Access, Dimnames, HostZone, INSTANT, INSTANTS, Indices, MISSING_CODE, SemiNode, Table, ZONE,
-    base64_encode, is_open_instant,
+    Access, Dimnames, HostZone, INSTANT, INSTANTS, Indices, MISSING_CODE, SemiNode, State, Table,
+    ZONE, base64_encode, is_open_instant, state_at,
 };
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::file_value::document;
@@ -605,7 +605,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
                         e.w.begin_object();
                         for (k, x) in entries {
                             e.w.key(&k);
-                            match x.is_absent() {
+                            match crate::access::absent_at(x, value) {
                                 true => e.w.null(),
                                 false => e.w.string(&datetime_text(x.datetime().unwrap_or(0))),
                             }
@@ -1201,6 +1201,10 @@ impl<'l, S: Sink> Emitter<'l, S> {
                     let f = &fields[i];
                     let x = v.member_at(i, k);
                     if self.skip_omitted && x.is_omitted() {
+                        continue;
+                    }
+                    // A `null` there is the missing value, so an absent field has no member.
+                    if f.ty.holds_both() && state_at(x, &f.ty) == State::Absent {
                         continue;
                     }
                     self.w.key(k);

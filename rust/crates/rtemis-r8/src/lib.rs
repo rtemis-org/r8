@@ -164,7 +164,7 @@
 //!   and its text in a host's syntax;
 //! - [`message`]: the messages of R8's functions, worded once for every host;
 //! - [`settings`]: R8's settings, the values that R8's functions take where
-//!   an argument whose default the function decides is `NULL`;
+//!   an optional argument is absent;
 //! - [`progress`]: the hook through which a host ends a long walk of a value,
 //!   such as on the user's interrupt, and the progress line of the open maps,
 //!   which a host's console draws;

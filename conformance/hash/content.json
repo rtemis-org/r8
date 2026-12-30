@@ -4,7 +4,7 @@
     {
       "description": "The Svm defaults.",
       "expect": {
-        "hash": "sha256:c0ef9de7fbca6cd0aea8074af7b73f7e48e0c1539dfdee2e61e7bfbbe5392ffb"
+        "hash": "sha256:dc9b11402ff578cf9ac25f80bfe170b007293237c653c0d2ce04026ccbea9269"
       },
       "id": "svm-defaults",
       "input": {},
@@ -14,7 +14,7 @@
     {
       "description": "The same value with defaults written out and members in another order hashes the same.",
       "expect": {
-        "hash": "sha256:c0ef9de7fbca6cd0aea8074af7b73f7e48e0c1539dfdee2e61e7bfbbe5392ffb"
+        "hash": "sha256:dc9b11402ff578cf9ac25f80bfe170b007293237c653c0d2ce04026ccbea9269"
       },
       "id": "svm-defaults-explicit",
       "input": {
@@ -47,7 +47,7 @@
     {
       "description": "A matrix with a missing cell, an infinity, and dimnames; a date and a date-time.",
       "expect": {
-        "hash": "sha256:b7ad360bd4448c8dd50504e0265d53b5fd3e4553b7797a03f3834d3948e902a5"
+        "hash": "sha256:2c15940c7a601d8d91bdb24add0caa42c556a2ae2639bc6ee5278b8fd179dd12"
       },
       "id": "matrix-dates",
       "input": {
@@ -377,7 +377,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:fd017a4e9a26922a0066d4c5ef685e79436632e263fab2dedb807d738ae3becd"
+        "hash": "sha256:e07e90a1e1a3da3c86791842e9fc4820850276f478a8d24d290fbcc7dde2cc8d"
       }
     }
   ],

@@ -1110,7 +1110,7 @@
             "rule": "below"
           }
         ],
-        "r": "A guarantee of `share()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `below` [guarantee_error]\n    The guarantee has no answer, since `limit` is NULL.\n    Expected: .result <= limit"
+        "r": "A guarantee of `share()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `below` [guarantee_error]\n    The guarantee has no answer, since `limit` is missing.\n    Expected: .result <= limit"
       },
       "description": "A part without a value that every value of the function needs refuses the call before the body, and the text names it."
     },
@@ -1294,7 +1294,7 @@
             "rule": "at_least"
           }
         ],
-        "r": "A guarantee of `pick()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[1]`, `.result[2]` [guarantee_error]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: 3, 0"
+        "r": "A guarantee of `pick()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[1]`, `.result[2]` [guarantee_error]\n    The guarantee has no answer, since `low` is missing.\n    Expected: all(.result, .x >= low)\n    Received: 3, 0"
       },
       "description": "An element without an answer refuses, and the text names the part that is missing."
     },
@@ -1423,7 +1423,7 @@
             "rule": "some"
           }
         ],
-        "r": "`pick()` returned a result that breaks its guarantee `some`. The arguments passed their checks; the code of `pick()` must return a result that meets the guarantee. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_error]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: -1\n  guarantee `some` [guarantee_violation]\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 1"
+        "r": "`pick()` returned a result that breaks its guarantee `some`. The arguments passed their checks; the code of `pick()` must return a result that meets the guarantee. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_error]\n    The guarantee has no answer, since `low` is missing.\n    Expected: all(.result, .x >= low)\n    Received: -1\n  guarantee `some` [guarantee_violation]\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 1"
       },
       "description": "The headline names the guarantee that is broken; the one without an answer has its own code."
     },
@@ -1623,7 +1623,7 @@
             "rule": "before"
           }
         ],
-        "r": "A guarantee of `visits()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `before` [guarantee_error]\n    The guarantee has no answer, since `to` is NULL.\n    Expected: all(.result, .x <= to), when to > from"
+        "r": "A guarantee of `visits()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `before` [guarantee_error]\n    The guarantee has no answer, since `to` is missing.\n    Expected: all(.result, .x <= to), when to > from"
       },
       "description": "A condition over the arguments alone without an answer refuses the call before the body."
     },

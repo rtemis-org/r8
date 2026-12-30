@@ -10,10 +10,11 @@
 
 use super::BuildError;
 use super::refusal::{ArgumentRefusal, refused};
-use crate::access::{Access, absent_at};
+use crate::access::Access;
 use crate::diagnostic::messages::{Source, params as text};
 use crate::ir::check::DeclError;
 use crate::ir::decl::{HostDefault, Param, ParamDef, null_default};
+use crate::ir::decl_error::DeclErrorKind;
 use crate::ir::{CallFault, FieldType, FileCall, Literal, LiteralError};
 use crate::name::is_syntactic_r_name;
 use crate::rules::TypeLookup;
@@ -58,15 +59,6 @@ impl Observed {
         match self {
             Observed::R => &R_BODY_CALLS,
             Observed::R8 => &[],
-        }
-    }
-
-    /// The host's null is the null of an option of a scalar type
-    /// ([`Param::null_argument`]).
-    pub(super) fn scalar_null(self) -> bool {
-        match self {
-            Observed::R => false,
-            Observed::R8 => true,
         }
     }
 
@@ -675,7 +667,6 @@ pub(super) fn params_within<'a, V: Access<'a>>(
             ty: None,
             default: None,
             host_default: None,
-            decided_default: false,
             compute: None,
             description: "".into(),
             columns_of: None,
@@ -733,14 +724,9 @@ fn fill<'a, V: Access<'a>>(
     };
     let path = format!("{path}/default");
     match (&p.ty, &d.value) {
-        // The host's null: the one default of an option of a type other than
-        // a scalar; no value of an option of a scalar type; and elsewhere a
-        // default that the function decides.
         (Some(ty), DefaultValue::Null) => {
-            match null_default(ty, observed.scalar_null(), name, &path)? {
-                Some(l) => p.default = Some(Box::new(l)),
-                None => p.decided_default = true,
-            }
+            let null = null_default(ty, name, &path)?;
+            p.default = Some(Box::new(null));
         }
         (Some(ty), value) if FileCall::is_of(ty) => {
             let call = match value {
@@ -784,8 +770,52 @@ fn has_literal(ty: &FieldType) -> bool {
     }
 }
 
+/// `(value, type) -> (type, literal?)?`: the type inside `optional()` or inside an atomic type
+/// that admits a missing value, with the literal of `value` where it is the absent or the
+/// missing value of `ty`; `None` for another type.
+fn without_value<'a, 't, V: Access<'a>>(
+    value: V,
+    ty: &'t FieldType,
+) -> Option<(&'t FieldType, Option<Literal>)> {
+    Some(match ty {
+        FieldType::Option { inner } => {
+            let none = value.is_absent_of(inner).then_some(Literal::Null);
+            (inner, none)
+        }
+        FieldType::AllowMissing { inner } if inner.is_scalar() => {
+            let is_missing = value.is_null_of(inner) || value.is_absent();
+            (inner, is_missing.then_some(Literal::Missing))
+        }
+        _ => return None,
+    })
+}
+
+/// The refusal of the default `value` at `path` of `name`, a missing value whose type is
+/// `optional(T)` of a `T` that admits none: `option_default`.
+fn missing_at_option<'a, V: Access<'a>>(
+    value: V,
+    ty: &FieldType,
+    path: &str,
+    name: &str,
+) -> Option<DeclError> {
+    let FieldType::Option { inner } = ty else {
+        return None;
+    };
+    let is_missing = inner.is_scalar() && !value.is_absent_of(inner) && value.is_null_of(inner);
+    is_missing.then(|| {
+        DeclError::of_kind(
+            path.to_string(),
+            DeclErrorKind::OptionDefault {
+                name: name.to_string(),
+                inner: inner.clone(),
+                missing: true,
+            },
+        )
+    })
+}
+
 /// The constant `value`, the default at `path` of the parameter `name`, as
-/// the literal of its type `ty`; a host's missing value is the null of an
+/// the literal of its type `ty`; a host's missing value is that of an
 /// atomic type that admits it.
 fn literal<'a, V: Access<'a>>(
     value: V,
@@ -794,10 +824,13 @@ fn literal<'a, V: Access<'a>>(
     path: &str,
     name: &str,
 ) -> Result<Literal, DeclError> {
-    if let Some(inner) = ty.nullable() {
-        return match absent_at(value, ty) {
-            true => Ok(Literal::Null),
-            false => literal(value, inner, lookup, path, name).map_err(DeclError::of_option),
+    if let Some(e) = missing_at_option(value, ty, path, name) {
+        return Err(e);
+    }
+    if let Some((inner, none)) = without_value(value, ty) {
+        return match none {
+            Some(l) => Ok(l),
+            None => literal(value, inner, lookup, path, name).map_err(DeclError::of_option),
         };
     }
     match ty {
@@ -838,6 +871,9 @@ pub(super) fn field_constant<'a, V: Access<'a>>(
     path: &str,
     name: &str,
 ) -> Result<Option<Box<Literal>>, DeclError> {
+    if let Some(e) = missing_at_option(value, ty, path, name) {
+        return Err(e);
+    }
     match constant_value(value, ty, lookup) {
         Ok((l, _)) => Ok(crate::ir::field_default(Some(Box::new(l)), ty)),
         Err(Unheld::Refused(e)) => Err(DeclError::default_refused(path, name, *e)),
@@ -855,10 +891,10 @@ pub(super) fn constant_value<'a, V: Access<'a>>(
     ty: &FieldType,
     lookup: &dyn TypeLookup,
 ) -> Result<(Literal, Vec<Change>), Unheld> {
-    if let Some(inner) = ty.nullable() {
-        return match absent_at(value, ty) {
-            true => Ok((Literal::Null, Vec::new())),
-            false => constant_value(value, inner, lookup),
+    if let Some((inner, none)) = without_value(value, ty) {
+        return match none {
+            Some(l) => Ok((l, Vec::new())),
+            None => constant_value(value, inner, lookup),
         };
     }
     let mut cache = RuleCache::new();
@@ -1361,7 +1397,6 @@ mod tests {
                 arg(option(integer()), Some(constant("NA", &missing, &[]))),
             ),
             of_arg("absent", arg(option(list), Some(null()))),
-            of_arg("decided", arg(typed(), Some(null()))),
             named("host", ParamValue::Default(expression("length(x)"))),
             of_arg("typed_host", arg(typed(), Some(expression("length(x)")))),
             named("untyped", ParamValue::Default(null())),
@@ -1374,12 +1409,16 @@ mod tests {
         assert_eq!(literal.columns_of.as_deref(), Some("x"));
         assert_eq!(full(&p[2]).default.as_deref(), Some(&Literal::Null));
         assert_eq!(full(&p[3]).default.as_deref(), Some(&Literal::Null));
-        assert!(full(&p[4]).decided_default);
-        for (i, text) in [(5, "length(x)"), (6, "length(x)"), (7, "NULL")] {
+        for (i, text) in [(4, "length(x)"), (5, "length(x)"), (6, "NULL")] {
             let h = full(&p[i]).host_default.as_ref().unwrap();
             assert_eq!((&*h.host, &*h.text), ("r", text));
         }
-        assert!(full(&p[8]).is_required());
+        assert!(full(&p[7]).is_required());
+        let e = built(
+            &[bare("x"), of_arg("n", arg(typed(), Some(null())))],
+            &["x"],
+        );
+        assert_eq!(e.unwrap_err()[0].code, "default_null");
     }
 
     #[test]

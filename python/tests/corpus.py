@@ -230,7 +230,7 @@ class Native:
             return self.sequence(element | {"kind": "posixct", "zone": zone}, instants)
         if not isinstance(x, list):
             return x
-        items = [self.field(element, v) for v in x]
+        items = [None if v is None else self.field(element, v) for v in x]
         if self.arrays and items:
             if element["kind"] == "double" and all(isinstance(v, float) for v in items):
                 return np.array(items, dtype=np.float64)
@@ -260,7 +260,10 @@ class Native:
 
     def field(self, t: dict[str, Any], x: Any) -> Any:
         if x is None:
-            return None
+            # The JSON null of a type that admits a missing value is that value, and one
+            # of another type the absent value.
+            within = t["inner"] if t.get("kind") == "option" else t
+            return r8.missing if within.get("allow_missing") else None
         if isinstance(x, Factor):
             if t["kind"] == "factor_open":
                 return {"levels": x.levels, "codes": x.codes}

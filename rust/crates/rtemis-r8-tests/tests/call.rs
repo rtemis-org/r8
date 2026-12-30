@@ -38,12 +38,9 @@ fn the_schema_of_arguments_states_each_parameter() {
     let p = &s["properties"];
     assert_eq!(p["x"]["description"], "The values.");
     assert_eq!(p["lo"]["default"], 0.0);
-    // A default that the function decides: no `default`, its rule in the
-    // description, the annotation, and a type that admits no null.
-    assert!(p["n"].get("default").is_none());
+    // An option whose default is `null`.
+    assert_eq!(p["n"]["default"], Value::Null);
     assert_eq!(p["n"]["description"], "The length of `x`.");
-    assert_eq!(p["n"]["x-r8"]["decided_default"], true);
-    assert_eq!(p["n"]["type"], "integer");
     assert_eq!(
         p["w"],
         json!({"anyOf": [{"$ref": "#/$defs/ns::Range"}, {"type": "null"}]})
@@ -125,13 +122,7 @@ fn null_at_a_parameter_of_no_option_suggests_omitting_it() {
             Some("omit `lo` to take its default".to_string())
         )
     );
-    assert_eq!(
-        suggestion("/arguments/n"),
-        (
-            "missing_value",
-            Some("omit `n`, whose value the function decides".to_string())
-        )
-    );
+    assert!(errors.iter().all(|e| e.path != "/arguments/n"));
     // A required parameter keeps the suggestion of its type.
     assert_ne!(
         suggestion("/arguments/hi").1,
@@ -148,10 +139,6 @@ fn null_at_a_parameter_of_no_option_suggests_omitting_it() {
     assert_eq!(
         message("/arguments/lo"),
         "`/lo` must be a number; omit `lo` to take its default."
-    );
-    assert_eq!(
-        message("/arguments/n"),
-        "`/n` must be an integer; omit `n`, whose value the function decides."
     );
 }
 
@@ -349,8 +336,8 @@ fn rules_over_parameters_without_a_constant_default_are_left_to_each_call() {
         "functions": [{"name": "f", "description": "", "params": [
             {"name": "x", "type": {"kind": "integer"}},
             {"name": "n", "type": {"kind": "integer"}, "default": 0},
-            {"name": "mtry", "type": {"kind": "integer"}, "decided_default": true,
-             "description": "The rule."}],
+            {"name": "mtry", "type": {"kind": "option", "inner": {"kind": "integer"}},
+             "default": null}],
           "rules": [{"invariant": {">": [{"val": ["x"]}, {"val": ["n"]}]}},
             {"invariant": {">": [{"val": ["mtry"]}, 0]}}]}]}));
     assert!(whole.is_empty(), "{whole:?}");

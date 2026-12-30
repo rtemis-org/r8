@@ -1117,14 +1117,22 @@ pub trait Access<'a>: Copy + 'a {
     /// omitted.
     fn is_omitted(self) -> bool;
 
-    /// The value is the missing value of `inner` with `allow_missing = true`:
-    /// [`Access::is_absent`], or, in a host whose one value of a scalar type holds a missing value of
-    /// its own, that missing value where `inner` is a scalar type
-    /// ([`FieldType::is_scalar`]): R's typed `NA`, or its logical `NA`.
-    /// [`absent_at`] reads it at a position of any type.
-    fn is_null_of(self, inner: &FieldType) -> bool {
+    /// The value is the absent value of `optional(inner)`: R's `NULL`, Python's `None`, an
+    /// omitted member, and JSON's `null` where `inner` admits no missing value. A form whose
+    /// [`Access::is_absent`] also holds for its missing value states the two apart.
+    fn is_absent_of(self, inner: &FieldType) -> bool {
         let _ = inner;
         self.is_absent()
+    }
+
+    /// The value is the missing value of `inner` with `allow_missing = true`: a missing
+    /// item of a sequence, and at one value JSON's `null`, or the missing value of the host's
+    /// own where `inner` is a scalar type ([`FieldType::is_scalar`]), such as R's typed `NA`
+    /// or its logical `NA`. A host's null, such as R's `NULL`, is absent and never missing.
+    /// [`state_at`] reads it at a position of any type.
+    fn is_null_of(self, inner: &FieldType) -> bool {
+        let _ = inner;
+        self.is_absent() && !self.is_omitted()
     }
 
     /// The value is a host's vector of missing values of no type of their
@@ -1952,13 +1960,43 @@ pub fn extra_columns<'a, A: Access<'a>, C: crate::ir::Column>(
     extra
 }
 
-/// Whether `v`, at a position of the type `ft`, is absent, or the one missing value of a
-/// type that admits it ([`Access::is_null_of`]).
-pub fn absent_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> bool {
+/// What stands at a position of a type ([`state_at`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    /// Nothing: a field, a parameter, or a result that was not given.
+    Absent,
+    /// The one missing value of an atomic type that admits it.
+    Missing,
+    /// A value.
+    Value,
+}
+
+/// `(v, type) -> state`: what `v`, a valid value of the type `ft`, holds. A null that a host
+/// holds at an atomic type which admits a missing value, such as Python's `None` as the value
+/// of a map, reads as missing.
+pub fn state_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> State {
     match ft {
-        FieldType::AllowMissing { inner } => v.is_null_of(inner),
-        _ => v.is_absent(),
+        FieldType::Option { inner } => match v.is_absent_of(inner) {
+            true => State::Absent,
+            false => state_at(v, inner),
+        },
+        FieldType::AllowMissing { inner } if inner.is_scalar() => {
+            match v.is_null_of(inner) || v.is_absent() {
+                true => State::Missing,
+                false => State::Value,
+            }
+        }
+        _ => match v.is_absent() {
+            true => State::Absent,
+            false => State::Value,
+        },
     }
+}
+
+/// Whether `v`, at a position of the type `ft`, is absent or the one missing value of its
+/// type ([`state_at`]).
+pub fn absent_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> bool {
+    state_at(v, ft) != State::Value
 }
 
 /// Whether `v`, the member of the field `f`, takes the field's default: a
@@ -2788,6 +2826,11 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 .is_none_or(Node::is_null),
             _ => self.val().is_none_or(Node::is_null),
         }
+    }
+
+    /// A `null` is the missing value of a type that admits one, and absent otherwise.
+    fn is_absent_of(self, inner: &FieldType) -> bool {
+        self.is_omitted() || (self.is_absent() && !inner.is_missing_whole())
     }
 
     fn logical(self) -> Read<bool> {

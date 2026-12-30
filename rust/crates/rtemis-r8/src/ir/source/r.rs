@@ -120,7 +120,7 @@ pub enum SourceError {
     /// declaration calls do not take: a declaration's extensions or
     /// supertraits, a field's `inherited_from`, a method's rules,
     /// `stochastic`, and `has_default_impl`, and a parameter's
-    /// `host_default`, `decided_default`, `compute`, and `columns_of`.
+    /// `host_default`, `compute`, and `columns_of`.
     Members {
         /// The qualified name of the declaration.
         declaration: Option<String>,
@@ -314,7 +314,7 @@ impl SourceContext<'_> {
             return Ok(format!("{}@{}", self.refs.type_ref(tn)?, r_name(v)));
         }
         // R's `NA` is the missing value of every atomic type.
-        if base.is_scalar() && matches!(l, Literal::Null) {
+        if matches!(l, Literal::Missing) {
             return Ok("NA".to_string());
         }
         let refused = |cause| SourceError::Default {
@@ -643,7 +643,7 @@ pub fn default_source(
     context: DefaultContext,
 ) -> Result<String, DefaultUnwritable> {
     match (context, l, ty) {
-        (DefaultContext::Parameter, Literal::Null, ty) if ty.nullable().is_some() => {
+        (DefaultContext::Parameter, Literal::Null, FieldType::Option { .. }) => {
             Ok("NULL".to_string())
         }
         _ => (RSyntax.literal(l, ty, &|_, _| None, true)).ok_or(DefaultUnwritable::NoLiteral),
@@ -1043,7 +1043,7 @@ pub fn enum_source(
 /// the first member of `m`, or of one of its parameters, that R's
 /// declaration calls do not take: a method's rules, its `ensures`,
 /// `stochastic`, and `has_default_impl`, unless `params_only`, and a parameter's
-/// `host_default`, `decided_default`, `compute`, and `columns_of`
+/// `host_default`, `compute`, and `columns_of`
 /// (`members_not_renderable`, naming the method and the parameter).
 fn method_members(m: &MethodDef, q: &str, params_only: bool) -> Result<(), SourceError> {
     let refused = |param: Option<&str>, present: Vec<&str>| SourceError::Members {
@@ -1069,7 +1069,6 @@ fn method_members(m: &MethodDef, q: &str, params_only: bool) -> Result<(), Sourc
         let ParamDef::Full(p) = p else { continue };
         let present: Vec<&str> = [
             p.host_default.is_some().then_some("host_default"),
-            p.decided_default.then_some("decided_default"),
             p.compute.is_some().then_some("compute"),
             p.columns_of.is_some().then_some("columns_of"),
         ]
@@ -2382,11 +2381,7 @@ mod tests {
             "The method `scaled` of `ns::Figure` declares `rules`, `ensures`, `has_default_impl`, which \
              the R declaration calls do not take."
         );
-        for (member, set) in [
-            ("host_default", 0),
-            ("decided_default", 1),
-            ("columns_of", 2),
-        ] {
+        for (member, set) in [("host_default", 0), ("columns_of", 1)] {
             let mut t = figure.clone();
             let ParamDef::Full(p) = &mut t.methods[1].params[1] else {
                 panic!("a typed parameter")
@@ -2398,7 +2393,6 @@ mod tests {
                         text: "1".into(),
                     })
                 }
-                1 => p.decided_default = true,
                 _ => p.columns_of = Some("x".into()),
             }
             assert_eq!(

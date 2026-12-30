@@ -439,13 +439,13 @@ impl<'a> Access<'a> for PyView<'a> {
         !self.is_missing_member() && (self.0.is_absent() || is_item && self.read(Node::is_nan))
     }
 
-    /// `r8.missing` is the missing value of the option of a scalar type alone; that of
-    /// another option is `None`. A `NaN` is one where the type is no double, which holds
-    /// it with its reason.
+    /// `r8.missing` is the missing value of a scalar type alone, and `None` is one only as an
+    /// item of a sequence. A `NaN` is one where the type is no double, which holds it with
+    /// its reason.
     fn is_null_of(self, inner: &FieldType) -> bool {
         self.read(|n| match n {
             Node::Missing | Node::Float(_) => n.is_missing_of(inner),
-            _ => self.is_absent(),
+            _ => matches!(self.0, JsonOf::Cell(..)) && self.is_absent(),
         })
     }
 

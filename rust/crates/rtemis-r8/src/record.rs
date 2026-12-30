@@ -681,6 +681,7 @@ pub(crate) fn w_literal(w: &mut W, l: &crate::ir::Literal) {
     }
     match l {
         L::Null => w.u8(0),
+        L::Missing => w.u8(20),
         L::Logical(false) => w.u8(1),
         L::Logical(true) => w.u8(2),
         L::Integer(x) => {
@@ -1320,7 +1321,6 @@ fn w_param(w: &mut W, p: &ParamDef) {
             ty,
             default,
             host_default,
-            decided_default,
             compute,
             description,
             columns_of,
@@ -1332,8 +1332,7 @@ fn w_param(w: &mut W, p: &ParamDef) {
                 | u8::from(default.is_some()) << 2
                 | u8::from(host_default.is_some()) << 3
                 | u8::from(compute.is_some()) << 4
-                | u8::from(columns_of.is_some()) << 5
-                | u8::from(*decided_default) << 6);
+                | u8::from(columns_of.is_some()) << 5);
             if let Some(t) = ty {
                 w_type(w, t);
             }
@@ -1838,6 +1837,7 @@ pub(crate) fn r_literal(r: &mut R) -> Res<crate::ir::Literal> {
                 ty: r.qn()?,
                 value: Box::new(r_literal(r)?),
             },
+            20 => L::Missing,
             t => return Err(RecordError::Tag("literal", t)),
         })
     })
@@ -2419,7 +2419,7 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
         0 => ParamDef::Name(r.str()?.to_owned()),
         1 => {
             let name = r.str()?.to_owned();
-            let f = r.flags(0b111_1111, "parameter")?;
+            let f = r.flags(0b11_1111, "parameter")?;
             let ty = if f & 2 != 0 { Some(r_type(r)?) } else { None };
             let default = if f & 4 != 0 {
                 Some(Box::new(r_literal(r)?))
@@ -2447,7 +2447,6 @@ fn r_param(r: &mut R) -> Res<ParamDef> {
                 ty,
                 default,
                 host_default,
-                decided_default: f & 64 != 0,
                 compute,
                 description,
                 columns_of,
@@ -2906,6 +2905,7 @@ mod tests {
                 ty: QualifiedName::new(Name::new("t").unwrap(), Name::new("T").unwrap()),
                 value: Box::new(L::Record(Box::new([]))),
             },
+            L::Missing,
         ];
         for (t, lit) in tags.iter().enumerate() {
             let bytes = literal_bytes(lit);
@@ -2941,8 +2941,8 @@ mod tests {
         );
         assert_eq!(literal_of_bytes(&[0, 0]), Err(RecordError::Trailing));
         assert_eq!(
-            literal_of_bytes(&[20]),
-            Err(RecordError::Tag("literal", 20))
+            literal_of_bytes(&[21]),
+            Err(RecordError::Tag("literal", 21))
         );
         assert_eq!(literal_of_bytes(&[12, 2, 0]), Err(RecordError::Truncated));
         assert_eq!(

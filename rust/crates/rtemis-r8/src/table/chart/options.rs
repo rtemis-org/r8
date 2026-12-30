@@ -633,7 +633,6 @@ fn param(name: &str, ty: Option<FieldType>, description: &str) -> Param {
         ty,
         default: None,
         host_default: None,
-        decided_default: false,
         compute: None,
         description: description.into(),
         columns_of: None,

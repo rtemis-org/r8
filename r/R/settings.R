@@ -2,8 +2,8 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# R8's settings: the values that R8's functions take where an argument whose
-# default the function decides is `NULL`, and the settings of the session that
+# R8's settings: the values that R8's functions take where an optional
+# argument is `NULL`, and the settings of the session that
 # no argument takes, such as `string_writes`. The core holds the list of settings
 # and R's sources of each, in order (rtemis_r8::settings); the binding reads
 # the sources (src/rust/src/settings.rs), the environment variables once, as R8

@@ -11,7 +11,9 @@
 use std::fmt::Display;
 
 use crate::access::Access;
+use crate::diagnostic::call::{CallExpr, field_type};
 use crate::diagnostic::tables::{TableRefusal, Taking};
+use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::ir::{ColumnDef, RuleDef};
 use crate::metadata::{TableMetadata, differing_units};
 use crate::name_index::NameIndex;
@@ -610,6 +612,35 @@ pub fn computed_type_problem(
     })
 }
 
+/// `(name, held, given, syntax) -> column_type_changed`: the refusal of the cells of the type
+/// `given` that a call sets as the column `name` of the type `held`, which the table's type
+/// does not declare. The suggestion is the argument `types` that gives the column their type;
+/// it admits missing values where `given` does.
+pub fn cells_type_problem(
+    name: &str,
+    held: &crate::ir::FieldType,
+    given: &crate::ir::FieldType,
+    s: &dyn crate::problem::Syntax,
+) -> Diagnostic {
+    let kind = |t: &crate::ir::FieldType| {
+        crate::ir::notation::column_notation(t.split_missing().0, true, s)
+    };
+    let headline = format!(
+        "{} must be {}, the type of its column, not {}.",
+        s.name(name),
+        kind(held),
+        kind(given)
+    );
+    let code = "column_type_changed";
+    let mut d = Diagnostic::new(code, Kind::Value, Severity::Error, headline);
+    d.suggestions = field_type(given)
+        .map(|ty| s.argument("types", &CallExpr::record([(name, ty)])))
+        .map(|types| Suggestion::words(format!("to change the column's type, add `{types}`")))
+        .into_iter()
+        .collect();
+    d
+}
+
 #[cfg(test)]
 mod computed_type_tests {
     use super::*;
@@ -622,6 +653,26 @@ mod computed_type_tests {
         let p = computed_type_problem("age", &int, &dbl, Numbers::Data, false).expect("a problem");
         assert_eq!(p.code, "column_type_changed");
         assert!(computed_type_problem("age", &int, &int, Numbers::Data, false).is_none());
+    }
+
+    /// The refusal of cells of another type, and its suggestion, in the syntax of each host.
+    #[test]
+    fn cells_of_another_type_name_the_argument_that_gives_it() {
+        use crate::problem::{PythonSyntax, RSyntax, Syntax};
+        let double = FieldType::Double(Default::default());
+        let missing = crate::ir::build::with_missing(double.clone(), true);
+        let text = |given: &FieldType, s: &dyn Syntax| {
+            cells_type_problem("bmi", &FieldType::Logical, given, s).render(s)
+        };
+        assert_eq!(
+            text(&double, &PythonSyntax),
+            "`bmi` must be logical, the type of its column, not double. [column_type_changed]\n  \
+             Suggestion: to change the column's type, add `types={\"bmi\": r8.type_double()}`"
+        );
+        assert!(
+            text(&missing, &RSyntax)
+                .ends_with("add `types = list(bmi = type_double(allow_missing = TRUE))`")
+        );
     }
 
     /// The suggestion for an integer constant that marks its kind writes it as a

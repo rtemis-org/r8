@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use super::{Cell, OwnedDense, OwnedList, OwnedMap, OwnedSparse, OwnedTree, OwnedValue};
 use super::{Refused, Within, check_length};
-use crate::access::{Access, Dimnames, Form, HostZone, Indices, Unnamed, absent_at, concrete};
+use crate::access::{
+    Access, Dimnames, Form, HostZone, Indices, State, Unnamed, concrete, state_at,
+};
 use crate::ir::{Column, ColumnDef, FieldDef, FieldType, IntegerType, LiteralRef, TypeDef};
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
@@ -48,12 +50,10 @@ impl Cell {
         {
             return Ok(held);
         }
-        if absent_at(v, ty) {
-            // R's `NA` at one value is present and missing.
-            return Ok(match v.is_absent() {
-                true => Cell::Absent,
-                false => Cell::Missing,
-            });
+        match state_at(v, ty) {
+            State::Absent => return Ok(Cell::Absent),
+            State::Missing => return Ok(Cell::Missing),
+            State::Value => {}
         }
         Ok(match ty {
             FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
@@ -183,7 +183,7 @@ pub(super) fn member<'a, A: Access<'a>>(
         Some(d) if crate::access::takes_default(x, f) => {
             Cell::of(LiteralRef::new(d), &f.ty, within)
         }
-        _ if x.is_omitted() && f.ty.nullable().is_none() => {
+        _ if x.is_omitted() && f.is_required() => {
             Err(other(&format!("given for the field `{}`", f.name)))
         }
         _ => Cell::of(x, &f.ty, within),

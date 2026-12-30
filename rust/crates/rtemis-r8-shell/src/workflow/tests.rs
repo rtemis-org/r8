@@ -195,7 +195,7 @@ fn a_workflow_enters_the_declarations_in_place_of_its_earlier_one() {
     let mut session = Session::new();
     let text = "workflow align(reads: File(format = \"fastq\"), n: integer = 4, \
                 cutoff: double = 1, note: string(allow_missing = true) = missing, \
-                sites: Array<string> = [\"a\", \"b\"], dose: optional(Array<double>) = missing) \
+                sites: Array<string> = [\"a\", \"b\"], dose: optional(Array<double>) = nothing) \
                 -> File {\n  program(\"minimap2\", [\"-t\", n, reads], stdout = output_file(\"a.sam\"))\n}";
     for text in [text.to_string(), text.replace("= 4", "= 8")] {
         let out = declared(&text, &session).unwrap_or_else(|e| panic!("{e:?}"));
@@ -213,7 +213,7 @@ fn a_workflow_enters_the_declarations_in_place_of_its_earlier_one() {
     assert_eq!(default(0), None);
     assert_eq!(default(1), Some(Literal::Integer(8)));
     assert!(matches!(default(2), Some(Literal::Double(x)) if x.get() == 1.0));
-    assert_eq!(default(3), Some(Literal::Null));
+    assert_eq!(default(3), Some(Literal::Missing));
     assert_eq!(default(5), Some(Literal::Null));
 }
 
@@ -363,16 +363,27 @@ fn a_browser_writes_no_line_for_a_terminal() {
     );
 }
 
-/// The option of a type of one value is refused with the type that admits a missing value.
+/// The default of an optional parameter is `nothing`, the absent value, and a missing value is
+/// refused, for a string and for a file.
 #[test]
-fn an_option_of_one_value_is_refused_with_its_type() {
-    let text = "workflow w(label: optional(string) = missing) -> File {\n\
-                program(\"a\", [label], stdout = output_file(\"a\"))\n}";
-    let failure = Session::new().run(text, &mut Transcript::default());
-    let error = failure.expect_err("refused").error;
-    assert_eq!(error.code, "option_atomic");
-    let says = format!("{:?}", error.suggestions);
-    assert!(says.contains("string(allow_missing = true)"), "{says}");
+fn an_optional_parameter_takes_no_missing_value_as_its_default() {
+    let refused = |ty: &str| {
+        let text = format!(
+            "workflow w(label: optional({ty}) = missing) -> File {{\n\
+             program(\"a\", [label], stdout = output_file(\"a\"))\n}}"
+        );
+        let failure = Session::new().run(&text, &mut Transcript::default());
+        let error = failure.expect_err("refused").error;
+        format!("{} {:?}", error.headline, error.suggestions)
+    };
+    assert_eq!(
+        refused("string"),
+        "The default of `label` must be `nothing`, because its type is `optional(string)`; leave the default out, or write the type as `string(allow_missing = true)` to keep the default. []"
+    );
+    assert_eq!(
+        refused("File"),
+        "The parameter `label` must have no default other than `nothing`, because its type is `optional(File)`; leave the default out, and give the file when the function is called. []"
+    );
 }
 
 /// `format_shell()` gives a file of the session by its whole path, also where it begins the

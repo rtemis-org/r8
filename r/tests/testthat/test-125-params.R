@@ -42,7 +42,7 @@ test_that("the IR of parameters holds types, constant, decided, and host default
       params(
         x,
         tol = arg(type_double(min = 0), 1e-3),
-        n = arg(type_integer(), NULL, description = "The length of `x`."),
+        n = arg(optional(type_integer()), description = "The length of `x`."),
         ids = arg(type_vec(type_integer()), c(1L, -2L)),
         weights = arg(optional(type_vec(type_double())), NULL),
         label = arg(type_character(allow_missing = TRUE)),
@@ -57,14 +57,19 @@ test_that("the IR of parameters holds types, constant, decided, and host default
   expect_identical(ir[[1L]], "x")
   expect_identical(ir[[2L]][["type"]][["min"]], 0)
   expect_identical(ir[[2L]][["default"]], 0.001)
-  # `NULL` at a type that holds no `NULL`: the function decides the value.
-  expect_true(ir[[3L]][["decided_default"]])
-  expect_identical(ir[[3L]][["description"]], "The length of `x`.")
-  expect_false(any(c("default", "host_default") %in% names(ir[[3L]])))
+  expect_identical(
+    ir[[3L]],
+    list(
+      name = "n",
+      type = list(kind = "option", inner = list(kind = "integer")),
+      default = NULL,
+      description = "The length of `x`."
+    )
+  )
   expect_identical(ir[[4L]][["default"]], list(1L, -2L))
-  # The default `null` of an option is a member of the IR, written `NULL` for
-  # an option of a vector and `NA` for an option of a scalar; a required
-  # parameter has none.
+  # The default `null` of an option is a member of the IR, written `NULL`, and
+  # so is the missing value of a type that admits it, written `NA`; a
+  # required parameter has none.
   expect_true("default" %in% names(ir[[5L]]))
   expect_null(ir[[5L]][["default"]])
   expect_true("default" %in% names(ir[[8L]]))
@@ -439,11 +444,19 @@ test_that("a constant default is checked against its type at the declaration", {
     generic("f1", params(x, n = arg(type_integer(min = 0L), -1L))),
     "declaration_failed"
   )
-  # A default that the function decides states its rule in a description.
-  refused(
+  # `NULL` is the default of `optional()` alone, of any type.
+  e <- refused(
     generic("f1", params(x, n = arg(type_integer(), NULL))),
     "declaration_failed"
   )
+  expect_match(
+    conditionMessage(e),
+    "leave `default` out, or write the type as `optional(type_integer())` [default_null]",
+    fixed = TRUE
+  )
+  expect_no_error(declare_in("par4", {
+    generic("f0", params(x, n = arg(optional(type_integer()), NULL)))
+  }))
   # The missing value of an option of a scalar is `NA`. The problem names
   # the parameter.
   e <- refused(
@@ -521,7 +534,7 @@ test_that("a constant default is checked against its type at the declaration", {
   )
   expect_match(
     conditionMessage(e),
-    "if (is.null(d)) d <- as.Date(\"2026-01-01\")",
+    "write `arg(optional(type))`, and `if (is.null(d)) d <- as.Date(\"2026-01-01\")` in the body",
     fixed = TRUE
   )
   g <- declare_in("par4", {
@@ -532,8 +545,7 @@ test_that("a constant default is checked against its type at the declaration", {
         w = arg(type_double(), -Inf),
         v = arg(type_vec(type_double(allow_missing = TRUE)), c(1, NA)),
         h = arg(
-          host_class("function"),
-          NULL,
+          optional(host_class("function")),
           description = "The function to apply; `identity` where omitted."
         )
       )
@@ -542,7 +554,8 @@ test_that("a constant default is checked against its type at the declaration", {
   ir <- method_ir(g)[["params"]]
   expect_identical(ir[[2L]][["default"]], "-Infinity")
   expect_identical(ir[[3L]][["default"]], list(1, NULL))
-  expect_true(ir[[4L]][["decided_default"]])
+  expect_identical(ir[[4L]][["type"]][["kind"]], "option")
+  expect_true("default" %in% names(ir[[4L]]))
 })
 
 test_that("a rule over constant defaults is checked at the declaration", {
@@ -609,8 +622,8 @@ test_that("a rule over constant defaults is checked at the declaration", {
     "- the defaults violate rule 2 at",
     at = "/rules/1"
   )
-  # A rule that reads a required parameter, or a default that the function
-  # decides, is checked at each call; a rule that holds over the defaults
+  # A rule that reads a required parameter, or one that a call may leave
+  # out, is checked at each call; a rule that holds over the defaults
   # passes the declaration.
   f <- declare_in("par5", {
     new_function(
@@ -618,7 +631,7 @@ test_that("a rule over constant defaults is checked at the declaration", {
       function(
         x = arg(type_integer()),
         n = arg(type_integer(), 0L),
-        k = arg(type_integer(), NULL, description = "The value of `x`."),
+        k = arg(optional(type_integer()), description = "The value of `x`."),
         seed = arg(type_integer(allow_missing = TRUE), NA)
       ) {
         x
@@ -635,7 +648,7 @@ scenario(
   "a default that violates the function's own rule is refused at the declaration",
   situation = "A package author declares `n_trees = arg(type_integer(), 0L)` with `rule(n_trees > 0)`, meaning to change the default later, and installs the package.",
   risk = "The package installs and loads, and every call of a user that omits `n_trees` fails with an error about an argument the user did not give.",
-  result = "The declaration is refused with an error that names the rule, the default's value, and the parameter whose default to change; a rule that reads a required parameter, or a default that the function decides, is checked at each call.",
+  result = "The declaration is refused with an error that names the rule, the default's value, and the parameter whose default to change; a rule that reads a required parameter, or one of `optional()`, is checked at each call.",
   code = {
     e <- expect_error(
       declare_in("par5", {

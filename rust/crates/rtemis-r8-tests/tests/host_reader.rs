@@ -186,18 +186,16 @@ fn the_host_s_null_is_the_default_of_an_option_that_its_null_spells() {
         inner: Box::new(named("pkg::S")),
     };
     assert_eq!(
-        null_default(&list, false, "n", "/params/0/default").expect("a null"),
-        Some(Literal::Null)
+        null_default(&list, "n", "/params/0/default").expect("a null"),
+        Literal::Null
     );
+    let e = null_default(&FieldType::Logical, "n", "/params/0/default").expect_err("no null");
     assert_eq!(
-        null_default(&scalar, true, "n", "/params/0/default").expect("a null"),
-        Some(Literal::Null)
+        e.message_in(&RSyntax),
+        "the default of `n` must be a value of its type, not `NULL`; leave `default` out, or write \
+         the type as `optional(type_logical())`"
     );
-    assert_eq!(
-        null_default(&FieldType::Logical, false, "n", "/params/0/default").expect("decided"),
-        None
-    );
-    let e = null_default(&scalar, false, "n", "/params/0/default").expect_err("R's NULL");
+    let e = null_default(&scalar, "n", "/params/0/default").expect_err("R's NULL");
     assert_eq!(
         (e.code, e.path.as_str()),
         ("default_null", "/params/0/default")

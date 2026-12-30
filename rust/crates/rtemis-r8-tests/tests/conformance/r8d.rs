@@ -98,11 +98,24 @@ impl Tagged<'_> {
     }
 }
 
+/// `x`, or `null` where it is the missing value of `Tagged::missing()`.
+fn missing_as_null(x: Value) -> Value {
+    match x.get("$missing") {
+        Some(_) => Value::Null,
+        None => x,
+    }
+}
+
 impl Build for Tagged<'_> {
     type Value = Value;
 
     fn absent(&mut self) -> Result<Value, R8dError> {
         Ok(Value::Null)
+    }
+
+    /// `{"$missing": true}`, which the value that holds it writes as `null` ([`missing_as_null`]).
+    fn missing(&mut self, _: &FieldType) -> Result<Value, R8dError> {
+        Ok(json!({"$missing": true}))
     }
 
     fn vector(&mut self, cells: Cells<'_>) -> Result<Value, R8dError> {
@@ -188,7 +201,7 @@ impl Build for Tagged<'_> {
     }
 
     fn put(&mut self, list: &mut Value, i: usize, x: Value) -> Result<(), R8dError> {
-        list[i] = x;
+        list[i] = missing_as_null(x);
         Ok(())
     }
 
@@ -365,10 +378,12 @@ impl Build for Tagged<'_> {
             }
             _ => &[],
         };
-        // Every field is a member: `null` at an option is its missing value,
-        // and an omitted member would take the field's default.
+        // Every field is a member, as an omitted one would take the field's default, save an
+        // absent one where `null` is the missing value.
         for (f, x) in declared.iter().zip(values) {
-            m.insert(f.name.to_string(), x);
+            if !(x.is_null() && f.ty.holds_both()) {
+                m.insert(f.name.to_string(), missing_as_null(x));
+            }
         }
         Ok(Value::Object(m))
     }

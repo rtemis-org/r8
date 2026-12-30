@@ -106,7 +106,19 @@ impl<'a> Access<'a> for LiteralRef<'a> {
     const POSITION_BASE: i64 = 0;
 
     fn is_absent(self) -> bool {
+        match self {
+            LiteralRef::Of(l) => !l.is_value(),
+            LiteralRef::Items(_) => false,
+            LiteralRef::Omitted => true,
+        }
+    }
+
+    fn is_absent_of(self, _: &FieldType) -> bool {
         matches!(self, LiteralRef::Of(Literal::Null) | LiteralRef::Omitted)
+    }
+
+    fn is_null_of(self, _: &FieldType) -> bool {
+        matches!(self, LiteralRef::Of(Literal::Missing))
     }
 
     fn is_omitted(self) -> bool {
@@ -264,7 +276,7 @@ impl<'a> Access<'a> for LiteralRef<'a> {
                 let mut problems = Vec::new();
                 for (i, x) in xs.iter().enumerate() {
                     match x {
-                        Literal::Null => codes.push(MISSING_CODE),
+                        Literal::Null | Literal::Missing => codes.push(MISSING_CODE),
                         Literal::Character(s) => {
                             let k = match levels.iter().position(|l| l == &**s) {
                                 Some(k) => k,

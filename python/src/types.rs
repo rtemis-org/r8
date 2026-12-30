@@ -388,11 +388,7 @@ fn built(function: &str, given: &Bound<'_, PyDict>, x: &Read) -> Result<ir::Fiel
         "R8::type_matrix" => build::matrix(element()?, nrow, ncol),
         "R8::type_sparse_matrix" => build::sparse_matrix(element()?, nrow, ncol),
         "R8::type_array" => build::array(element()?, x.numbers("dim").as_deref()),
-        "R8::optional" => {
-            let inner = element()?;
-            build::check_option(&inner)?;
-            build::option(inner)
-        }
+        "R8::optional" => build::option(element()?),
         f => unreachable!("`{f}`"),
     }
 }

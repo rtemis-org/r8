@@ -657,11 +657,8 @@ impl Argument<'_> {
             // A parameter of `optional(T)` without a stated default takes
             // `NULL`, so that `arg(optional(T))` and `arg(optional(T), NULL)`
             // are one declaration. A host other than R states its default.
-            let whole = self
-                .objects
-                .ty
-                .is_some_and(crate::fieldtype::is_whole_option);
-            whole.then(nil)
+            let option = self.objects.ty.is_some_and(crate::fieldtype::is_option);
+            option.then(nil)
         });
         let typed = ty.is_some();
         ParamValue::Arg(Box::new(ArgSpec {
@@ -1005,17 +1002,15 @@ pub(crate) fn own_params(
     Ok(out)
 }
 
-/// The formal of the parameter `p`: its default in its stored form, `NULL` for
-/// one that the function decides, and none for a parameter without a default.
+/// The formal of the parameter `p`: its default in its stored form, and none for a parameter without a default.
 fn own_formal(p: &Param, lookup: &dyn TypeLookup) -> extendr_api::Result<Robj> {
     Ok(match (&p.default, &p.ty) {
         (Some(l), Some(FieldType::AllowMissing { inner }))
-            if **l == Literal::Null && inner.is_scalar() =>
+            if **l == Literal::Missing && inner.is_scalar() =>
         {
             crate::construct::missing_formal(inner)
         }
         (Some(l), Some(ty)) => crate::literal::decode(l, ty, lookup)?,
-        _ if p.decided_default => ().into(),
         _ => match p.host_default.as_ref().map(|d| &*d.text) {
             Some("TRUE") => true.into(),
             Some("FALSE") => false.into(),

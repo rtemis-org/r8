@@ -285,7 +285,7 @@ fn a_functions_own_digest_is_pinned() {
     );
     assert_eq!(
         function_own_digest(&f).hex(),
-        "fbac41446352e3eda75da610108d716714c489cd63a282695a4c9976cc37c3bc"
+        "feb62e679775419544fc89717ea77bbe1878086ff3fbea5a3caa21d5794d480c"
     );
 }
 
@@ -323,7 +323,7 @@ fn the_digest_of_a_methods_formals_is_pinned() {
     let first = digest(json!([x, k(10, 1)]), json!({}));
     assert_eq!(
         first,
-        "c11824a85fd1226b1b2b855398c3b0fe271b699f0d51b750908a5c1107d4a5eb"
+        "3711f4220277754ed5533aefde626aeb6ea64f0d5bf359935b4c53dd2fdaac96"
     );
     let typed = json!({"return_type": {"kind": "double"}, "description": "Text."});
     assert_eq!(first, digest(json!([x, k(100, 1)]), typed));

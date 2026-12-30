@@ -756,7 +756,7 @@ impl RFunctions<'_> {
             return Ok(Vec::new());
         };
         // The closure evaluates the defaults that it declares.
-        let given = |a: &Argument<'_>| !matches!(a, Argument::Default(_) | Argument::Decided);
+        let given = |a: &Argument<'_>| !matches!(a, Argument::Default(_));
         let params: Vec<&str> = first
             .iter()
             .filter(|(_, a)| given(a))
@@ -809,7 +809,7 @@ impl RFunctions<'_> {
                     Argument::Constant(c) => {
                         set(unsafe { constant_of(c).map_err(|m| fail(k, m))?.get() });
                     }
-                    Argument::Default(_) | Argument::Decided => {}
+                    Argument::Default(_) => {}
                 }
                 j += 1;
             }
@@ -994,8 +994,6 @@ impl RFunctions<'_> {
                     unsafe { SET_VECTOR_ELT(fixed, i as R_xlen_t, v.get()) };
                     Given::Fixed
                 }
-                // The list holds `NULL`, which the body receives.
-                Argument::Decided => Given::Fixed,
                 Argument::Default(d) => {
                     let Some(ty) = def.params[i].ty() else {
                         return Ok(Native::Absent);

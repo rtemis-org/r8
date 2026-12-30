@@ -69,17 +69,6 @@ pub enum SignatureMismatch {
         /// The declared type.
         declared: Option<FieldType>,
     },
-    /// The parameter `name`, whose value the function decides where a call
-    /// omits it, is of the type `stated`, and compiled code takes it as an
-    /// option of `declared` without its constraints.
-    DecidedParamType {
-        /// The parameter.
-        name: String,
-        /// The type that compiled code states.
-        stated: Option<FieldType>,
-        /// The declared type.
-        declared: FieldType,
-    },
     /// The default `stated` of the parameter `name`, of the type `ty`, is not
     /// the declared default.
     Default {
@@ -152,18 +141,10 @@ impl SignatureMismatch {
                 type_text(stated.as_ref(), s),
                 type_text(declared.as_ref(), s)
             ),
-            SignatureMismatch::DecidedParamType {
-                name,
-                stated,
-                declared,
-            } => format!(
-                "its parameter `{name}` is {}, and in the declaration {}, whose value the function decides where a call omits it",
-                type_text(stated.as_ref(), s),
-                type_text(Some(&FieldType::of_option(bare(declared))), s)
-            ),
             SignatureMismatch::Default { name, stated, ty } => {
                 let text = match (stated, ty) {
                     (Literal::Null, _) => s.shown(&Shown::Absent),
+                    (Literal::Missing, _) => s.missing_value().to_string(),
                     (l, Some(t)) => literal_text(l, t, &NoLookup, s),
                     (l, None) => l.kind().to_string(),
                 };
@@ -310,13 +291,11 @@ fn check_param_list(
         if name == "..." {
             continue;
         }
-        // A parameter whose value the function decides receives the host's
-        // null where a call omits it, which compiled code takes as an option
-        // of the declared type.
-        let decided = matches!(w, ParamDef::Full(q) if q.decided_default);
         let same = match (h.ty(), w.ty()) {
-            (Some(h), Some(w)) if decided => {
-                (h.nullable()).is_some_and(|inner| *inner == *w || *inner == bare(w))
+            // Compiled code takes an option of one value as `Option<T>`, whose
+            // stated type admits a missing value.
+            (Some(FieldType::AllowMissing { inner: h }), Some(FieldType::Option { inner: w })) => {
+                h == w || **h == bare(w)
             }
             (Some(h), Some(w)) => h == w || *h == bare(w),
             (Some(_), None) => false,
@@ -324,17 +303,10 @@ fn check_param_list(
             (None, None) => true,
         };
         if !same {
-            out.push(match w.ty() {
-                Some(t) if decided => SignatureMismatch::DecidedParamType {
-                    name: name.into(),
-                    stated: h.ty().cloned(),
-                    declared: t.clone(),
-                },
-                _ => SignatureMismatch::ParamType {
-                    name: name.into(),
-                    stated: h.ty().cloned(),
-                    declared: w.ty().cloned(),
-                },
+            out.push(SignatureMismatch::ParamType {
+                name: name.into(),
+                stated: h.ty().cloned(),
+                declared: w.ty().cloned(),
             });
             continue;
         }
@@ -654,7 +626,10 @@ mod tests {
         let yes = stated(FieldType::Logical, Literal::Logical(true));
         assert_eq!(yes.text(&RSyntax), clause("TRUE"));
         assert_eq!(yes.text(&Neutral), clause("true"));
-        let absent = stated(FieldType::of_option(FieldType::Logical), Literal::Null);
+        let absent = stated(
+            crate::ir::build::option(FieldType::Logical).expect("an option"),
+            Literal::Null,
+        );
         assert_eq!(absent.text(&RSyntax), clause("NULL"));
         assert_eq!(found(by(json!(1)), none()).len(), 1);
     }
@@ -850,14 +825,13 @@ mod tests {
     }
 
     #[test]
-    fn a_function_body_takes_a_decided_parameter_as_an_option() {
+    fn a_function_body_takes_an_optional_value_as_an_option() {
         let want = json!({
             "name": "f",
             "params": [{
                 "name": "k",
-                "type": {"kind": "integer", "min": 1},
-                "decided_default": true,
-                "description": "The count.",
+                "type": {"kind": "option", "inner": {"kind": "integer", "min": 1}},
+                "default": null,
             }],
         });
         let option = json!({
@@ -868,9 +842,7 @@ mod tests {
         let plain = json!({"name": "f", "params": [{"name": "k", "type": {"kind": "integer"}}]});
         assert_eq!(
             function_found(plain, want),
-            [
-                "its parameter `k` is integer, and in the declaration integer or NA, whose value the function decides where a call omits it"
-            ]
+            ["its parameter `k` is integer, and in the declaration optional integer [1, Inf)"]
         );
     }
 

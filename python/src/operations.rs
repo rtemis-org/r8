@@ -35,7 +35,7 @@ use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
 use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 
-use crate::capture::{Node, Zone};
+use crate::capture::{Cells, Node, Zone};
 use crate::table::{Column, Items, Table};
 use crate::template::GivenText;
 use crate::types::received_of;
@@ -135,7 +135,15 @@ pub(crate) fn own_type(x: &Node) -> Option<FieldType> {
         _ => None,
     };
     let kind = match x {
-        Node::Array(a) => of(&a.cell(0)?),
+        // An array without cells has the type that its dtype states.
+        Node::Array(a) => match a.cell(0) {
+            Some(n) => of(&n),
+            None => Some(match a.cells {
+                Cells::Float64(_) | Cells::Doubles(_) => ColumnKind::Double,
+                Cells::Int32(_) | Cells::Integers(_) | Cells::Unsigned(_) => ColumnKind::Integer,
+                Cells::Bools(_) => ColumnKind::Logical,
+            }),
+        },
         Node::List(items) => {
             let doubles = || items.iter().any(|n| matches!(n, Node::Float(_)));
             match of(first?) {

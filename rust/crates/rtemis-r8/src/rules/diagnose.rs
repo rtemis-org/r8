@@ -604,7 +604,7 @@ pub(super) fn reads_any(
         Expr::Aggregate { operands, .. } => any(operands),
         Expr::Call { args, .. } => args.iter().any(|a| match &a.value {
             ArgValue::Cells { expr, .. } => of(expr),
-            ArgValue::Constant(_) | ArgValue::Default(_) | ArgValue::Decided => false,
+            ArgValue::Constant(_) | ArgValue::Default(_) => false,
         }),
         Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => of(x),
         Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => of(value),

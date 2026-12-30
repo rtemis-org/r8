@@ -305,7 +305,6 @@ impl Lift<'_> {
                 q.ty.as_ref().unwrap_or(&FieldType::SemiStructured),
             )?,
             host_default: q.host_default.clone(),
-            decided_default: q.decided_default,
             compute: q.compute.clone(),
             description: q.description.clone(),
             columns_of: q.columns_of.clone(),
@@ -539,8 +538,9 @@ impl Lift<'_> {
             Constant::Value { ty, value } => ConstantForm::Value {
                 ty: self.field_type(ty)?,
                 value: match value.to_tree(ty, self.lookup) {
-                    Err(_) if self.lenient => Tree::Null,
-                    t => t?,
+                    _ if *value == Literal::Null && ty.holds_both() => None,
+                    Err(_) if self.lenient => Some(Tree::Null),
+                    t => Some(t?),
                 },
             },
             Constant::Rule(r) => ConstantForm::Rule {

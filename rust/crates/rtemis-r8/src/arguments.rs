@@ -123,8 +123,8 @@ fn strings(unique: bool) -> FieldType {
 ///   `type_vec(type_integer(min = 0L))`; `numbers`, the values of
 ///   `type_double()`, `type_vec(type_double())`; and `integer_numbers`, the
 ///   values of `type_integer()`, `type_vec(type_integer())`;
-/// - `threads`, the threads of a call: `type_integer(min = 1L)`; `NULL`, a
-///   default that the function decides, is read before the check;
+/// - `threads`, the threads of a call: `type_integer(min = 1L)`; the
+///   host's null, the argument absent, is read before the check;
 /// - `count`, a whole number at least 0: `type_integer(min = 0L)`, the type of
 ///   a parameter `verbosity` (`ir::check`);
 /// - `bytes`, a number of bytes at least 0, `Inf` for no limit:

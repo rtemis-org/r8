@@ -350,35 +350,9 @@ pub fn read(ty: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
     }
 }
 
-/// The type `optional(inner)`. The option of a type of one value is that type
-/// with its missing value in the IR, so that `optional()` refuses it.
+/// The type `optional(inner)`.
 fn optional(inner: &ParsedType, declared: DeclaredTypes<'_>) -> Read<FieldType> {
     let ty = read(inner, declared)?;
-    if let Err(e) = build::check_option(&ty) {
-        let written = build::with_missing(ty.split_missing().0.clone(), true);
-        let mut fault = Fault::wrong(
-            Shape::Form,
-            code("optional()"),
-            "must hold",
-            phrase![
-                "a type such as ",
-                code("Array<double>"),
-                " or a declared type"
-            ],
-        );
-        if let Some(t) = print(&ty) {
-            fault = fault.found(code(&t));
-        }
-        if let Some(t) = print(&written) {
-            fault = fault.hint(phrase![
-                "to admit a missing value, write ",
-                code(&t),
-                " without ",
-                code("optional()")
-            ]);
-        }
-        return Err(text_fault(e.code(), inner.span, fault));
-    }
     build::option(ty).map_err(|e| limit_fault(e, Object::FieldType, inner.span))
 }
 
@@ -1174,12 +1148,6 @@ mod tests {
             (
                 "Array<double, 0>",
                 "the number of dimensions of an array must be 1 or more, not 0",
-            ),
-            (
-                "optional(double(min = 0.0))",
-                "`optional()` must hold a type such as `Array<double>` or a declared \
-                 type, not `double(min = 0.0)`; to admit a missing value, write \
-                 `double(min = 0.0, allow_missing = true)` without `optional()`",
             ),
             (
                 "double(min = \"a\")",

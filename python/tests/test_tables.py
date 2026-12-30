@@ -443,3 +443,85 @@ def built_for_the_type_checker() -> None:
     first: str = x["patient"][0]
     del first
     Visits(patient=[1], start=[0.0], end=[1.0], mean_sbp=[1])  # ty: ignore[invalid-argument-type]  # pyright: ignore[reportArgumentType]
+
+
+def opened(**columns: Any) -> Any:
+    """A table of the open class `Open`, whose call takes other columns too."""
+    make: Any = Open
+    return make(**columns)
+
+
+@pytest.mark.parametrize(
+    ("dtype", "kind"),
+    [("f8", "double"), ("f4", "double"), ("i4", "integer"), ("u1", "integer")]
+    + [("bool", "logical")],
+)
+def test_an_array_without_cells_gives_its_column_the_type_of_its_dtype(
+    dtype: str, kind: str
+) -> None:
+    empty = np.array([], dtype=dtype)
+    for x in (opened(id=[], extra=empty), Open(id=[]).set({"extra": empty})):
+        assert f"│ {kind} │" in repr(x)
+
+
+def test_a_column_of_an_empty_list_states_its_type() -> None:
+    text = (
+        "`extra` must be a column that states the type of its values, not an empty "
+        "list. [column_type]\n  Suggestion: declare `extra` in the class, or give an "
+        "array with a dtype, such as `np.array([], dtype=float)`"
+    )
+    for make in (
+        lambda: opened(id=[], extra=[]),
+        lambda: Open(id=[]).set({"extra": []}),
+    ):
+        with pytest.raises(r8.ValidationError) as e:
+            make()
+        assert e.value.code == "column_type"
+        assert str(e.value) == text
+        assert [p["code"] for p in e.value.problems] == ["column_type"]
+    typed = Open(id=[]).set({"extra": []}, types={"extra": r8.type_double()})
+    assert "│ double │" in repr(typed)
+
+
+@pytest.mark.parametrize(
+    ("values", "kind", "suggested"),
+    [
+        ([22.5, 1.0], "double", "r8.type_double()"),
+        ([22.5, None], "double", "r8.type_double(allow_missing=True)"),
+        (np.array([22.5, 1.0]), "double", "r8.type_double()"),
+        (np.array([22.5, np.nan]), "double", "r8.type_double(allow_missing=True)"),
+        ([1, 2], "integer", "r8.type_integer()"),
+        (["a", None], "character", "r8.type_character(allow_missing=True)"),
+    ],
+)
+def test_a_column_of_none_takes_the_type_that_the_refusal_suggests(
+    values: Any, kind: str, suggested: str
+) -> None:
+    x = opened(id=[1, 2], extra=[None, None])
+    with pytest.raises(r8.ValidationError) as e:
+        x.set({"extra": values})
+    assert e.value.code == "column_type_changed"
+    types = f'types={{"extra": {suggested}}}'
+    assert str(e.value) == (
+        f"`extra` must be logical, the type of its column, not {kind}. "
+        "[column_type_changed]\n  Suggestion: to change the column's type, "
+        f"add `{types}`"
+    )
+    done = eval(f'x.set({{"extra": values}}, {types})', {"x": x, "r8": r8} | locals())
+    assert f"│ {kind}" in repr(done) or f"{kind} │" in repr(done)
+
+
+def test_a_column_of_none_is_converted_by_types_alone() -> None:
+    x = opened(id=[1, 2], extra=[None, None])
+    done = x.set(types={"extra": r8.type_double(allow_missing=True)})
+    assert list(done["extra"]) == [r8.missing, r8.missing]
+
+
+def test_an_array_of_another_type_names_the_types_of_a_column() -> None:
+    x = opened(id=[1, 2], extra=["a", "b"])
+    with pytest.raises(r8.ValidationError) as e:
+        x.set({"extra": np.array([1.5, 2.5])})
+    assert "must be character, the type of its column, not double." in str(e.value)
+    with pytest.raises(r8.ValidationError) as e:
+        x.set({"extra": [1.5, 2.5]})
+    assert "`extra[0]`" in str(e.value)

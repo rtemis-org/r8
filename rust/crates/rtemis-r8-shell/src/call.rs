@@ -385,7 +385,6 @@ pub(crate) fn parameter(name: &str, description: &str) -> Param {
         ty: None,
         default: None,
         host_default: None,
-        decided_default: false,
         compute: None,
         description: description.into(),
         columns_of: None,
@@ -524,7 +523,7 @@ impl Takes {
     pub(crate) fn of(p: &ParamDef) -> Takes {
         // `rule` reads the columns of a table and has no type.
         let of_columns = matches!(p, ParamDef::Full(p) if p.columns_of.is_some() && p.ty.is_some());
-        match (p.ty(), p.name()) {
+        match (p.ty().map(FieldType::present), p.name()) {
             // The names that `rename()` replaces are strings, as the new ones are.
             (_, "from") => Takes::Strings,
             (ty, name) if of_columns || matches!(name, "columns" | "keep_text_in") => {
@@ -1396,7 +1395,7 @@ impl Session {
             } else if let ParamDef::Full(d) = p
                 && let Some(l) = &d.default
             {
-                if **l != Literal::Null {
+                if l.is_value() {
                     read.push((d.name.clone(), Given::Literal((**l).clone()), c.span()));
                 }
             } else if is_required(p) {
@@ -2295,7 +2294,7 @@ fn written(
 /// Whether a call must give the parameter `p`.
 pub(crate) fn is_required(p: &ParamDef) -> bool {
     !matches!(p, ParamDef::Full(d)
-        if d.default.is_some() || d.decided_default || d.host_default.is_some())
+        if d.default.is_some() || d.host_default.is_some())
 }
 
 /// Whether the type `ty` of a parameter is that of a double or of several.
@@ -3016,7 +3015,7 @@ mod tests {
             for p in params {
                 let required = matches!(p, ParamDef::Name(_))
                     || matches!(p, ParamDef::Full(p) if p.default.is_none()
-                        && p.host_default.is_none() && !p.decided_default);
+                        && p.host_default.is_none());
                 assert!(
                     !required || !matches!(Takes::of(p), Takes::Unread),
                     "{f}: {}",

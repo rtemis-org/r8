@@ -286,7 +286,7 @@ impl StepArguments {
             };
             let is_written = read.is_some();
             let default = || match p {
-                ParamDef::Full(d) => d.default.as_deref().filter(|l| **l != Literal::Null),
+                ParamDef::Full(d) => d.default.as_deref().filter(|l| l.is_value()),
                 _ => None,
             };
             if let Some(read) = read.or_else(|| Some(Read::Literal(default()?.clone()))) {
@@ -466,7 +466,7 @@ pub(crate) fn literal(cell: &Cell) -> Literal {
     match cell {
         Cell::Logical(x) => Literal::Logical(*x),
         Cell::Integer(x) => Literal::Integer(*x),
-        Cell::Double(x) => Double::constant(*x).map_or(Literal::Null, Literal::Double),
+        Cell::Double(x) => Double::constant(*x).map_or(Literal::Missing, Literal::Double),
         Cell::Text(x) => Literal::Character(x.as_ref().into()),
         Cell::File(x) => Literal::Character(x.path().unwrap_or(&x.contents().basename).into()),
         Cell::Column(x) => Literal::List(
@@ -475,14 +475,14 @@ pub(crate) fn literal(cell: &Cell) -> Literal {
                 .collect(),
         ),
         Cell::List(x) => Literal::List(x.items().iter().map(literal).collect()),
-        _ => Literal::Null,
+        _ => Literal::Missing,
     }
 }
 
 /// The constant `l` in an expression; `None` for one that no expression holds.
 fn logic(l: &Literal) -> Option<Logic> {
     Some(match l {
-        Literal::Null => Logic::Null,
+        Literal::Null | Literal::Missing => Logic::Null,
         Literal::Logical(x) => Logic::Bool(*x),
         Literal::Integer(x) => Logic::Integer(*x),
         Literal::Double(x) => Logic::Double(*x),

@@ -159,7 +159,7 @@ impl<'a, L: Layout> Access<'a> for Node<'a, L> {
     fn map(self, _: &FieldType, _: bool) -> Read<usize> {
         refused()
     }
-    fn each_entry(self, _: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {}
+    fn each_entry(self, _: &FieldType, _: bool, _: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {}
     fn factor(self, _: Option<&[Box<str>]>, _: bool) -> Read<Factor<'a, Self>> {
         refused()
     }

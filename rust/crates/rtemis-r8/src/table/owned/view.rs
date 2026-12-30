@@ -293,6 +293,19 @@ impl<'a> OwnedView<'a> {
     }
 }
 
+impl OwnedView<'_> {
+    /// Whether the value is missing, and not absent: a missing cell, or the missing value of
+    /// one field or argument.
+    fn is_missing(self) -> bool {
+        match self.0 {
+            At::Cell(..) => self.is_absent(),
+            At::Held(x) => matches!(x, Cell::Missing),
+            At::Node(l) => matches!(l, Literal::Missing),
+            _ => false,
+        }
+    }
+}
+
 impl<'a> Access<'a> for OwnedView<'a> {
     /// The core counts positions from 0. No kind of column holds one.
     const POSITION_BASE: i64 = 0;
@@ -312,10 +325,19 @@ impl<'a> Access<'a> for OwnedView<'a> {
                     OwnedColumn::Factor(x) => x.codes()[i] == i32::MIN,
                 }
             }
-            At::Held(Cell::Absent | Cell::Missing) | At::Node(Literal::Null) => true,
+            At::Held(Cell::Absent | Cell::Missing) => true,
+            At::Node(l) => !l.is_value(),
             At::Held(Cell::SemiStructured(x)) => *x.value().as_literal() == Literal::Null,
             _ => false,
         }
+    }
+
+    fn is_absent_of(self, _: &FieldType) -> bool {
+        self.is_absent() && !self.is_missing()
+    }
+
+    fn is_null_of(self, _: &FieldType) -> bool {
+        self.is_missing()
     }
 
     fn is_omitted(self) -> bool {

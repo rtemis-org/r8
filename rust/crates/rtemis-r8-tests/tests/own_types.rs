@@ -61,7 +61,10 @@ fn a_field_of_an_own_struct_has_no_default_but_its_missing_value() {
         let TypeDef::Struct(s) = t else { continue };
         for f in &s.fields {
             fields += 1;
-            let held = matches!(f.default.as_deref(), None | Some(Literal::Null));
+            let held = matches!(
+                f.default.as_deref(),
+                None | Some(Literal::Null | Literal::Missing)
+            );
             assert!(held, "{}: {}", s.name, f.name);
         }
     }

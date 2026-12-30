@@ -410,7 +410,7 @@ impl Known<'_> {
 fn constant_call(c: &Constant) -> Option<CallExpr> {
     fn value(x: &Literal) -> Option<CallExpr> {
         Some(match x {
-            Literal::Null => source("missing"),
+            Literal::Null | Literal::Missing => source("missing"),
             Literal::Logical(x) => (*x).into(),
             Literal::Integer(x) => (*x).into(),
             Literal::Double(x) => x.get().into(),
@@ -610,7 +610,12 @@ impl<'a> Reader<'a> {
             ),
             Argument::Constant(c) => {
                 let ty = match c {
-                    Constant::Value { ty, .. } => plain(ty, self.s),
+                    Constant::Value {
+                        ty,
+                        value: Literal::Null,
+                    } => plain(ty, self.s),
+                    // A value that is given is of the type that `optional()` holds.
+                    Constant::Value { ty, .. } => plain(ty.present(), self.s),
                     _ => String::new(),
                 };
                 (self.constant(c), ty)

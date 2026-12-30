@@ -7,8 +7,7 @@
 use super::{Arg, Own, Param, bare, built, namespace_spec, own, params, text, typed, verbosity};
 use crate::ir::build::{
     BodySpec, DispatchSpec, FunctionSpec, GenericSpec, MethodParams, MethodSpec, Observed,
-    ResultRule, TypeSpec, character, function, generic_def, host_class, integer, logical, option,
-    vec,
+    ResultRule, TypeSpec, character, function, generic_def, host_class, integer, logical, vec,
 };
 use crate::ir::{ClassSystem, FieldType, Literal};
 
@@ -601,7 +600,7 @@ fn columns(own: &mut Own) {
             choice("style", styles).described("The style of the names."),
             flag("ascii", true).described("Whether the clean names are ASCII, with the letters of other scripts transliterated or dropped; `FALSE` keeps the letters of every script."),
             flag("keep_names", false).described("Whether each renamed column keeps its name before the cleaning, as its fact `source_name`."),
-            typed("like", option(any_table()).expect("a type"))
+            typed("like", any_table())
                 .or_null()
                 .described("A table whose names the cleaning takes."),
             verbosity().described("0 signals no message; 1 the message of the names that lose characters or differ from `like`, and the changes of storage of the columns that take a declared name."),
@@ -712,12 +711,11 @@ fn maps(own: &mut Own) {
         map_columns,
         ResultRule::Mapped,
     );
-    let maybe = |name, ty| typed(name, option(ty).expect("a type")).or_null();
     let map = params(
         [bare("x"), bare("f")],
         [
-            maybe("by", strings()).columns_of("x"),
-            maybe("args", host_class("list", "", ClassSystem::Implicit)),
+            typed("by", strings()).or_null().columns_of("x"),
+            typed("args", host_class("list", "", ClassSystem::Implicit)).or_null(),
             n_threads(),
             verbosity(),
         ],

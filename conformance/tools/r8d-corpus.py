@@ -197,7 +197,7 @@ def read_suite(log):
     scalars = B['scalars-of-every-kind']
     f = footer(scalars)
     assert f.count(b'\x01\x02hi') == 1
-    refuse("an-option-byte-of-2", "The byte of an optional value's presence other than 0 and 1.", with_footer(scalars, f.replace(b'\x01\x02hi', b'\x02\x02hi')), "r8d_cells")
+    refuse("an-option-byte-of-3", "The byte of an optional value's state other than 0, 1, and 2.", with_footer(scalars, f.replace(b'\x01\x02hi', b'\x03\x02hi')), "r8d_cells")
     shape = B['an-enum-at-the-root']
     refuse("a-variant-beyond-the-enum", "A variant's position beyond the variants of its enum.", retail(shape, b'\x00' + struct.pack('<d', 0.5), b'\x07' + struct.pack('<d', 0.5)), "r8d_cells")
     holder = B['a-dyn-value-and-its-declaration']
@@ -209,7 +209,7 @@ def read_suite(log):
     fit = B['a-host-only-field-absent']
     refuse("a-host-only-value-present", "A host-only field stated as holding a value.", retail(fit, b'\x01m\x00', b'\x01m\x01', 1), "r8d_cells")
     parts_ = B['parts-in-a-vector']
-    refuse("a-count-beyond-the-file", "A count of elements beyond the bytes that the description holds.", retail(parts_, b'\x02\x01a\x00\x01b\x00', b'\x7f\x01a\x00\x01b\x00', 2), "r8d_footer")
+    refuse("a-count-beyond-the-file", "A count of elements beyond the bytes that the description holds.", retail(parts_, b'\x02\x01a\x02\x01b\x02', b'\x7f\x01a\x02\x01b\x02', 2), "r8d_footer")
     marks = B['values-without-fields']
     refuse("an-item-byte-of-1", "The byte of an item without fields other than 0.", retail(marks, b'\x03\x00\x00\x00', b'\x03\x00\x00\x01', 2), "r8d_cells")
     grid = B['a-matrix-of-no-names']

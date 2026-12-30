@@ -255,10 +255,13 @@ impl Arg {
         }
     }
 
-    /// The parameter with the host's null as its default, which the function
-    /// reads as an argument not given.
+    /// The parameter as one that a call may leave out: of `optional()` of its
+    /// type, where it has one, with the host's null as its default.
     fn or_null(self) -> Arg {
         Arg {
+            ty: self
+                .ty
+                .map(|ty| crate::ir::build::option(ty).expect("a type")),
             default: Some(OwnDefault::Null),
             ..self
         }
