@@ -72,15 +72,15 @@ pub enum OutputDocument<'a> {
 pub enum End<'a> {
     /// It ran whole.
     Whole {
-        /// Its entry in the log of the session.
-        entry: &'a Entry,
-        /// The position of the entry, from 0.
-        position: usize,
+        /// Its entry in the log of the session, the last one of the block `args`, with the
+        /// position of the entry, from 0. `None` for the block `metadata`, which the log
+        /// leaves out.
+        logged: Option<(&'a Entry, usize)>,
         /// The statement in the text that ran.
         at: SourceSpan,
         /// The text that ran.
         text: &'a str,
-        /// The type of the value that it gave or bound.
+        /// The type of the value that it gave or bound. `None` for a block.
         label: Option<&'a TypeLabel>,
         /// For a statement that drew a chart, the statements that draw it in a new session.
         code: Option<&'a str>,
@@ -415,14 +415,14 @@ fn ended(end: &End) -> Json {
     };
     match end {
         End::Whole {
-            entry,
-            position,
+            logged,
             at,
             text,
             label,
             code,
         } => {
-            let mut of = ran(entry, *position);
+            let none = json!({"state": "value", "name": null, "log_index": null, "reads": []});
+            let mut of = logged.map_or(none, |(entry, position)| ran(entry, position));
             of["kind"] = json!("ended");
             of["at"] = range(text, *at);
             of["type_label"] = label.map_or(Json::Null, label_members);

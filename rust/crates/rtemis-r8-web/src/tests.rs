@@ -224,6 +224,7 @@ fn a_document_withholds_a_sensitive_column() {
         statement: 0,
         label: None,
         has_chart: false,
+        n_logged: 0,
         send: &mut |d| sent.push(d),
     };
     page.value(&Value::Table(table), SourceSpan { start: 0, end: 0 });
@@ -984,6 +985,30 @@ fn a_name_that_the_script_binds_states_its_line() {
         label("integer", "1"),
     ];
     assert_eq!(tables, expected);
+}
+
+/// The blocks `metadata` and `args` give no value, so a script shows no type beside them, also
+/// after a statement that printed a table.
+#[test]
+fn a_block_has_no_type() {
+    let labs = Labs::new("blocks", 5);
+    let mut host = Host::default();
+    run(&mut host, &format!("{}\nlabs", labs.read()));
+    let blocks = "metadata {\n  title: \"Labs\",\n}\n\nargs {\n  low: double = 5.35,\n}\nx = low";
+    let sent = run(&mut host, blocks);
+    let ended = sent.iter().filter(|d| d["kind"] == "ended");
+    let labels: Vec<_> = ended
+        .map(|d| (d["at"]["end"]["line"].clone(), d["type_label"].clone()))
+        .collect();
+    let x = json!({"type": "double", "detail": "5.35"});
+    assert_eq!(
+        labels,
+        [
+            (json!(2), Json::Null),
+            (json!(6), Json::Null),
+            (json!(7), x)
+        ]
+    );
 }
 
 /// A text that is no message of the protocol gets a message in its place.

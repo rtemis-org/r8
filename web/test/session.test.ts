@@ -573,6 +573,8 @@ for (const name of names) {
           // A file that the page can read once, as one that the user deletes afterwards.
           const gone = new Blob(["id,crp\nz,9.25\n"]);
           await session.addFile("a.csv", new Blob(["id,crp\na,1\n"]));
+          // A block of two arguments is one statement with two places in r8's log.
+          await r8.run("args {\n  low: integer = 1,\n  high: integer = 2,\n}");
           await r8.run('labs = read_table("a.csv")\nkept = labs\nn = 1');
           await session.addFile("a.csv", gone);
           await r8.run('labs = read_table("a.csv")\nlabs |> write_table("b.csv")');
@@ -594,8 +596,8 @@ for (const name of names) {
           return { told, values: values.map((v) => v.name), files, again, read };
         });
         assert.match(got.told, /The values of `labs` and `copy` were lost\.\n/);
-        assert.deepEqual(got.values.sort(), ["kept", "n"]);
-        assert.deepEqual(got.again.sort(), ["kept", "n"]);
+        assert.deepEqual(got.values.sort(), ["high", "kept", "low", "n"]);
+        assert.deepEqual(got.again.sort(), ["high", "kept", "low", "n"]);
         assert.match(got.read, /`labs`/);
         assert.deepEqual(got.files, []);
       });

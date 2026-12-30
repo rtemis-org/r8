@@ -131,10 +131,11 @@ export type EndedDocument = {
   lines?: Span[][];
   at?: Range;
   name?: string | null;
-  /** The place of the statement in r8's log, from 0. */
-  log_index?: number;
+  /** The place of the statement in r8's log, from 0: of the last argument of the block `args`, each of
+   * which has a place, and `null` for the block `metadata`, which has none. */
+  log_index?: number | null;
   reads?: number[];
-  /** The type of the value that the statement gave or bound; `null` where it gave none. */
+  /** The type of the value that the statement gave or bound; `null` where it gave none, and for a block. */
   type_label?: TypeLabel | null;
   /** For a statement that drew a chart, the statements that draw it in a new session. */
   code?: string;

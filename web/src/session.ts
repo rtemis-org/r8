@@ -61,6 +61,8 @@ type Statement = {
   reads: Statement[];
   /** The numbers of its tables on the page. */
   outputs: number[];
+  /** Its places in r8's log: 0 for the block `metadata`, and 1 for each argument of `args`. */
+  places: number;
 };
 
 /** A call that made a table of the page. */
@@ -187,8 +189,9 @@ export class Session {
           if (document.state === "value" && document.at) {
             const log = this.#log();
             const reads = (document.reads ?? []).flatMap((i) => log[i] ?? []);
-            const { name = null } = document;
-            this.#journal.push({ text: part(text, document.at), name, reads, outputs });
+            const { name = null, log_index } = document;
+            const places = (log_index ?? log.length - 1) + 1 - log.length;
+            this.#journal.push({ text: part(text, document.at), name, reads, outputs, places });
           }
           outputs = [];
           ended += 1;
@@ -538,7 +541,7 @@ export class Session {
       const of = this.#journal.find((s) => "call" in s && s.table === table) as Call | undefined;
       const numbers = [this.#tables.get(table) ?? 0];
       const { document } = await this.#answer<TextDocument>({ name: "bind", text: name, numbers });
-      this.#journal.push({ text: name, name, of, reads: [], outputs: [] });
+      this.#journal.push({ text: name, name, of, reads: [], outputs: [], places: 1 });
       return document;
     });
   }
@@ -677,10 +680,10 @@ export class Session {
     if (unread) this.#journal.splice(this.#journal.indexOf(unread), 1);
   }
 
-  /** The statements since the last `:reset`, which r8's log holds in the same order. */
+  /** The statement at each place of r8's log, since the last `:reset`. */
   #log(): Statement[] {
     const from = this.#journal.findLastIndex((s) => "isReset" in s) + 1;
-    return this.#journal.slice(from).filter((s) => "text" in s);
+    return this.#journal.slice(from).flatMap((s) => ("text" in s ? Array<Statement>(s.places).fill(s) : []));
   }
 
   /** The call that made a table of the page. */

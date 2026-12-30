@@ -70,7 +70,7 @@ impl Entry {
 
     /// Whether the entry is one argument of the block `args`, with the value that the run took
     /// as its default. Its text is a block of this argument alone.
-    pub(crate) fn is_argument(&self) -> bool {
+    pub fn is_argument(&self) -> bool {
         self.argument.is_some()
     }
 

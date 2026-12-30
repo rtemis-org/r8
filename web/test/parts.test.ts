@@ -12,7 +12,7 @@ const BUILT = resolve(import.meta.dirname, "../../target/web");
 const BROWSERS = { chromium, firefox, webkit };
 const names = (process.env.R8_BROWSERS ?? "chromium").split(",") as (keyof typeof BROWSERS)[];
 
-declare const r8: { editor: ScriptEditor; parts: ScriptParts | null; copied?: string };
+declare const r8: { session: Session; editor: ScriptEditor; parts: ScriptParts | null; copied?: string };
 
 const METADATA = 'metadata {\n  title: "CRP",  # A name.\n  date_updated: "2026-12-01",\n}\n';
 const ARGS = "args {\n  low: integer = 18,\n}\n";
@@ -147,6 +147,11 @@ for (const name of names) {
           };
         }),
       );
+    const run = () =>
+      page.evaluate(async () => {
+        const { text, onDocument } = await r8.editor.prepareRun("script");
+        await r8.session.run(text, onDocument);
+      });
     const resize = async (width: number) => {
       await page.evaluate((w) => (r8.editor.view.dom.parentNode as ShadowRoot).host.setAttribute("style", `width:${w}px;height:400px`), width);
       await page.waitForTimeout(200);
@@ -186,17 +191,26 @@ for (const name of names) {
 
     test("a run gives the size or the value, until the statement changes", async () => {
       await write("x = 1.5 * 1.5\ny = 4");
-      await page.evaluate(async () => {
-        const { editor } = r8;
-        const { text, onDocument } = await editor.prepareRun("script");
-        await (r8 as unknown as { session: Session }).session.run(text, onDocument);
-      });
+      await run();
       const texts = async () => (await badges()).map((b) => b.text);
       for (let i = 0; i < 50 && (await texts())[0] !== "double  2.25"; i++) await page.waitForTimeout(100);
       assert.deepEqual(await texts(), ["double  2.25", "integer  4"]);
       await press("End", "0");
       for (let i = 0; i < 50 && (await texts())[0] !== "double"; i++) await page.waitForTimeout(100);
       assert.deepEqual(await texts(), ["double", "integer"]);
+    });
+
+    test("a block has no type after a run, also where its lines show", async () => {
+      await write("kept = 5");
+      await run();
+      await write(FIRST);
+      await show({});
+      await run();
+      for (let i = 0; i < 50 && (await badges()).at(-1)?.text !== "integer  19"; i++) await page.waitForTimeout(100);
+      assert.deepEqual((await badges()).map(({ line, text }) => [line, text]), [
+        ["x = low", "integer  18"],
+        ["y = x + 1", "integer  19"],
+      ]);
     });
 
     test("a line of `///` is a sentence, and its text at the cursor", async () => {

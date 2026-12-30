@@ -22,7 +22,8 @@ use rtemis_r8_shell::document::{
 };
 use rtemis_r8_shell::server::Local;
 use rtemis_r8_shell::{
-    Command, HelpText, HelpTitle, Session, Sink, TypeLabel, Value, call_fault_text, stopped_text,
+    Command, Entry, HelpText, HelpTitle, Session, Sink, TypeLabel, Value, call_fault_text,
+    stopped_text,
 };
 
 pub use given::GiveBytes;
@@ -120,6 +121,7 @@ impl Host {
             statement: 0,
             label: None,
             has_chart: false,
+            n_logged: self.session.log().entries().len(),
             send,
         };
         let mut ran = guarded(|| self.session.run(text, &mut page));
@@ -308,6 +310,8 @@ struct Page<'a> {
     label: Option<TypeLabel>,
     /// Whether the statement drew a chart.
     has_chart: bool,
+    /// The entries of the log when the statement began.
+    n_logged: usize,
     send: &'a mut dyn FnMut(String),
 }
 
@@ -355,22 +359,22 @@ impl Sink for Page<'_> {
 
     fn ended(&mut self, session: &Session, at: SourceSpan) {
         let entries = session.log().entries();
-        if let Some(entry) = entries.last() {
-            let position = entries.len() - 1;
-            let text = self.text;
-            let bound = entry.name().and_then(|n| session.get(n));
-            let label = bound.map(Value::type_label).or(self.label.take());
-            let has_chart = std::mem::take(&mut self.has_chart);
-            let code = has_chart.then(|| session.log().code_as_written(position));
-            self.send(&OutputDocument::Ended(End::Whole {
-                label: label.as_ref(),
-                code: code.as_deref(),
-                entry,
-                position,
-                at,
-                text,
-            }));
-        }
+        let added = entries.get(self.n_logged..).unwrap_or_default();
+        self.n_logged = entries.len();
+        let logged = added.last().map(|entry| (entry, entries.len() - 1));
+        let bound = logged.and_then(|(entry, _)| session.get(entry.name()?));
+        let given = bound.map(Value::type_label).or(self.label.take());
+        let is_block = added.first().is_none_or(Entry::is_argument);
+        let drawn = logged.filter(|_| std::mem::take(&mut self.has_chart));
+        let code = drawn.map(|(_, position)| session.log().code_as_written(position));
+        let text = self.text;
+        self.send(&OutputDocument::Ended(End::Whole {
+            logged,
+            at,
+            text,
+            label: given.as_ref().filter(|_| !is_block),
+            code: code.as_deref(),
+        }));
         self.statement += 1;
     }
 }
