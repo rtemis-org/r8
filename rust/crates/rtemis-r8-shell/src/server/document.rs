@@ -2,6 +2,7 @@
 //! count.
 
 use crate::arguments::ARGS;
+use crate::script_parts::{METADATA, begins};
 use crate::{Command, Failure, Followed, Session, statements_in_prose};
 use gen_lsp_types::{Position, Range, TextDocumentContentChangeEvent as Change};
 use rtemis_r8::diagnostic::Severity;
@@ -302,8 +303,7 @@ impl Document {
 
 /// Whether `statement` is a block `metadata` or `args`, also one that r8 refuses.
 fn is_block(statement: &str) -> bool {
-    let rest = (statement.strip_prefix("metadata")).or_else(|| statement.strip_prefix(ARGS));
-    rest.is_some_and(|rest| rest.trim_start().starts_with('{'))
+    [METADATA, ARGS].iter().any(|word| begins(statement, word))
 }
 
 #[cfg(test)]

@@ -55,6 +55,7 @@ mod refusal;
 mod remove;
 mod script;
 mod script_help;
+mod script_parts;
 mod select;
 #[cfg(feature = "server")]
 pub mod server;

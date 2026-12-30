@@ -66,7 +66,7 @@ fn statements<'a>(document: &Document, given: impl Iterator<Item = Option<&'a Fo
 }
 
 /// An argument of the block `args`.
-fn argument(a: &FollowedArgument) -> Json {
+pub(super) fn argument(a: &FollowedArgument) -> Json {
     json!({
         "name": a.name,
         "type": (!a.ty.is_empty()).then_some(&a.ty),

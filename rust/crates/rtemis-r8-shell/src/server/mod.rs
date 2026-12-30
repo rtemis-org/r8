@@ -16,6 +16,7 @@ mod format;
 pub mod help;
 mod hints;
 mod outline;
+mod parts;
 #[cfg(test)]
 mod tests;
 mod writing;
@@ -363,6 +364,12 @@ impl Server {
         const ANALYZE: &str = "r8/analyze";
         // A request of r8's own: `text` with the `hidden_values` in the place of their marks.
         const RESTORE: &str = "r8/restore";
+        // Requests of r8's own about the script `textDocument`: its blocks `metadata` and `args`;
+        // the edits that give `metadata` the `fields`; and those that write the date `today` for
+        // a save in place of `saved_text`.
+        const PARTS: &str = "r8/scriptParts";
+        const EDIT_METADATA: &str = "r8/editMetadata";
+        const DATE_UPDATED: &str = "r8/dateUpdated";
         let id = r.id.clone();
         let open = |d: TextDocumentIdentifier| self.documents.get(&d.uri);
         let answer = match r.method.as_str() {
@@ -469,6 +476,19 @@ impl Server {
                 };
                 let help = help.map(|h| json!({"name": h.function, "html": help::page(&h)}));
                 return Response::new_ok(id, help);
+            }
+            PARTS | EDIT_METADATA | DATE_UPDATED => {
+                let uri = r.params["textDocument"]["uri"].as_str().unwrap_or_default();
+                let text = |name: &str| r.params[name].as_str().unwrap_or_default();
+                let answer = self
+                    .documents
+                    .get(&Uri(uri.into()))
+                    .map(|d| match &*r.method {
+                        PARTS => parts::parts(d),
+                        EDIT_METADATA => parts::edited_metadata(d, &r.params["fields"]),
+                        _ => parts::updated_date(d, text("saved_text"), text("today")),
+                    });
+                return Response::new_ok(id, answer);
             }
             RESTORE => {
                 let text = r.params["text"].as_str().unwrap_or_default();

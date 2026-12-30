@@ -1365,3 +1365,77 @@ fn time_of_an_analysis_beside_a_wide_table() {
     }
     std::fs::remove_dir_all(&folder).expect("the folder");
 }
+
+/// The blocks of a script with their places, and the edits of `metadata`, whose places are those
+/// of the text that the editor sent last.
+#[test]
+fn an_editor_gets_the_parts_of_a_script_and_the_edits_of_metadata() {
+    let editor = Editor::new();
+    let ask = |method: &str, params: Json| -> Json {
+        let mut params = params;
+        params["textDocument"] = json!({"uri": "file:///a.r8"});
+        let answer = editor.answer(Request::new(RequestId::from(7), method.to_string(), params));
+        serde_json::from_str(&answer).expect("an answer")
+    };
+    editor.open(
+        "metadata {\n  title: \"é\",\n  custom: {n: [1, 2.5], `a b`: true},\n}\n\nargs {\n  \
+         #[unit(\"mg/L\")]\n  low: double = 5.0,\n  file: File,\n}\nb = low\n",
+    );
+    let parts = ask("r8/scriptParts", json!({}));
+    let place = |line: u32, character: u32| json!({"line": line, "character": character});
+    let metadata = json!({
+        "range": {"start": place(0, 0), "end": place(3, 1)},
+        "fields": {"title": "é", "custom": {"n": [1, 2.5], "a b": true}},
+    });
+    assert_eq!(parts["metadata"], metadata);
+    let args = &parts["arguments"];
+    assert_eq!(
+        args["range"],
+        json!({"start": place(5, 0), "end": place(9, 1)})
+    );
+    let low = &args["arguments"][0];
+    let given = [&low["name"], &low["type"], &low["unit"], &low["default"]];
+    assert_eq!(given, ["low", "double", "mg/L", "5.0"]);
+    let file = &args["arguments"][1];
+    assert_eq!(file["is_required"], true);
+    assert!(file["default"].is_null());
+    let known = parts["metadata_fields"].as_array().expect("the fields");
+    assert_eq!(
+        [&known[0]["name"], &known[3]["name"]],
+        ["title", "date_started"]
+    );
+
+    let source = json!({"fields": {"data_sources": [{"name": "Labs"}], "title": null}});
+    let edits = &ask("r8/editMetadata", source)["edits"];
+    assert_eq!(edits.as_array().map(Vec::len), Some(1), "{edits}");
+    let text = edits[0]["newText"].as_str().expect("a text");
+    assert!(text.contains("name: \"Labs\""), "{text}");
+    let refused = ask(
+        "r8/editMetadata",
+        json!({"fields": {"date_started": "today"}}),
+    );
+    let reason = refused["refused"].as_str().expect("a reason");
+    assert!(
+        reason.starts_with("`date_started` must be a date"),
+        "{reason}"
+    );
+    assert_eq!(refused["is_of_block"], false);
+    let same = ask("r8/editMetadata", json!({"fields": {"title": "é"}}));
+    assert_eq!(same, json!({"edits": []}));
+    // The block states no `date_updated`.
+    let save = json!({"saved_text": "", "today": "2026-12-29"});
+    assert_eq!(ask("r8/dateUpdated", save), json!({"edits": []}));
+}
+
+/// A block that r8 refuses has its place alone, so that an editor shows its text.
+#[test]
+fn a_block_with_an_error_has_no_fields() {
+    let parts =
+        |text: &str| super::parts::parts(&Document::new(text.into(), 0, Session::following()));
+    let broken = parts("metadata {title: 1}\nargs {a: double = \"b\"}\n");
+    assert!(broken["metadata"]["fields"].is_null(), "{broken}");
+    assert_eq!(broken["metadata"]["range"]["end"]["character"], 19);
+    assert!(broken["arguments"]["arguments"].is_null(), "{broken}");
+    let none = parts("a = 1");
+    assert!(none["metadata"].is_null() && none["arguments"].is_null());
+}
