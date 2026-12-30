@@ -15,7 +15,7 @@ import {
   type Transport,
   type WorkspaceMapping,
 } from "@codemirror/lsp-client";
-import { EditorState, type Range as Placed, RangeSet } from "@codemirror/state";
+import { type Annotation, EditorState, type Range as Placed, RangeSet, Transaction } from "@codemirror/state";
 import {
   Decoration,
   drawSelection,
@@ -31,6 +31,7 @@ import { codeSpans, tokensOf } from "./code.ts";
 import { indentAsTyped, type TypedLine } from "./indent.ts";
 import { insertKeys } from "./insert.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
+import { blocks, type MetadataValue, type ScriptArgument, type ScriptParts, setFolded } from "./parts.ts";
 import type { LspMessage, Session } from "./session.ts";
 import { type EditOutcome, propose, type ProposedEdit, suggestions } from "./suggestion.ts";
 import { tabInScript } from "./tab.ts";
@@ -39,6 +40,7 @@ import { tips } from "./tip.ts";
 export { type CodeKind, type CodeSpan, codeSpans } from "./code.ts";
 export { addInterruptKey, type InterruptOptions } from "./interrupt.ts";
 export { Prompt, type PromptOptions } from "./prompt.ts";
+export type { MetadataValue, ScriptArgument, ScriptParts } from "./parts.ts";
 export type { EditOutcome, ProposedEdit } from "./suggestion.ts";
 
 /** What a run takes: the statement at the cursor, its cell, or the whole script. */
@@ -58,6 +60,18 @@ export type ScriptOptions = {
   showHelp?: (topic: string) => void;
   /** Called with the script after each change of it. */
   onChange?: (text: string) => void;
+  /** What the editor shows of the text; the whole text where absent. */
+  display?: ScriptDisplay;
+  /** Called with the blocks `metadata` and `args` once r8 has read the script, and after each change of
+   * it. */
+  onParts?: (parts: ScriptParts) => void;
+};
+
+/** What an editor shows of the text of its script, which stays as it is. */
+export type ScriptDisplay = {
+  /** Folds the lines of the blocks `metadata` and `args`, for a page that shows them beside the
+   * text. A block with an error stays. */
+  foldsBlocks?: boolean;
 };
 
 /** The help of a function as HTML, whose links name other functions. */
@@ -85,17 +99,7 @@ export type ScriptAnalysis = {
     /** `null` where only a run gives it. */
     type: string | null;
     /** The arguments that a run of the script takes, of its block `args` alone. */
-    arguments?: {
-      name: string;
-      /** `null` for a type that no argument takes, which has a diagnostic. */
-      type: string | null;
-      is_required: boolean;
-      /** What the argument is. */
-      description: string | null;
-      unit: string | null;
-      /** The text of its lines of `///`: why the script takes it. */
-      rationale: string | null;
-    }[];
+    arguments?: ScriptArgument[];
     /** The first 100 columns of a table, and the number of all. */
     columns?: { name: string; type: string }[];
     n_columns?: number;
@@ -165,11 +169,16 @@ export class ScriptEditor {
   readonly #tables = new Map<string, string>();
   #faults: Fault[] = [];
   #later: ReturnType<typeof setTimeout> | undefined;
+  #display: ScriptDisplay;
+  readonly #onParts: ((parts: ScriptParts) => void) | undefined;
   /** Whether the session has gone, whose server then answers nothing. */
   #isClosed = false;
 
-  constructor({ session, parent, text = "", name = "script.r8", run, showHelp, onChange }: ScriptOptions) {
+  constructor(options: ScriptOptions) {
+    const { session, parent, text = "", name = "script.r8", run, showHelp, onChange } = options;
     this.#session = session;
+    this.#display = options.display ?? {};
+    this.#onParts = options.onParts;
     this.#uri = `file:///files/${encodeURIComponent(name)}`;
     this.#client = new LSPClient({
       timeout: PATIENCE,
@@ -220,6 +229,7 @@ export class ScriptEditor {
           marks,
           steadyCursor,
           suggestions,
+          blocks,
           this.#client.plugin(this.#uri, "r8"),
           search({ top: true }),
           tips({ session, showHelp }),
@@ -359,6 +369,52 @@ export class ScriptEditor {
     return { outcome: new Promise((resolve) => propose(this.view, edit, spans, resolve)) };
   }
 
+  /** Shows the text as `display` states, in place of what it showed before. */
+  show(display: ScriptDisplay): void {
+    this.#display = display;
+    void this.#show(this.#faults).catch(() => {});
+  }
+
+  /** Gives the block `metadata` the `fields`, and removes a field of `null`. A script without the block
+   * gets one. The rest of the text stays, and the change is one undo of its own. Gives the reason, for
+   * the user, where r8 refuses a value, or `null`. */
+  async editMetadata(fields: Record<string, MetadataValue | null>): Promise<string | null> {
+    const answer = await this.#change("r8/editMetadata", { fields }, isolateHistory.of("full"));
+    return answer?.refused ?? null;
+  }
+
+  /**
+   * Writes the date `today`, such as `2026-12-29`, as the `date_updated` of `metadata`, for a save in place
+   * of the text `savedText`. Nothing changes where the script has no such field, or where no statement
+   * differs. The date is no step of undo. Gives whether r8 read the script: without that, the next
+   * save compares with `savedText` again.
+   */
+  async writeDateUpdated(savedText: string, today: string): Promise<boolean> {
+    const asked = { saved_text: savedText, today };
+    return (await this.#change("r8/dateUpdated", asked, Transaction.addToHistory.of(false))) !== null;
+  }
+
+  /** Makes the edits that the server answers to `method`, at the places that the user's own changes
+   * since then have moved. */
+  async #change(
+    method: string,
+    params: object,
+    annotations: Annotation<unknown>,
+  ): Promise<{ edits?: Edit[]; refused?: string } | null> {
+    this.#client.sync();
+    return this.#client.withMapping(async (mapping) => {
+      const textDocument = { uri: this.#uri };
+      const answer = await this.#ask<{ edits?: Edit[]; refused?: string } | null>(method, { textDocument, ...params });
+      const changes = (answer?.edits ?? []).map(({ range, newText }) => ({
+        from: mapping.mapPosition(this.#uri, range.start, -1),
+        to: mapping.mapPosition(this.#uri, range.end, 1),
+        insert: newText,
+      }));
+      if (!this.#isClosed && changes.length > 0) this.view.dispatch({ changes, annotations });
+      return answer;
+    });
+  }
+
   destroy(): void {
     this.#isClosed = true;
     this.view.destroy();
@@ -412,7 +468,8 @@ export class ScriptEditor {
     };
     const context = { diagnostics: [] };
     await this.#client.withMapping(async (mapping) => {
-      const [tokens, hints, fixes] = await Promise.all([
+      const [parts, tokens, hints, fixes] = await Promise.all([
+        this.#ask<ScriptParts | null>("r8/scriptParts", { textDocument }),
         this.#ask<Tokens | null>("textDocument/semanticTokens/full", { textDocument }),
         this.#ask<Hint[] | null>("textDocument/inlayHint", { textDocument, range }),
         faults.length > 0
@@ -429,9 +486,12 @@ export class ScriptEditor {
         return Decoration.widget({ widget, side: 1 }).range(at(hint.position, 1));
       });
       const shown = faults.map((fault) => this.#fault(fault, fixes ?? [], mapping));
+      const both = this.#display.foldsBlocks ? [parts?.metadata?.fields && parts.metadata, parts?.arguments?.arguments && parts.arguments] : [];
+      const folded = both.flatMap((b) => (b ? [{ from: at(b.range.start, -1), to: at(b.range.end, 1) }] : []));
       this.view.dispatch(setDiagnostics(this.view.state, shown), {
-        effects: setMarks.of(RangeSet.of([...colors, ...types], true)),
+        effects: [setMarks.of(RangeSet.of([...colors, ...types], true)), setFolded.of(folded)],
       });
+      if (parts) this.#onParts?.(parts);
     });
   }
 
