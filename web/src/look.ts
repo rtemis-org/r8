@@ -136,7 +136,6 @@ export const look = EditorView.theme({
   ".r8-tip pre": { margin: "0 0 0.5em", whiteSpace: "pre-wrap", paddingLeft: "2ch", textIndent: "-2ch" },
   ".r8-tip p, .r8-tip ul": { margin: "0", padding: "0", listStyle: "none" },
   ".r8-tip button": {
-    marginTop: "0.5em",
     padding: "0",
     border: "0",
     background: "none",

@@ -108,12 +108,11 @@ fn listed(functions: &[(&str, String)]) -> String {
     functions.iter().map(line).collect()
 }
 
-/// The page that lists every function of `helps` under its group, each with a link to its help,
+/// The index of the help: every function of `helps` under its group, each with a link to its help,
 /// after the forms of a statement, a script and its parts, and what differs from dplyr and polars. These stand in sections
 /// without a heading or a paragraph, the elements that a page narrows by the words of a search.
 pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
-    let mut body =
-        title("All functions") + &syntax_sections() + &parts_section() + &differences_section();
+    let mut body = title("Index") + &syntax_sections() + &parts_section() + &differences_section();
     let mut group = "";
     for help in helps {
         if group != help.group {
@@ -187,14 +186,14 @@ fn section(heading: &str, forms: &[Syntax]) -> String {
 }
 
 /// `body` between the head of a page, with the `group` of its function, and the foot: the version
-/// of the r8 that writes the page, and links to the list of functions and to the page `address` of
+/// of the r8 that writes the page, and links to the index and to the page `address` of
 /// the documentation's website.
 fn framed(group: &str, body: &str, address: &str) -> String {
     format!(
         "<header><span>{group}</span><span>r8 Documentation</span></header>\n{body}\n\
          <footer><span>r8 {}</span>{}<a href=\"https://docs.rtemis.org/r8/{address}\">docs.rtemis.org</a></footer>",
         env!("CARGO_PKG_VERSION"),
-        link("", "All functions"),
+        link("", "Index"),
     )
 }
 

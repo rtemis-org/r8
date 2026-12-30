@@ -389,13 +389,13 @@ export class Values {
 /** The pages of the help that a way back leads to. */
 const EARLIER = 50;
 
-/** A field that shows the functions of `list` whose name or line has each word of its text, and
+/** A field that shows the functions and the topics of `list` whose name or line has each word of its text, and
  * the groups that hold them. Enter opens the first one. */
 function finder(list: readonly Element[]): HTMLElement {
   const field = element("input") as HTMLInputElement;
   field.type = "search";
-  field.placeholder = "Find a function";
-  field.setAttribute("aria-label", "Find a function");
+  field.placeholder = "Search the index";
+  field.setAttribute("aria-label", "Search the index");
   const none = element("p", "r8-empty");
   none.setAttribute("role", "status");
   field.oninput = () => {
@@ -436,8 +436,8 @@ export class Help {
     this.#ask = ask;
   }
 
-  /** Shows the help of `topic`, of the function at the cursor where none is given, or the list
-   * of all functions where there is no such help. */
+  /** Shows the help of `topic`, of the function at the cursor where none is given, or the index
+   * where there is no such help. */
   async open(topic?: string): Promise<void> {
     const found = await this.#ask(topic);
     const page = found ?? (await this.#ask(""));

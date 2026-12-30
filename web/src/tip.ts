@@ -17,8 +17,8 @@ export type TipOptions = {
 };
 
 /**
- * Shows the usage of the function at the pointer in the colors of code, what it does, and a button
- * that shows its whole help. An argument shows what it takes.
+ * Shows the usage of the function at the pointer in the colors of code, and what it does,
+ * after its name, which opens its whole help. An argument shows what it takes.
  */
 export function tips(options: TipOptions): Extension {
   return hoverTooltip((view, at) => tipAt(view, at, options), { hideOn: (tr) => tr.docChanged });
@@ -42,7 +42,11 @@ async function tipAt(view: EditorView, at: number, options: TipOptions): Promise
     dom.replaceChildren(usage, about.parentElement);
     await color(options.session, usage);
     const { showHelp } = options;
-    if (showHelp) dom.append(button("Show the help", () => showHelp(doc.sliceString(pos, end))));
+    if (showHelp) {
+      const name = button(about.textContent ?? "", () => showHelp(doc.sliceString(pos, end)));
+      name.setAttribute("aria-label", `Show the help of ${name.textContent}`);
+      about.replaceChildren(name);
+    }
   }
   return { pos, end, above: true, create: () => ({ dom }) };
 }
