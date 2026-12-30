@@ -17,6 +17,7 @@
 
 mod arguments;
 mod arrays;
+mod assert;
 #[cfg(feature = "documents")]
 mod banner;
 mod block;

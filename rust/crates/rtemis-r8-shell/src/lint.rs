@@ -6,8 +6,8 @@ use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::Operator;
 use rtemis_r8::problem::Syntax;
 use rtemis_r8_lang::{
-    Call, ParsedExpr, Rationale, ScriptArgument, SourceSpan, Statement, StatementKind,
-    StatementText, Value, ValueKind, corrected, marked, parse, passages,
+    AssertedCondition, Call, ParsedExpr, Rationale, ScriptArgument, SourceSpan, Statement,
+    StatementKind, StatementText, Value, ValueKind, corrected, marked, parse, passages,
 };
 use rtemis_r8_parser::ParsedExprKind;
 
@@ -77,6 +77,17 @@ impl Session {
                 self.warnings_of(e, text, &mut found);
             }
             self.read_values(value, s.span(), text, &mut found);
+        }
+        if let StatementKind::Assertion(a) = s.kind() {
+            for v in a.conditions().iter().map(AssertedCondition::value) {
+                // A bare name is a column where the assertion names a table.
+                match v.expression() {
+                    Some(e) if a.table().is_some() || holds_function(e) => {
+                        self.warnings_of(e, text, &mut found);
+                    }
+                    _ => expressions(v, &mut |e| self.warnings_of(e, text, &mut found)),
+                }
+            }
         }
         if let StatementKind::Arguments(arguments) = s.kind() {
             found.extend(arguments.iter().filter_map(|a| undescribed(a, text)));
@@ -513,6 +524,14 @@ mod tests {
                 "operands_equal: `a b` == `a b`",
             ),
             ("rule(a.b != a.b)", "operands_equal: a.b != a.b"),
+            (
+                "assert labs {\n  crp >= crp\n  age > 65 && age < 18\n}",
+                "operands_equal: crp >= crp -> @crp; condition_impossible: age > 65 && age < 18",
+            ),
+            (
+                "assert { any([1, 2], .x > 3 && .x < 1) }",
+                "condition_impossible: .x > 3 && .x < 1",
+            ),
             (
                 "labs |> set({x: if @crp < @crp { 1 } else { 2 }})",
                 "operands_equal: @crp < @crp",

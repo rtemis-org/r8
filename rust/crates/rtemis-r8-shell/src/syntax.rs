@@ -104,7 +104,7 @@ pub(crate) fn is_parts(topic: &str) -> bool {
 pub(crate) const PARTS_AFTER: &str = "Comments, cells, and prose: `:help script`.";
 
 /// The parts of a script, in the order in which a script has them.
-pub(crate) const PARTS: [Syntax; 8] = [
+pub(crate) const PARTS: [Syntax; 9] = [
     syntax(
         "metadata { ... }",
         "says what the script is, once and before everything else; each field is optional",
@@ -129,6 +129,11 @@ pub(crate) const PARTS: [Syntax; 8] = [
         "const",
         "before a name, gives it one value for the whole script; a second definition is an error",
         "const min_age = 18",
+    ),
+    syntax(
+        "assert labs { ... }",
+        "tests conditions in every row of `labs`, one on each line, and ends the run where one is not true; `assert { ... }` tests values of the session",
+        "assert labs {\n  crp >= 0 || is_missing(crp)\n  n_distinct(id) == n()\n}",
     ),
     syntax(
         "#",

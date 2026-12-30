@@ -98,6 +98,10 @@ fn a_number_is_hidden_where_it_is_compared_for_equality() {
         ),
         ("x = 004417\ny = 5", "x = \"<hidden 1>\"\ny = 5"),
         ("x = 4417L", "x = \"<hidden 1>\""),
+        (
+            "assert t {\n  id != 4417\n  age >= 18\n}",
+            "assert t {\n  id != \"<hidden 1>\"\n  age >= 18\n}",
+        ),
     ] {
         assert_eq!(hidden(text).0.text, expected, "{text}");
     }

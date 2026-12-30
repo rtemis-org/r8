@@ -291,7 +291,7 @@ impl Session {
             StatementKind::Table(of) => Err(refuse::type_without_values("table", of.name())),
             StatementKind::Enum(of) => Err(refuse::type_without_values("enum", of.name())),
             StatementKind::Type(of) => Err(refuse::type_without_values("type", of.name())),
-            StatementKind::Assertion(_) => Err(refuse::declaration("assert", s.span())),
+            StatementKind::Assertion(a) => self.assert(a, &mut run).map(|()| Value::Unknown),
             _ => Err(refuse::declaration("namespace", s.span())),
         };
         reads.append(&mut run.reads);

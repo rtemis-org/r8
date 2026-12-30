@@ -9,13 +9,13 @@ use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Position, Segment, Syntax, and_list};
 use crate::report::{code_path, description_of, field_text};
 use crate::rules::text::{shown_in, text_in, text_with};
-use crate::rules::{Diagnosis, Shown, Tally, Undefined};
+use crate::rules::{AggregateNa, Diagnosis, Shown, Tally, Undefined};
 
 /// A failed assertion, `assertion_failed`.
 ///
 /// ```text
 /// `cohort` failed 1 of the 2 conditions of this block. [assertion_failed]
-///   Patients are at least 18 years old at the first visit.
+///     Patients are at least 18 years old at the first visit.
 ///     Received: `age >= 18` is false in 2 of 1,214 rows: rows 17 (`age` 16) and 90 (`age` 17)
 ///   Suggestion: show these rows with `cohort |> filter(!(age >= 18))`
 /// ```
@@ -72,14 +72,17 @@ impl AssertionFailed<'_> {
         let withheld = withheld(t);
         if !withheld.is_empty() {
             let names: Vec<String> = withheld.iter().map(|n| s.name(n)).collect();
-            let (is, it) = match names.len() {
-                1 => ("is", "its"),
-                _ => ("are", "their"),
+            let words = match (self.table.is_some(), names.len()) {
+                (true, 1) => "is marked sensitive, so its values are not shown",
+                (true, _) => "are marked sensitive, so their values are not shown",
+                (false, 1) => {
+                    "was calculated from a column marked sensitive, so its value is not shown"
+                }
+                (false, _) => {
+                    "were calculated from columns marked sensitive, so their values are not shown"
+                }
             };
-            out.push_str(&format!(
-                "; {} {is} marked sensitive, so {it} values are not shown",
-                and_list(&names)
-            ));
+            out.push_str(&format!("; {} {words}", and_list(&names)));
         }
         out
     }
@@ -141,9 +144,21 @@ impl AssertionFailed<'_> {
         let whole = &c.rule.invariant;
         if !t.is_of_rows {
             return (t.na_aggregates.first())
-                .map(|a| {
-                    let fixed = in_backticks(&text_in(&a.without_missing(), s));
-                    Suggestion::words(format!("leave out the missing values with {fixed}"))
+                .and_then(|a| {
+                    // A summary that reads a sensitive value is `null`, and an example of its
+                    // first column stands in its place.
+                    let (lead, of) = match &a.expr {
+                        Logic::Null => {
+                            let path = FieldPath::new(&[a.columns.first()?.as_str()]).ok()?;
+                            let expr = operation(Operator::Mean, vec![Logic::Path(path)]);
+                            let columns = a.columns.clone();
+                            ("in the summary, as in", AggregateNa { expr, columns })
+                        }
+                        _ => ("with", a.clone()),
+                    };
+                    let fixed = in_backticks(&text_in(&of.without_missing(), s));
+                    let words = format!("leave out the missing values {lead} {fixed}");
+                    Some(Suggestion::words(words))
                 })
                 .into_iter()
                 .collect();
@@ -227,7 +242,7 @@ impl Condition for AssertionFailed<'_> {
         let rationale = |i: usize| -> Vec<String> {
             let text = description_of(&self.conditions[i].rule).unwrap_or_default();
             text.lines()
-                .map(|l| format!("  {l}").trim_end().to_string())
+                .map(|l| format!("    {l}").trim_end().to_string())
                 .collect()
         };
         let lines = match self.one() {
@@ -255,6 +270,30 @@ impl Condition for AssertionFailed<'_> {
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         self.one().map_or_else(Vec::new, |i| self.actions(i, s))
     }
+}
+
+/// `(table, rows, tallies) -> record`: the message `assertion_met` of an assertion whose
+/// conditions are all true, over the rows of `table`, or over values where it is `None`.
+///
+/// ```text
+/// `cohort` meets the 2 conditions in all 1,214 rows. [assertion_met]
+/// ```
+pub fn met(table: Option<&str>, rows: u64, tallies: &[Tally], s: &dyn Syntax) -> Diagnostic {
+    let of = table.map_or_else(
+        || "The values meet".into(),
+        |t| format!("{} meets", s.name(t)),
+    );
+    let conditions = match tallies.len() {
+        1 => "condition".to_string(),
+        n => format!("{} conditions", group_digits(n as u64)),
+    };
+    let rows = match rows {
+        _ if !tallies.iter().any(|t| t.is_of_rows) => String::new(),
+        1 => " in its 1 row".to_string(),
+        n => format!(" in all {} rows", group_digits(n)),
+    };
+    let headline = format!("{of} the {conditions}{rows}.");
+    Diagnostic::new("assertion_met", Kind::Progress, Severity::Info, headline).checked()
 }
 
 /// `(table, conditions, tallies) -> record`: the message `assertion_untested` of an assertion
