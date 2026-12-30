@@ -1,7 +1,7 @@
 /** The tables of `Tables` in browsers without a window, as session.test.ts opens them. */
 
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
@@ -43,6 +43,18 @@ const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Tables
   --r8-muted: light-dark(#6b7280, #969ca6); --r8-accent: light-dark(#006bb9, #69aaea); background: var(--r8-background); }
 #tables { height: 420px; } #script { height: 120px; }
 </style><div id="script"></div><div id="tables"></div>`;
+
+test("the page and the core say the same of a filter or a sort that the user stopped", () => {
+  /** The text of the constant `STOPPED` in the source at `path`. */
+  const stopped = (path: string) => {
+    const source = readFileSync(resolve(import.meta.dirname, path), "utf8");
+    const text = /\bSTOPPED(?:: &str)? =\s*"([^"]+)";/.exec(source)?.[1];
+    assert.ok(text, `${path} holds no text STOPPED`);
+    return text;
+  };
+  const core = stopped("../../rust/crates/rtemis-r8/src/table/view.rs");
+  assert.equal(stopped("../src/tables/element.ts"), core);
+});
 
 for (const name of names) {
   describe(`the tables, ${name}`, () => {
