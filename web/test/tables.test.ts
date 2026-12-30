@@ -255,7 +255,8 @@ for (const name of names) {
       const said = ({ width, inked }: typeof ofPage) => `width ${width}, ${inked} pixels`;
       const all = `frame: ${said(ofFrame)}; page: ${said(ofPage)}; machine's font: ${said(ofMachine)}`;
       t.diagnostic(`${name}, ${all}`);
-      assert.equal(ofFrame.width, 100, all);
+      // The character is as wide as the size of the font, which WebKit on Linux rounds to 99.99997.
+      assert.ok(Math.abs(ofFrame.width - 100) < 0.01, all);
       assert.ok(ofFrame.picture === ofPage.picture, all);
       assert.ok(ofFrame.picture !== ofMachine.picture, all);
     });

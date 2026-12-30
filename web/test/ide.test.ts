@@ -647,7 +647,8 @@ for (const name of names) {
         assert.equal(saved.suggestedFilename(), `chart.${format.toLowerCase()}`);
         assert.ok(readFileSync(await saved.path()).toString("latin1").startsWith(start));
       }
-      assert.equal(await page.locator(".r8-formats").count(), 0);
+      // The menu leaves the page by an event that follows its closing.
+      await page.locator(".r8-formats").waitFor({ state: "detached" });
     });
 
     test("the results leave the page and come back, and let go of what is taken out", async () => {
@@ -854,6 +855,8 @@ for (const name of names) {
       await write("k = 1");
       await open("own.r8", "m = 2");
       await holds("m = 2");
+      // The page takes no other file until it has the values after this one.
+      await ready();
       await undo();
       await holds("k = 1");
       await open("labs.csv", "crp\n1\n");
