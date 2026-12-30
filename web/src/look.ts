@@ -178,8 +178,27 @@ export const look = EditorView.theme({
     cursor: "pointer",
   },
   // The space is a part of the element: the editor draws the cursor at the end of the text at the
-  // left edge of the element after it.
-  ".r8-type": { paddingLeft: "1.5em", ...color("muted", "#8a8a8a", "#7a7a7a") },
+  // left edge of the element after it. In a narrow pane the column leaves a badge in sight, and a
+  // line that is longer still has its badge 2 characters after its end.
+  ".r8-type": {
+    whiteSpace: "pre",
+    paddingLeft:
+      "max(2ch, min(var(--r8-type-column, 40ch), var(--r8-pane-width, 100vw) - 20ch) - var(--r8-line-width, 0ch))",
+    ...color("muted", "#767676", "#8f8f8f"),
+  },
+  "&.r8-types-at-edge .r8-type": {
+    display: "inline-block",
+    boxSizing: "border-box",
+    minWidth: "calc(var(--r8-pane-width, 100vw) - var(--r8-line-width, 0ch))",
+    paddingLeft: "2ch",
+    textAlign: "right",
+  },
+  ".r8-badge": {
+    padding: "0.1em 0.6em",
+    borderRadius: "0.35em",
+    background: "color-mix(in srgb, currentColor 11%, transparent)",
+    fontSize: "0.92em",
+  },
   ".r8-code-comment": color("muted", "#767676", "#8f8f8f"),
   // The gray of a comment has a contrast below 4.5 to 1 with the selection.
   ".r8-code-comment::selection": { color: "light-dark(#000, #FFF)" },

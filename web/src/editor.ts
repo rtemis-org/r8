@@ -15,7 +15,7 @@ import {
   type Transport,
   type WorkspaceMapping,
 } from "@codemirror/lsp-client";
-import { type Annotation, EditorState, type Range as Placed, RangeSet, Transaction } from "@codemirror/state";
+import { type Annotation, EditorState, type Range as Placed, RangeSet, type Text, Transaction } from "@codemirror/state";
 import {
   Decoration,
   drawSelection,
@@ -24,9 +24,9 @@ import {
   highlightActiveLine,
   keymap,
   lineNumbers,
-  WidgetType,
 } from "@codemirror/view";
-import type { OutputDocument, Range } from "./documents.ts";
+import { type Badge, type BadgePlace, badges, columnOf, setBadges } from "./badges.ts";
+import type { OutputDocument, Range, TypeLabel } from "./documents.ts";
 import { codeSpans, tokensOf } from "./code.ts";
 import { indentAsTyped, type TypedLine } from "./indent.ts";
 import { insertKeys } from "./insert.ts";
@@ -72,6 +72,9 @@ export type ScriptDisplay = {
   /** Folds the lines of the blocks `metadata` and `args`, for a page that shows them beside the
    * text. A block with an error stays. */
   foldsBlocks?: boolean;
+  /** Where the types of the statements stand: `code`, the default, for one column past the code,
+   * and `edge` for the right edge. A type stands after the end of its line in both. */
+  typesAt?: BadgePlace;
 };
 
 /** The help of a function as HTML, whose links name other functions. */
@@ -127,7 +130,7 @@ const PAUSE = 100;
 
 type SelectionRange = { range: Range; parent?: SelectionRange };
 type Tokens = { data: { deltaLine: number }[] | number[] };
-type Hint = { position: Range["start"]; label: string; tooltip?: string };
+type Hint = { position: Range["start"]; data: TypeLabel; tooltip?: string };
 type Fault = { range: Range; severity?: number; message: string };
 type Fix = { title: string; diagnostics?: Fault[]; edit?: { changes?: Record<string, Edit[]> } };
 type Edit = { range: Range; newText: string };
@@ -136,28 +139,6 @@ type Edit = { range: Range; newText: string };
  * another script reaches the server after a pause, and would change the text of this one. */
 const connected = new WeakMap<Session, ScriptEditor>();
 
-/** The type that a statement gives, beside its line. */
-class TypeWidget extends WidgetType {
-  readonly #hint: Hint;
-
-  constructor(hint: Hint) {
-    super();
-    this.#hint = hint;
-  }
-
-  override eq(other: TypeWidget): boolean {
-    return other.#hint.label === this.#hint.label && other.#hint.tooltip === this.#hint.tooltip;
-  }
-
-  override toDOM(): HTMLElement {
-    const made = document.createElement("span");
-    made.className = "r8-type";
-    made.textContent = this.#hint.label;
-    if (this.#hint.tooltip) made.title = this.#hint.tooltip;
-    return made;
-  }
-}
-
 /** An editor of one script. */
 export class ScriptEditor {
   readonly view: EditorView;
@@ -165,8 +146,8 @@ export class ScriptEditor {
   readonly #client: LSPClient;
   readonly #uri: string;
   #handlers: ((message: string) => void)[] = [];
-  /** The table that the last run of a statement gave, by the script up to the statement's end. */
-  readonly #tables = new Map<string, string>();
+  /** The type of what the last run of a statement gave, by the script up to the statement's end. */
+  readonly #ran = new Map<string, TypeLabel>();
   #faults: Fault[] = [];
   #later: ReturnType<typeof setTimeout> | undefined;
   #display: ScriptDisplay;
@@ -230,6 +211,7 @@ export class ScriptEditor {
           steadyCursor,
           suggestions,
           blocks,
+          badges,
           this.#client.plugin(this.#uri, "r8"),
           search({ top: true }),
           tips({ session, showHelp }),
@@ -271,7 +253,7 @@ export class ScriptEditor {
   /** Connects the script to the server of a session that started r8 again, or that holds the
    * script of another editor. */
   reconnect(): void {
-    this.#tables.clear();
+    this.#ran.clear();
     this.#client.disconnect();
     this.#client.connect(this.#transport());
   }
@@ -284,7 +266,7 @@ export class ScriptEditor {
   async prepareRun(part: ScriptPart): Promise<PreparedRun> {
     const { state } = this.view;
     const { from, to, empty, head } = state.selection.main;
-    if (part === "script") this.#tables.clear();
+    if (part === "script") this.#ran.clear();
     if (part === "script") return this.#taken(0, state.doc.length);
     if (part === "statement" && !empty) {
       return this.#taken(from, to);
@@ -317,8 +299,8 @@ export class ScriptEditor {
         const lines = text.split("\n", given.at.end.line);
         end = from + lines.reduce((sum, line) => sum + line.length + 1, given.at.end.character);
       }
-      if (given.kind !== "ended" || !given.table_line) return;
-      this.#tables.set(doc.sliceString(0, end), given.table_line);
+      if (given.kind !== "ended" || !given.type_label) return;
+      this.#ran.set(doc.sliceString(0, end), given.type_label);
       clearTimeout(this.#later);
       this.#later = setTimeout(() => void this.#show(this.#faults).catch(() => {}), PAUSE);
     };
@@ -479,19 +461,36 @@ export class ScriptEditor {
       if (this.#isClosed) return;
       const at = (place: Range["start"], side?: number) => mapping.mapPosition(this.#uri, place, side);
       const colors = colored((tokens?.data ?? []) as number[], at);
-      const types = (hints ?? []).map((hint) => {
-        const { line, character } = hint.position;
-        const label = this.#tables.get(doc.sliceString(0, doc.line(line + 1).from + character));
-        const widget = new TypeWidget(label ? { ...hint, label } : hint);
-        return Decoration.widget({ widget, side: 1 }).range(at(hint.position, 1));
-      });
       const shown = faults.map((fault) => this.#fault(fault, fixes ?? [], mapping));
       const both = this.#display.foldsBlocks ? [parts?.metadata?.fields && parts.metadata, parts?.arguments?.arguments && parts.arguments] : [];
       const folded = both.flatMap((b) => (b ? [{ from: at(b.range.start, -1), to: at(b.range.end, 1) }] : []));
-      this.view.dispatch(setDiagnostics(this.view.state, shown), {
-        effects: [setMarks.of(RangeSet.of([...colors, ...types], true)), setFolded.of(folded)],
+      const state = this.view.state;
+      const isFolded = (at: number) => folded.some(({ from, to }) => from <= at && at <= to);
+      const types = {
+        badges: this.#badges(doc, hints ?? [], (place) => at(place, -1)),
+        place: this.#display.typesAt ?? "code",
+        column: columnOf(state.doc, isFolded),
+      };
+      this.view.dispatch(setDiagnostics(state, shown), {
+        effects: [setMarks.of(RangeSet.of(colors, true)), setFolded.of(folded), setBadges.of(types)],
       });
       if (parts) this.#onParts?.(parts);
+    });
+  }
+
+  /** The type of each statement of `doc`: that of its last run, and else what the text tells. */
+  #badges(doc: Text, hints: Hint[], at: (place: Range["start"]) => number): Badge[] {
+    const ends = new Map(hints.map((h) => [doc.line(h.position.line + 1).from + h.position.character, h]));
+    const text = doc.toString();
+    const labels = new Map([...ends].map(([end, { data }]) => [end, data]));
+    for (const [before, label] of this.#ran) {
+      // The user can have typed on after the end of the statement that ran.
+      const isWhole = ends.has(before.length) || /^[ \t]*(#.*)?(\n|$)/.test(text.slice(before.length));
+      if (text.startsWith(before) && isWhole) labels.set(before.length, label);
+    }
+    return [...labels].sort(([a], [b]) => a - b).map(([end, label]) => {
+      const { number, from } = doc.lineAt(end);
+      return { at: at({ line: number - 1, character: end - from }), label, tip: ends.get(end)?.tooltip };
     });
   }
 

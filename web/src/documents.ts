@@ -115,6 +115,10 @@ export type ChartDocument = {
 /** The start of a statement, the first document that it gives, with its place in the text. */
 export type StartedDocument = { kind: "started"; statement_index: number; at: Range };
 
+/** The type of a value, such as `table`, with its size or the value itself as the `detail`, such as
+ * `344 × 8`. The detail is empty where the type says all. */
+export type TypeLabel = { type: string; detail: string };
+
 /** The end of a statement, the last document that it gives. */
 export type EndedDocument = {
   kind: "ended";
@@ -130,8 +134,8 @@ export type EndedDocument = {
   /** The place of the statement in r8's log, from 0. */
   log_index?: number;
   reads?: number[];
-  /** The line of the table that the statement gave or bound: `table, 344 rows × 8 columns`. */
-  table_line?: string | null;
+  /** The type of the value that the statement gave or bound; `null` where it gave none. */
+  type_label?: TypeLabel | null;
   /** For a statement that drew a chart, the statements that draw it in a new session. */
   code?: string;
 };

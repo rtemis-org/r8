@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
 import type { ScriptDisplay, ScriptEditor, ScriptParts } from "../src/editor.ts";
+import type { Session } from "../src/session.ts";
 import { serve } from "../serve.ts";
 
 const BUILT = resolve(import.meta.dirname, "../../target/web");
@@ -39,7 +40,7 @@ for (const name of names) {
         const onParts = (parts: ScriptParts) => Object.assign(r8, { parts });
         const display = { foldsBlocks: true };
         Object.assign(globalThis, { r8: { parts: null } });
-        Object.assign(r8, { editor: new ScriptEditor({ session, parent, display, onParts }) });
+        Object.assign(r8, { session, editor: new ScriptEditor({ session, parent, display, onParts }) });
       });
       await read();
     });
@@ -116,6 +117,77 @@ for (const name of names) {
         await page.keyboard.press("ControlOrMeta+z");
         assert.equal(await source(), FIRST);
       }
+    });
+
+    /** Each badge, with the left edge of its text, the right edge of its line's code, and its line. */
+    const badges = () =>
+      page.locator(".r8-type").evaluateAll((all) =>
+        all.map((badge) => {
+          const line = badge.closest(".cm-line") as Element;
+          const code = document.createRange();
+          code.setStart(line, 0);
+          code.setEndBefore(badge);
+          const [inner, scroller] = [badge.querySelector(".r8-badge"), badge.closest(".cm-scroller")] as Element[];
+          return {
+            text: badge.textContent,
+            line: line.textContent?.slice(0, -(badge.textContent?.length ?? 0)),
+            left: Math.round(inner?.getBoundingClientRect().left ?? 0),
+            right: Math.round(inner?.getBoundingClientRect().right ?? 0),
+            codeEnd: Math.round(code.getBoundingClientRect().right),
+            pane: Math.round(scroller?.getBoundingClientRect().right ?? 0),
+          };
+        }),
+      );
+    const resize = async (width: number) => {
+      await page.evaluate((w) => (r8.editor.view.dom.parentNode as ShadowRoot).host.setAttribute("style", `width:${w}px;height:400px`), width);
+      await page.waitForTimeout(200);
+    };
+    const LONG = `z = [${"1.25, ".repeat(16)}2]`;
+
+    test("the types stand in one column, or at the right edge, and never over the code", async () => {
+      await write(`${FIRST}\n${LONG}  # Many.\n`);
+      for (const width of [700, 1200, 260]) {
+        await resize(width);
+        for (const typesAt of ["code", "edge"] as const) {
+          await show({ foldsBlocks: true, typesAt });
+          await page.waitForTimeout(100);
+          const [x, y, z] = await badges();
+          assert.ok(x && y && z, `${width} ${typesAt}`);
+          assert.deepEqual([x.text, y.text, z.line], ["integer", "integer", `${LONG}  # Many.`]);
+          for (const badge of [x, y, z]) assert.ok(badge.left > badge.codeEnd + 8, JSON.stringify(badge));
+          if (typesAt === "code") assert.equal(x.left, y.left);
+          else assert.equal(x.right, y.right);
+          assert.ok(x.right <= x.pane, JSON.stringify(x));
+          if (typesAt === "edge") assert.ok(x.pane - x.right < 20, JSON.stringify(x));
+        }
+      }
+      await resize(700);
+    });
+
+    test("a key moves no badge, and a new line takes none", async () => {
+      const [before] = await badges();
+      await press("End", "Space", "+", "Space", "1", "Enter");
+      const [x] = await badges();
+      assert.deepEqual([x?.line, x?.left], ["x = low + 1", before?.left]);
+      await press("End", "ArrowLeft");
+      await page.mouse.click((x?.codeEnd ?? 0) + 30, ((await page.locator(".cm-line").first().boundingBox())?.y ?? 0) + 8);
+      await page.keyboard.type("0");
+      assert.match(await source(), /x = low \+ 10\n/);
+    });
+
+    test("a run gives the size or the value, until the statement changes", async () => {
+      await write("x = 1.5 * 2\ny = 4");
+      await page.evaluate(async () => {
+        const { editor } = r8;
+        const { text, onDocument } = await editor.prepareRun("script");
+        await (r8 as unknown as { session: Session }).session.run(text, onDocument);
+      });
+      const texts = async () => (await badges()).map((b) => b.text);
+      for (let i = 0; i < 50 && (await texts())[0] !== "double  3.0"; i++) await page.waitForTimeout(100);
+      assert.deepEqual(await texts(), ["double  3.0", "integer  4"]);
+      await press("End", "0");
+      for (let i = 0; i < 50 && (await texts())[0] !== "double"; i++) await page.waitForTimeout(100);
+      assert.deepEqual(await texts(), ["double", "integer"]);
     });
 
     test("an edit of a field changes its entry alone, in one undo", async () => {
