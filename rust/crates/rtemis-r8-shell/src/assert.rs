@@ -167,11 +167,11 @@ impl Session {
         };
         let mut of = Run::new(&text, run.at, run.sink);
         let made = read(call, &mut of);
-        let (reads, guessed, missing) = (of.reads, of.guessed, of.items_missing.take());
+        let (reads, guessed, notes) = (of.reads, of.guessed, of.notes.take());
         run.reads.extend(reads);
         run.guessed.extend(guessed);
-        run.items_missing.borrow_mut().extend(missing);
-        run.tell_items_missing(false);
+        run.notes.get_mut().add_calculation(notes);
+        run.tell_notes();
         made.map_err(|refused| within(refused, &before, at, run.text))
     }
 

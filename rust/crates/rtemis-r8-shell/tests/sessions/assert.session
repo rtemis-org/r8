@@ -106,7 +106,7 @@ r8> assert known { log(crp - 5) > 0 }
 `known` failed the condition of this block. [assertion_failed]
     assert known { log(crp - 5) > 0 }
                    ^^^^^^^^^^^^^^^^
-    Received: `log(crp - 5) > 0` is false in 1 of 7 rows: row 6 (`crp` 6, `log(crp - 5)` 0); it has no value in 1 row because of a logarithm of a number that is not positive: row 1 (`crp` 4.2)
+    Received: `log(crp - 5) > 0` is false in 1 of 7 rows: row 6 (`crp` 6, `log(crp - 5)` 0); it has no value in 1 row because of the logarithm of a negative number: row 1 (`crp` 4.2)
   Suggestion: keep the rows where it has a value with `filter()`, save them under a name, and write that name after `assert`
 r8> assert cohrt { age >= 18 }
 `cohrt` must name a value that the session holds. [session_value_unknown]
