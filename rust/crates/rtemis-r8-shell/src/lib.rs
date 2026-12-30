@@ -103,5 +103,5 @@ pub use script::write_whole;
 pub use script_help::{asks_help, script_help};
 pub use session::{Failure, Session};
 pub use topics::page_address;
-pub use value::{Table, Value};
+pub use value::{Table, TypeLabel, Value};
 pub use view::{no_editor_text, reading};

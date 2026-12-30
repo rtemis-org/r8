@@ -16,7 +16,7 @@ use crate::known::KnownFiles;
 use crate::refusal::{self as refuse, Refusal};
 use crate::remove::Removed;
 use crate::session::{Failure, Run, Session};
-use crate::value::{Value, columns_count, type_of};
+use crate::value::{TypeLabel, Value, columns_count, type_of};
 use crate::workflow::WORKFLOW;
 
 /// A call that is being written: its function and the arguments that it takes.
@@ -89,6 +89,23 @@ impl Followed {
             .rows
             .map_or("? rows".into(), |n| pluralize(n as u64, "row", "rows"));
         format!("{of}, {rows} × {columns}")
+    }
+
+    /// The type of the value before the statement runs, in the two parts of a label, a
+    /// table's size with `?` for what only a run tells: `table` and `? × 5`. `None` where
+    /// [`Followed::type_line()`] is empty.
+    pub fn type_label(&self) -> Option<TypeLabel> {
+        let table = match &self.value {
+            Value::Table(t) => Some(t),
+            Value::Unknown if self.is_table => None,
+            _ => {
+                let type_name = self.type_line();
+                let detail = String::new();
+                return (!type_name.is_empty()).then_some(TypeLabel { type_name, detail });
+            }
+        };
+        let type_name = table.map_or("table".into(), |_| type_of(&self.value));
+        Some(TypeLabel::of_table(type_name, self.rows, table))
     }
 }
 
@@ -671,7 +688,11 @@ mod tests {
         let text = "labs = read_table(\"labs.csv\")\nsites = read_table(\"sites.csv\")\nlate = read_table(\"late.csv\")\n\
                     labs |> join(sites |> select(id), by = id) |> set({m: crp * 2})\n\
                     labs |> select(id)\nall = late |> sort(n)\nall |> filter(m > 1)\ntype_of(all)";
-        let shown = |f: Followed| format!("{} {:?}", f.type_line(), f.guessed);
+        let shown = |f: Followed| {
+            let label = f.type_label().map(|l| [l.type_name, l.detail].join("|"));
+            let label = label.unwrap_or_default();
+            format!("{} {:?} {label}", f.type_line(), f.guessed)
+        };
         let statements = statements(text);
         let found: Vec<_> = (statements.iter())
             .map(|s| shown(session.follow(s, text)))
@@ -679,14 +700,14 @@ mod tests {
         assert_eq!(
             found,
             [
-                "table, ? rows × 3 columns []",
-                "table, ? rows × 2 columns []",
-                "table, ? rows × 2 columns [\"late.csv\"]",
-                "table, ? rows × 4 columns []",
-                "table, ? rows × 1 column []",
-                "table, ? rows × 2 columns [\"late.csv\"]",
-                " []",
-                "type [\"late.csv\"]",
+                "table, ? rows × 3 columns [] table|? × 3",
+                "table, ? rows × 2 columns [] table|? × 2",
+                "table, ? rows × 2 columns [\"late.csv\"] table|? × 2",
+                "table, ? rows × 4 columns [] table|? × 4",
+                "table, ? rows × 1 column [] table|? × 1",
+                "table, ? rows × 2 columns [\"late.csv\"] table|? × 2",
+                " [] ",
+                "type [\"late.csv\"] type|",
             ]
         );
         let labs = session.get("labs").expect("a table");

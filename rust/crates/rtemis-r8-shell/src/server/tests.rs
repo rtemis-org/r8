@@ -970,6 +970,7 @@ fn the_cells_of_a_notebook_are_read_as_one_script() {
     assert_eq!(n.errors(3), "a, b, c");
     let types = n.at("inlayHint", "b", 0, 15);
     assert!(types.contains(r#""label":"integer""#), "{types}");
+    assert!(types.contains(r#""type":"integer""#), "{types}");
     let found = n.at("completion", "b", 0, 10);
     assert!(found.contains(r#""label":"cutoff""#), "{found}");
     assert!(!found.contains(r#""label":"limit""#), "{found}");

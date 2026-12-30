@@ -93,7 +93,8 @@ fn each_output_is_a_document() {
     let place = |line: u32, character: u32| json!({"line": line, "character": character});
     let end = json!({
         "kind": "ended", "state": "value", "name": null, "log_index": 1, "reads": [0],
-        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement_index": 1, "table_line": null,
+        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement_index": 1,
+        "type_label": {"type": "integer", "detail": "10"},
     });
     assert_eq!(sent[3], end);
     assert_eq!(sent[1]["name"], "a");
@@ -221,7 +222,7 @@ fn a_document_withholds_a_sensitive_column() {
         shown: &mut host.shown,
         text: "",
         statement: 0,
-        table: None,
+        label: None,
         has_chart: false,
         send: &mut |d| sent.push(d),
     };
@@ -975,9 +976,14 @@ fn a_name_that_the_script_binds_states_its_line() {
         &format!("{}\nlabs |> filter(arm == 1)\nlab", labs.read()),
     );
     let ended = sent.iter().filter(|d| d["kind"] == "ended");
-    let tables: Vec<_> = ended.map(|d| d["table_line"].as_str()).collect();
-    let sizes = ["table, 5 rows × 3 columns", "table, 2 rows × 3 columns"].map(Some);
-    assert_eq!(tables, [sizes[0], sizes[1], None]);
+    let tables: Vec<_> = ended.map(|d| d["type_label"].clone()).collect();
+    let label = |of: &str, detail: &str| json!({"type": of, "detail": detail});
+    let expected = [
+        label("table", "5 × 3"),
+        label("table", "2 × 3"),
+        label("integer", "1"),
+    ];
+    assert_eq!(tables, expected);
 }
 
 /// A text that is no message of the protocol gets a message in its place.

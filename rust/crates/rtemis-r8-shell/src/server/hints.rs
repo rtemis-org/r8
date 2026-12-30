@@ -5,6 +5,7 @@ use gen_lsp_types::{InlayHint, InlayHintKind, Label, Position, Range};
 
 use super::document::Document;
 use super::files::START;
+use crate::document::label_members;
 
 /// The columns that the text of the pointer lists.
 const COLUMNS: usize = 20;
@@ -40,6 +41,7 @@ fn hint(of: &Followed, position: Position) -> Option<InlayHint> {
         tooltip: tooltip.map(Into::into),
         padding_left: Some(true),
         padding_right: None,
-        data: None,
+        // An editor that shows the type and the size apart reads them here.
+        data: of.type_label().as_ref().map(label_members),
     })
 }

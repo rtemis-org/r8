@@ -22,7 +22,7 @@ use rtemis_r8_shell::document::{
 };
 use rtemis_r8_shell::server::Local;
 use rtemis_r8_shell::{
-    Command, HelpText, HelpTitle, Session, Sink, Value, call_fault_text, stopped_text,
+    Command, HelpText, HelpTitle, Session, Sink, TypeLabel, Value, call_fault_text, stopped_text,
 };
 
 pub use given::GiveBytes;
@@ -118,7 +118,7 @@ impl Host {
             shown: &mut self.shown,
             text,
             statement: 0,
-            table: None,
+            label: None,
             has_chart: false,
             send,
         };
@@ -304,8 +304,8 @@ struct Page<'a> {
     text: &'a str,
     /// The statement that runs, from 0.
     statement: usize,
-    /// The table that the statement printed, in one line.
-    table: Option<String>,
+    /// The type of the value that the statement printed.
+    label: Option<TypeLabel>,
     /// Whether the statement drew a chart.
     has_chart: bool,
     send: &'a mut dyn FnMut(String),
@@ -324,6 +324,7 @@ impl Sink for Page<'_> {
     }
 
     fn value(&mut self, value: &Value, _: SourceSpan) {
+        self.label = Some(value.type_label());
         let table = match value {
             Value::Table(table) => table,
             Value::Chart(chart) => {
@@ -332,7 +333,6 @@ impl Sink for Page<'_> {
             }
             _ => return self.send(&OutputDocument::Value(&value.layout(WIDTH))),
         };
-        self.table = Some(value.line());
         *self.shown += 1;
         let output = *self.shown;
         let (rows, columns) = FIRST_PAGE;
@@ -359,12 +359,11 @@ impl Sink for Page<'_> {
             let position = entries.len() - 1;
             let text = self.text;
             let bound = entry.name().and_then(|n| session.get(n));
-            let bound = bound.filter(|v| matches!(v, Value::Table(_)));
-            let table = bound.map(Value::line).or(self.table.take());
+            let label = bound.map(Value::type_label).or(self.label.take());
             let has_chart = std::mem::take(&mut self.has_chart);
             let code = has_chart.then(|| session.log().code_as_written(position));
             self.send(&OutputDocument::Ended(End::Whole {
-                table: table.as_deref(),
+                label: label.as_ref(),
                 code: code.as_deref(),
                 entry,
                 position,

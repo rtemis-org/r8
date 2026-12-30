@@ -10,7 +10,7 @@ use rtemis_r8::ir::build::{self, constant_type};
 use rtemis_r8::ir::notation::held_notation;
 use rtemis_r8::ir::{Double, Literal, LiteralRef, Logic, ParamDef, RuleDef};
 use rtemis_r8::layout::{LayoutOptions, display_width, layout_field, layout_items};
-use rtemis_r8::message::{cut_text, pluralize};
+use rtemis_r8::message::{cut_text, group_digits, pluralize};
 use rtemis_r8::rules::text::text;
 use rtemis_r8::rules::{Fault, NoLookup, Part, SessionValue, mixed_items};
 use rtemis_r8::table::view::{self, extent};
@@ -194,6 +194,28 @@ impl Value {
             _ => self.summary(),
         };
         [of, more].join(", ")
+    }
+
+    /// The type of the value, with the size of a table or a list or the value itself, for a
+    /// label beside a line of a script.
+    pub fn type_label(&self) -> TypeLabel {
+        /// The most characters of a value.
+        const WIDTH: usize = 24;
+        let detail = match self {
+            Value::Table(t) => return TypeLabel::of_table(type_of(self), Some(t.rows()), Some(t)),
+            Value::Workflow(w) => pluralize(w.held.def().steps.len() as u64, "step", "steps"),
+            Value::Constant(Logic::Array(items)) if items.is_empty() => String::new(),
+            Value::Constant(Logic::Null)
+            | Value::Structure(..)
+            | Value::Distributions(..)
+            | Value::Chart(_)
+            | Value::Unknown => String::new(),
+            _ => cut_text(&self.summary(), WIDTH),
+        };
+        TypeLabel {
+            type_name: type_of(self),
+            detail,
+        }
     }
 
     /// What a message calls a file, a directory, a workflow, a chart, and the answer of
@@ -509,6 +531,30 @@ fn file_layout(x: &Value, options: &LayoutOptions) -> Text {
     )
 }
 
+/// The type of a value in two parts, for a label that shows them apart: `table` and
+/// `344 × 8`, `double` and `43.9`, `Array<string>` and `2 values`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TypeLabel {
+    /// The type, in the words of `type_of()`.
+    pub type_name: String,
+    /// The size of a table, its rows and then its columns, the size of a list, or the
+    /// value itself. Empty where the type says all.
+    pub detail: String,
+}
+
+impl TypeLabel {
+    /// The label of a table, with `?` for a size that only a run tells.
+    pub(crate) fn of_table(type_name: String, rows: Option<usize>, table: Option<&Table>) -> Self {
+        let size = |n: Option<usize>| n.map_or("?".into(), |n| group_digits(n as u64));
+        let columns = table.map(|t| t.columns().len());
+        TypeLabel {
+            type_name,
+            detail: [size(rows), " × ".into(), size(columns)].concat(),
+        }
+    }
+}
+
 /// The number of the columns of `t`: `9 columns`.
 pub(crate) fn columns_count(t: &Table) -> String {
     pluralize(t.columns().len() as u64, "column", "columns")
@@ -564,6 +610,7 @@ mod tests {
                 value.layout_with(80, true).to_string(),
                 value.summary(),
                 value.line(),
+                value.type_label().detail,
                 value.columns_text(5).unwrap_or_default(),
                 structure(&value, 5, 80).to_string(),
                 session.values(80),
@@ -612,6 +659,18 @@ mod tests {
              kind    type, table\n\
              shape   structure\n"
         );
+        let labels = session.bindings().map(|(_, v)| v.type_label());
+        let labels: Vec<_> = labels.map(|l| [l.type_name, l.detail].join("|")).collect();
+        let expected = [
+            "table|8 × 5",
+            "double|10.5",
+            "Array<string>|2 values",
+            "double|missing",
+            "string|\"a\\tb\\u{1b}[1m\"",
+            "type|table",
+            "structure|",
+        ];
+        assert_eq!(labels, expected);
         assert!(session.values(20).starts_with("labs    table, 8 ...\n"));
     }
 }

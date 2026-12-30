@@ -21,8 +21,8 @@ use crate::banner::{LOGO, LOGO_WIDTH, page_lines, shade};
 use crate::help::{HelpPart, HelpText, HelpTitle};
 use crate::highlight::Highlight;
 use crate::{
-    CallHelp, ColumnSummary, Completion, Entry, Failure, Session, Value, column_summaries, editing,
-    message_text,
+    CallHelp, ColumnSummary, Completion, Entry, Failure, Session, TypeLabel, Value,
+    column_summaries, editing, message_text,
 };
 
 pub mod typed;
@@ -80,8 +80,8 @@ pub enum End<'a> {
         at: SourceSpan,
         /// The text that ran.
         text: &'a str,
-        /// A table that it gave or bound, in one line, `table, 344 rows × 8 columns`.
-        table: Option<&'a str>,
+        /// The type of the value that it gave or bound.
+        label: Option<&'a TypeLabel>,
         /// For a statement that drew a chart, the statements that draw it in a new session.
         code: Option<&'a str>,
     },
@@ -403,6 +403,11 @@ fn message(kind: &str, m: &Diagnostic) -> Json {
     })
 }
 
+/// The members of `label`: its `type`, and the size or the value as its `detail`.
+pub(crate) fn label_members(label: &TypeLabel) -> Json {
+    json!({"type": label.type_name, "detail": label.detail})
+}
+
 fn ended(end: &End) -> Json {
     let told = |state: &str, text: &str| {
         let lines = lines(&styled::message_text(text, Severity::Error).lines);
@@ -414,13 +419,13 @@ fn ended(end: &End) -> Json {
             position,
             at,
             text,
-            table,
+            label,
             code,
         } => {
             let mut of = ran(entry, *position);
             of["kind"] = json!("ended");
             of["at"] = range(text, *at);
-            of["table_line"] = json!(table);
+            of["type_label"] = label.map_or(Json::Null, label_members);
             if let Some(code) = code {
                 of["code"] = json!(code);
             }
