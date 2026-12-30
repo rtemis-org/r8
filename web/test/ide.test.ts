@@ -55,6 +55,13 @@ for (const name of names) {
       if (text !== "") await page.keyboard.insertText(text);
     };
 
+    /** Writes `text` in place of the prompt's, by the keys: `fill()` changes no text of the editor in WebKit. */
+    const ask = async (text: string) => {
+      await prompt().click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.insertText(text);
+    };
+
     test("the console opens with r8's logo beside its versions, and a narrow one with the text", async () => {
       const [logo, text] = [page.locator("#results .r8-logo"), page.locator("#results .r8-banner .r8-lines")];
       const [first, second] = [await logo.boundingBox(), await text.boundingBox()];
@@ -582,7 +589,7 @@ for (const name of names) {
     test("the charts stand in panes that split, lock, move, and close", async () => {
       const panes = page.locator("#charts .r8-pane");
       const draw = async (call: string) => {
-        await prompt().fill(`labs |> ${call}`);
+        await ask(`labs |> ${call}`);
         await page.keyboard.press("Enter");
         await page.locator("#charts").getByRole("img", { name: call }).waitFor();
         await ready();
@@ -627,7 +634,7 @@ for (const name of names) {
     });
 
     test("a chart is saved as an SVG or a PNG image", async () => {
-      await prompt().fill("labs |> draw_histogram(age)");
+      await ask("labs |> draw_histogram(age)");
       await page.keyboard.press("Enter");
       await ready();
       await page.locator("#charts canvas").first().waitFor();
@@ -759,7 +766,7 @@ for (const name of names) {
     });
 
     test("a key empties the prompt while nothing runs", async () => {
-      await prompt().fill("mean(crp");
+      await ask("mean(crp");
       await page.keyboard.press("Control+c");
       assert.equal((await shown(prompt())).trim(), "");
     });
