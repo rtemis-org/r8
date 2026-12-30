@@ -28,7 +28,7 @@ marked <- function(ns) {
 # `expr` is refused under `code`, and its message holds no cell.
 withholds <- function(expr, code = "columns_sensitive") {
   e <- expect_error(expr, class = paste0("r8_error_", code))
-  expect_no_match(conditionMessage(e), "7319|8426")
+  expect_no_match(without_random(conditionMessage(e)), "7319|8426")
   invisible(conditionMessage(e))
 }
 
@@ -226,14 +226,17 @@ test_that("a comparison by waldo and testthat shows no sensitive cell", {
     expect_length(waldo::compare(x, x), 0L)
     shown <- paste(waldo::compare(x, y), collapse = "\n")
     expect_match(shown, "<sensitive>", fixed = TRUE)
-    expect_no_match(shown, "7319|8426|7320|8427")
+    expect_no_match(without_random(shown), "7319|8426|7320|8427")
     for (fails in list(
       quote(expect_equal(x, y)),
       quote(expect_identical(x, y))
     )) {
       e <- tryCatch(eval(fails), expectation = identity, error = identity)
       expect_s3_class(e, "expectation_failure")
-      expect_no_match(conditionMessage(e), "7319|8426|7320|8427")
+      expect_no_match(
+        without_random(conditionMessage(e)),
+        "7319|8426|7320|8427"
+      )
     }
     # The random numbers of the session stay as they are.
     set.seed(1)

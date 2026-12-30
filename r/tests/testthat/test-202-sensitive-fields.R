@@ -313,7 +313,7 @@ test_that("a mark that a later declaration adds holds, whatever else it changes"
     error = identity
   ))
   expect_match(text, "declaration_changed", fixed = TRUE)
-  expect_no_match(text, "73(19|20)")
+  expect_no_match(without_random(text), "73(19|20)")
   expect_false(file.exists(file))
   # A message on the earlier value withholds the field as well.
   text <- conditionMessage(tryCatch(Holder(x = x), error = identity))
@@ -340,6 +340,6 @@ test_that("a comparison of values says that a sensitive field differs, and no mo
   skip_if_not_installed("waldo")
   shown <- paste(waldo::compare(x, y), collapse = "\n")
   expect_match(shown, "eva", fixed = TRUE)
-  expect_no_match(shown, "9021|s3cret")
+  expect_no_match(without_random(shown), "9021|s3cret")
   expect_equal(x, visit("ana", 90210L))
 })

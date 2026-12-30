@@ -44,6 +44,13 @@ refuses_file <- function(expr, text, class = "r8_value_error") {
   testthat::expect_error(expr, text, fixed = TRUE, class = class)
 }
 
+# `text` without its random parts, the identifier of a sensitive column and the
+# names of temporary files, whose digits can match those of a cell by chance.
+without_random <- function(text) {
+  text <- gsub("<sensitive> [0-9a-f]{8}", "<sensitive>", text)
+  gsub("Rtmp[[:alnum:]]{6}|file[0-9a-f]{6,}", "", text)
+}
+
 # Two field types are the same type: R8 writes them alike.
 same_type <- function(actual, expected) {
   expect_identical(format(actual), format(expected))

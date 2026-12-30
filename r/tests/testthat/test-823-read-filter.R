@@ -167,7 +167,7 @@ test_that("`filter` over a sensitive column states none of its cells", {
       x <- r8read_table(f, type = Marked, filter = rule(crp > 2))
     )
     expect_identical(x, r8filter(whole, rule(crp > 2), verbosity = 0L))
-    expect_no_match(said, "731", fixed = TRUE)
+    expect_no_match(without_random(said), "731", fixed = TRUE)
   }
   for (f in both(
     c("id,crp", "1,1.5", "2,low-731", "3,2"),
@@ -177,7 +177,7 @@ test_that("`filter` over a sensitive column states none of its cells", {
       r8read_table(f, type = Marked, filter = rule(crp > 2), verbosity = 0L),
       "row 2"
     )
-    expect_no_match(conditionMessage(e), "731", fixed = TRUE)
+    expect_no_match(without_random(conditionMessage(e)), "731", fixed = TRUE)
   }
 })
 
