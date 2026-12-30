@@ -1442,12 +1442,11 @@ fn power_into(
     let power = crate::math::power();
     // An error needs a negative base and a fraction; each comparison lets a
     // `NaN` pass.
-    let may_fail = refuses_nan
-        && match y {
-            Operand::One(k) => k.fract() != 0.0 && x.any(|x| x < 0.0),
-            Operand::Many(_) => x.any(|x| x < 0.0),
-        };
-    let failed = may_fail.then(|| x.with(y, out.len(), power_undefined));
+    let may_fail = match y {
+        Operand::One(k) => k.fract() != 0.0 && x.any(|x| x < 0.0),
+        Operand::Many(_) => x.any(|x| x < 0.0),
+    };
+    let failed = (refuses_nan && may_fail).then(|| x.with(y, out.len(), power_undefined));
     let has_nan = x.any(f64::is_nan) || y.any(f64::is_nan);
     match (y, has_nan) {
         // A constant exponent other than 2, 3, and 4 takes the platform's
@@ -1458,6 +1457,13 @@ fn power_into(
         (_, true) => x.fill(y, out, |x, y| {
             of_present(x, y, |x, y| power_of(power, x, y))
         }),
+    }
+    // The library's `NaN` of a power without a real value has the sign bit on x86-64, and
+    // `nan_of()` gives the bits that a column keeps and that a search for `NaN` compares.
+    if may_fail && !has_nan {
+        for o in out.iter_mut() {
+            *o = if o.is_nan() { f64::NAN } else { *o };
+        }
     }
     // The library gives `-Inf` for `-0` to a negative odd power.
     let may_divide = match y {
