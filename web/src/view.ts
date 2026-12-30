@@ -36,6 +36,9 @@ export type ViewOptions = {
    * lines, in the width that its element has on the page.
    */
   layout?: (output: number, width: number) => Promise<TextDocument>;
+  /** Opens the table of an output in a viewer, for the button over it, which stands where this
+   * is given. */
+  openViewer?: (output: number) => void;
 };
 
 /**
@@ -48,7 +51,8 @@ export type ViewOptions = {
  * The element has the class `r8-document`. Within it, `r8-scroll` holds the `r8-table`,
  * whose cells and heads have `r8-number` in a column of numbers, and `r8-row` for the number
  * of a row; `r8-about` holds the type of a column under its name, `r8-plot` the plot of its
- * distribution, and `r8-turns` the buttons, `r8-turn`. `r8-lines` holds lines of text, with
+ * distribution, and `r8-turns` the buttons, `r8-turn`. `r8-open-viewer` is the button that opens a
+ * table in a viewer. `r8-lines` holds lines of text, with
  * `r8-error` for an error and `r8-box` for a table in its box, and `r8-banner` the `r8-logo` with its lines. A part of a line, a type, and a missing cell have the class of
  * their role, such as `r8-role-column_name` and `r8-role-missing`, which `styleRoles()`
  * gives its color.
@@ -57,12 +61,24 @@ export function drawDocument(
   given: OutputDocument | TablePage,
   options: ViewOptions = {},
 ): HTMLElement | null {
-  const { layout } = options;
-  if (given.kind === "table" && "output_id" in given && given.lines && layout) {
-    return tableInBox(given.lines, (width) => layout(given.output_id, width));
+  const { layout, openViewer } = options;
+  const isOutput = given.kind === "table" && "output_id" in given;
+  if (isOutput && given.lines && layout) {
+    const box = tableInBox(given.lines, (width) => layout(given.output_id, width));
+    return element("div", "r8-document", ...viewerButton(given.output_id, openViewer), box);
   }
   const content = contentOf(given, options);
-  return content && element("div", "r8-document", ...content);
+  const button = isOutput ? viewerButton(given.output_id, openViewer) : [];
+  return content && element("div", "r8-document", ...button, ...content);
+}
+
+function viewerButton(output: number, open: ViewOptions["openViewer"]): HTMLElement[] {
+  if (!open) return [];
+  const button = element("button", "r8-open-viewer", "Open viewer") as HTMLButtonElement;
+  button.type = "button";
+  button.title = "Shows the whole table, which can be sorted and filtered";
+  button.onclick = () => open(output);
+  return [button];
 }
 
 /**
@@ -102,6 +118,8 @@ function contentOf(given: OutputDocument | TablePage, options: ViewOptions): Chi
     case "message":
     case "error":
       return [lines(given.lines, given.kind === "error" || given.severity === "error")];
+    case "view":
+      return [lines(given.lines, true)];
     case "chart":
     case "help":
     case "title":
@@ -134,7 +152,7 @@ function tableInBox(given: Span[][], layout: (width: number) => Promise<TextDocu
     drawn.classList.add("r8-box");
     return drawn;
   };
-  const made = element("div", "r8-document", box(given));
+  const made = element("div", "", box(given));
   let last = 0;
   const fit = async () => {
     const probe = element("pre", "r8-lines r8-box", "0".repeat(100));

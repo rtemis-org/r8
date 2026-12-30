@@ -344,8 +344,22 @@ export type LogDocument = {
   message: string | null;
 };
 
+/** The table of `:view`, for `Session.viewer()`. A page without viewers shows the `lines`. */
+export type ViewDocument = {
+  kind: "view";
+  output: number;
+  /** What `:view` names: `labs`, or another expression. */
+  text: string;
+  lines: Span[][];
+};
+
+/** The answer to a question of a viewer, `null` for none. */
+export type ViewerAnswerDocument = { kind: "viewer_answer"; answer: unknown };
+
 export type OutputDocument =
   | TableDocument
+  | ViewDocument
+  | ViewerAnswerDocument
   | TextDocument
   | BannerDocument
   | HelpDocument

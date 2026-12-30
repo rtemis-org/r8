@@ -14,7 +14,7 @@ use std::ops::Range;
 use rtemis_r8::diagnostic::{Diagnostic, Severity, Suggestion};
 use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::table::owned::PageOptions;
-use rtemis_r8::table::view::Viewers;
+use rtemis_r8::table::view::{STOPPED, Viewers};
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::document::viewer::{keep, unanswered_json, view_json, viewer_json};
 use rtemis_r8_shell::document::{
@@ -206,7 +206,7 @@ impl Host {
         let shown = |output| self.tables.get(&output).map(|held| held.table.clone());
         match guarded(|| viewer_json(&self.viewers, &self.session, shown, question)) {
             Ended::Whole(answer) => answer,
-            Ended::Stopped => unanswered(&stopped_text()),
+            Ended::Stopped => unanswered(STOPPED),
             Ended::Fault(place) => unanswered(&call_fault_text(&place)),
         }
     }

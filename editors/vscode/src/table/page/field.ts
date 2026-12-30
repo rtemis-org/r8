@@ -89,9 +89,9 @@ export class Field {
     });
   }
 
-  /** Empties the field. */
-  clear(): void {
-    this.#input.value = "";
+  /** Puts `text` in place of the field's. */
+  write(text: string): void {
+    this.#input.value = text;
     this.#question("no");
   }
 

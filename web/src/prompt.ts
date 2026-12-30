@@ -15,6 +15,7 @@ import { drawSelection, EditorView, gutter, GutterMarker, keymap } from "@codemi
 import { codeTokens } from "./code.ts";
 import { indentAsTyped } from "./indent.ts";
 import { insertKeys } from "./insert.ts";
+import { type TableLinks, tableLinks } from "./links.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { Session } from "./session.ts";
 import { completeByTab } from "./tab.ts";
@@ -28,6 +29,8 @@ export type PromptOptions = {
   run: (text: string) => boolean;
   /** Texts that ran before, the latest last, which the arrows give. */
   history?: readonly string[];
+  /** The tables that a click opens, as `ScriptOptions.tables` states. */
+  tables?: TableLinks;
   /** Called with the text and the place of the cursor, in UTF-16 units, where one changed. */
   onChange?: (text: string, cursor: number) => void;
 };
@@ -80,7 +83,7 @@ export class Prompt {
   #isColoring = false;
   #isGone = false;
 
-  constructor({ session, parent, run, history: earlier = [], onChange }: PromptOptions) {
+  constructor({ session, parent, run, history: earlier = [], onChange, tables }: PromptOptions) {
     this.#session = session;
     this.#ran = [...earlier];
     this.#shown = earlier.length;
@@ -124,6 +127,7 @@ export class Prompt {
             typed === "\n" ? session.indentationAfter(before) : Promise.resolve(null),
           ),
           marks,
+          tables ? tableLinks(tables) : [],
           steadyCursor,
           EditorView.updateListener.of((u) => {
             if (u.docChanged) void this.#color();

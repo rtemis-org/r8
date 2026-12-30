@@ -216,3 +216,85 @@
 .r8-help td[colspan="3"] {
   padding-top: 0.8rem;
 }
+/* The tables, whose pages stand in frames of their own and take these names. */
+.r8-tables {
+  --vscode-editor-background: var(--r8-background);
+  --vscode-editor-foreground: currentColor;
+  --vscode-editor-font-family: var(--r8-font, ui-monospace, monospace);
+  --vscode-editor-selectionBackground: var(--r8-selection, light-dark(#ccf2ee, #0a3531));
+  --vscode-editorWidget-background: var(--r8-background);
+  --vscode-editorSuggestWidget-background: var(--r8-background);
+  --vscode-editorSuggestWidget-foreground: currentColor;
+  --vscode-editorSuggestWidget-selectedBackground: color-mix(in srgb, currentColor 12%, transparent);
+  --vscode-editorSuggestWidget-selectedForeground: currentColor;
+  --vscode-panel-border: var(--r8-line);
+  --vscode-input-background: var(--r8-background);
+  --vscode-input-foreground: currentColor;
+  --vscode-input-placeholderForeground: var(--r8-muted);
+  --vscode-list-hoverBackground: color-mix(in srgb, currentColor 6%, transparent);
+  --vscode-button-border: var(--r8-line);
+  --vscode-button-secondaryBackground: transparent;
+  --vscode-button-secondaryForeground: currentColor;
+  --vscode-button-secondaryHoverBackground: color-mix(in srgb, currentColor 7%, transparent);
+  --vscode-descriptionForeground: var(--r8-muted);
+  --vscode-errorForeground: light-dark(#b3261e, #ff8a80);
+  --vscode-focusBorder: var(--r8-accent);
+  --vscode-terminal-ansiBlue: light-dark(#345b82, #79a2ce);
+  --vscode-terminal-ansiGreen: light-dark(#346b69, #6ca3a0);
+  --vscode-terminal-ansiCyan: light-dark(#00757a, #00bdc5);
+  --vscode-terminal-ansiMagenta: light-dark(#5b58a5, #a3a4f8);
+  --vscode-terminal-ansiYellow: light-dark(#955301, #db9557);
+  --vscode-terminal-ansiRed: var(--vscode-errorForeground);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: var(--r8-font-size, 12px);
+}
+.r8-tables > iframe {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+}
+.r8-tables > .r8-empty {
+  padding: 0.6rem 0.9rem;
+}
+.r8-tables > [hidden] {
+  display: none;
+}
+.r8-table-tabs {
+  display: flex;
+  flex: none;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--r8-line);
+}
+.r8-table-tabs > span {
+  display: flex;
+  flex: none;
+  color: var(--r8-muted);
+}
+.r8-table-tabs > span:has([aria-selected="true"]) {
+  color: inherit;
+  box-shadow: inset 0 -2px var(--r8-accent);
+}
+.r8-table-tabs button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.r8-table-tab {
+  max-width: 30ch;
+  padding: 0.3rem 0.2rem 0.3rem 0.7rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--r8-font, ui-monospace, monospace);
+}
+.r8-table-close {
+  padding: 0 0.5rem;
+}
+.r8-table-close:hover {
+  color: var(--r8-accent);
+}

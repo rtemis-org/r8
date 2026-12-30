@@ -288,7 +288,7 @@ fn a_stop_ends_the_sort_of_a_viewer() {
         assert!(
             stopped["message"]
                 .as_str()
-                .is_some_and(|m| m.contains("stopped"))
+                .is_some_and(|m| m.starts_with("You stopped this filter or sort."))
         );
         let page = json!({"output": output, "rows": [0, 1], "columns": [0, 1]});
         assert_eq!(ask("r8/page", page)["n_rows"], 200_000);

@@ -4,7 +4,7 @@
   "jupyterlab": {
     "extension": true,
     "_build": {
-      "load": "static/remoteEntry.ed19b6ec6690c82f.js",
+      "load": "static/remoteEntry.3d351b44b046fd86.js",
       "extension": "./extension"
     }
   }

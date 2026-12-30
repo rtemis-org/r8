@@ -190,6 +190,10 @@ struct View {
     rows: Option<(u64, Arc<Vec<u32>>)>,
 }
 
+/// What the viewer says where the user stopped a filter or a sort.
+pub const STOPPED: &str =
+    "You stopped this filter or sort. The table keeps the rows that it showed before.";
+
 /// The number of no arrangement, which ends that of a table that is let go.
 const GONE: u64 = u64::MAX;
 

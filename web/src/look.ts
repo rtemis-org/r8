@@ -78,6 +78,7 @@ export const look = EditorView.theme({
   // The selection lies behind the text. The first selector is as specific as CodeMirror's own.
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground":
     { background: "var(--r8-selection, light-dark(#CCF2EE, #0A3531))" },
+  ".r8-link, .r8-link *": { textDecoration: "underline", cursor: "pointer" },
   ".cm-gutters": {
     background: "transparent",
     border: "none",

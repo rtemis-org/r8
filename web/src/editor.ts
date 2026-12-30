@@ -30,6 +30,7 @@ import type { OutputDocument, Range, TypeLabel } from "./documents.ts";
 import { codeSpans, tokensOf } from "./code.ts";
 import { indentAsTyped, type TypedLine } from "./indent.ts";
 import { insertKeys } from "./insert.ts";
+import { type TableLinks, tableLinks } from "./links.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import { blocks, type MetadataValue, type ScriptArgument, type ScriptParts, setFolded } from "./parts.ts";
 import { rationales, setRationales } from "./rationale.ts";
@@ -40,6 +41,7 @@ import { tips } from "./tip.ts";
 
 export { type CodeKind, type CodeSpan, codeSpans } from "./code.ts";
 export { addInterruptKey, type InterruptOptions } from "./interrupt.ts";
+export type { TableLinks } from "./links.ts";
 export { Prompt, type PromptOptions } from "./prompt.ts";
 export type { MetadataValue, ScriptArgument, ScriptParts } from "./parts.ts";
 export type { EditOutcome, ProposedEdit } from "./suggestion.ts";
@@ -59,6 +61,8 @@ export type ScriptOptions = {
   run?: (part: ScriptPart) => void;
   /** Shows the whole help of a function, for the button beside its short one at the pointer. */
   showHelp?: (topic: string) => void;
+  /** The tables that Cmd, or Ctrl outside macOS, with a click on their names opens. */
+  tables?: TableLinks;
   /** Called with the script after each change of it. */
   onChange?: (text: string) => void;
   /** What the editor shows of the text; the whole text where absent. */
@@ -219,6 +223,7 @@ export class ScriptEditor {
           this.#client.plugin(this.#uri, "r8"),
           search({ top: true }),
           tips({ session, showHelp }),
+          options.tables ? tableLinks(options.tables) : [],
           keymap.of([...closeBracketsKeymap, ...searchKeymap, ...formatKeymap, ...defaultKeymap, ...historyKeymap, tabInScript]),
           EditorView.contentAttributes.of({ "aria-label": "Script", spellcheck: "false" }),
           EditorView.updateListener.of((u) => u.docChanged && onChange?.(this.text)),

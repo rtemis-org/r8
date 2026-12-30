@@ -7,6 +7,7 @@ import type { Session } from "./session.ts";
 import { drawDocument } from "./view.ts";
 
 export { ChartPanes } from "./charts/element.ts";
+export { Tables, type TablesOptions } from "./tables/element.ts";
 
 /** The time in milliseconds after which a statement that still runs shows its time. */
 const LONG = 500;
@@ -254,22 +255,28 @@ export class Values {
   readonly element = element("div", "r8-values");
   readonly #session: Session;
   readonly #show: (name: string) => void;
+  readonly #titleOf: (name: string) => string;
+  /** The names that held a table at the last `update()`. */
+  tables: ReadonlySet<string> = new Set();
 
-  /** `show` takes the name of the table that the user clicks. */
-  constructor({ session, show }: { session: Session; show: (name: string) => void }) {
+  /** `show` takes the name of the table that the user clicks, and `titleOf` says what the click
+   * does. */
+  constructor({ session, show, titleOf }: { session: Session; show: (name: string) => void; titleOf?: (name: string) => string }) {
     this.#session = session;
     this.#show = show;
+    this.#titleOf = titleOf ?? ((name) => `Show the first rows of ${name} in the results`);
   }
 
   /** Reads the values anew. */
   async update(): Promise<void> {
     const { values, message } = await this.#session.values();
+    this.tables = new Set(values.filter((v) => v.n_columns !== null).map((v) => v.name));
     const rows = values.map(({ name, line, n_columns }) => {
       const label = `${name}: ${line}`;
       if (n_columns === null) return element("p", "", label);
       const show = element("button", "", label) as HTMLButtonElement;
       show.type = "button";
-      show.title = `Show the first rows of ${name} in the results`;
+      show.title = this.#titleOf(name);
       show.onclick = () => this.#show(name);
       return element("div", "", show, this.#columns(name));
     });

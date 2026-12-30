@@ -32,7 +32,7 @@ module:
     node notices.ts "$(em-config EMSCRIPTEN_ROOT)" > "{{out}}/NOTICES.txt"
     cp "$(cd ../rust && rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "{{out}}/NOTICES-rust.html"
 
-# The charts of the IDE take the packages of editors/vscode.
+# The charts and the viewer of tables take the packages of editors/vscode.
 # Build the pages and their worker into target/web, beside the module
 build: check
     test -d ../editors/vscode/node_modules || (cd ../editors/vscode && npm ci --ignore-scripts --no-audit --no-fund)

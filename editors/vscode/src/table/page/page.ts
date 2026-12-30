@@ -115,7 +115,13 @@ function show(next: Shown): void {
     [rows, total, columns] = [0, 0, 0];
     chosen = { row: 0, column: 0 };
     [down.offset, across.offset] = [0, 0];
-    field.clear();
+    const { arrangement = NONE } = next;
+    field.write(arrangement.condition ?? "");
+    if (!isNone(arrangement)) {
+      entered = arrangement.condition;
+      arrange(arrangement);
+      return;
+    }
   } else if (!isNone(last)) {
     // The new table takes the arrangement of the last one before it is shown.
     arrange(last, true);

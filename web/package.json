@@ -11,7 +11,7 @@
   "scripts": {
     "check": "tsc --noEmit",
     "declare": "tsc --project tsconfig.declare.json",
-    "bundle": "esbuild src/worker.ts src/session.ts src/view.ts src/editor.ts src/panes.ts page/page.ts ide/ide.ts ide/charts.ts --bundle --platform=browser --target=es2023 --format=esm --entry-names=[name] --legal-comments=none"
+    "bundle": "esbuild src/worker.ts src/session.ts src/view.ts src/editor.ts src/panes.ts page/page.ts ide/ide.ts ide/charts.ts ide/tables.ts table-page=../editors/vscode/src/table/page/page.ts --bundle --platform=browser --target=es2023 --format=esm --entry-names=[name] --legal-comments=none"
   },
   "devDependencies": {
     "@types/node": "20.19.0",

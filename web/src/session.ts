@@ -26,6 +26,8 @@ import type {
   TableMadeDocument,
   TextDocument,
   ValuesDocument,
+  ViewDocument,
+  ViewerAnswerDocument,
   WrittenDocument,
 } from "./documents.ts";
 import type { Answer, FunctionName, Question, StoredFile } from "./protocol.ts";
@@ -69,6 +71,22 @@ type Statement = {
 
 /** What the user wrote for arguments of a script, by their names: `50` or `New York`. */
 export type ArgumentTexts = Record<string, string>;
+
+/** A table that a viewer shows, with the rows that the user filtered and sorted. */
+export type TableViewer = {
+  /**
+   * The answer of r8 to a question of the page of the table, such as `r8/page` for the cells in sight
+   * and `r8/arrange` for the rows of a condition and an order; `undefined` where r8 has let the
+   * table go, as after a restart. `Session.interrupt()` ends `r8/arrange`, and the viewer then keeps its rows.
+   */
+  ask<T>(method: string, params: object): Promise<T | undefined>;
+  /** Lets the table go. */
+  close(): Promise<void>;
+};
+
+/** What a viewer shows: the table that a name holds, that of an output with the text of its
+ * statement, or that of `:view`. */
+export type Viewed = { name: string } | { output: number; text: string } | ViewDocument;
 
 /** A call that made a table of the page. */
 type Call = {
@@ -150,6 +168,9 @@ export class Session {
   #shown = 0;
   /** The worker's number of each table that the page holds. */
   #tables = new Map<Table, number>();
+  /** The worker's number of the table of each viewer, by the number of a `view` document. */
+  #viewers = new Map<number, number>();
+  #viewed = 0;
   /** The last command that set whether tables have plots, which a restart gives again. */
   #plots: string | undefined;
   /** Whether statements or a call over a table run, which a stop then ends. */
@@ -194,6 +215,9 @@ export class Session {
           this.#outputs.set(++this.#shown, document.output_id);
           document.output_id = this.#shown;
           outputs.push(this.#shown);
+        } else if (document.kind === "view") {
+          this.#viewers.set(++this.#viewed, document.output);
+          document.output = this.#viewed;
         } else if (document.kind === "ended") {
           if (document.state === "value" && document.at) {
             const log = this.#log();
@@ -364,6 +388,41 @@ export class Session {
     return this.#queued(() =>
       this.#document("layout", undefined, this.#outputs.get(output) ?? 0, width),
     );
+  }
+
+  /** Keeps a table for a viewer, or gives `null` where `of` names none. */
+  async viewer(of: Viewed): Promise<TableViewer | null> {
+    const number = "kind" in of ? of.output : await this.#queued(() => this.#keepViewed(of));
+    if (!this.#viewers.has(number)) return null;
+    return {
+      ask: (method, params) => this.#askViewer(number, method, params),
+      close: () => this.#askViewer(number, "r8/close", {}).then(() => void this.#viewers.delete(number)),
+    };
+  }
+
+  /** The number of the table that r8 keeps for a viewer, or 0, the number of none. */
+  async #keepViewed(of: Exclude<Viewed, ViewDocument>): Promise<number> {
+    const params = "name" in of ? of : { shown: this.#outputs.get(of.output) ?? 0, text: of.text };
+    const text = JSON.stringify({ method: "r8/open", params });
+    const { answer } = await this.#document<ViewerAnswerDocument>("viewer", text);
+    const { output } = answer as { output: number | null };
+    if (output === null) return 0;
+    this.#viewers.set(++this.#viewed, output);
+    return this.#viewed;
+  }
+
+  #askViewer<T>(number: number, method: string, params: object): Promise<T | undefined> {
+    const isLong = method === "r8/arrange";
+    const ask = async () => {
+      const output = this.#viewers.get(number);
+      if (output === undefined) return undefined;
+      const text = JSON.stringify({ method, params: { ...params, output } });
+      const { answer } = isLong
+        ? (await this.#answer<ViewerAnswerDocument>({ name: "viewer", text })).document
+        : await this.#document<ViewerAnswerDocument>("viewer", text);
+      return (answer as T | null) ?? undefined;
+    };
+    return isLong ? this.#called(ask) : this.#queued(ask);
   }
 
   /** Lets the table of an output go, whose place on the page is cleared. */
@@ -876,6 +935,7 @@ export class Session {
       this.#worker?.terminate();
       this.#outputs.clear();
       this.#tables.clear();
+      this.#viewers.clear();
       made.clear();
       await this.#open();
       for (const step of this.#journal) {

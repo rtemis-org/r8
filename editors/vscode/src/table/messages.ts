@@ -88,8 +88,16 @@ export type Page = {
  * has the statement `reads`, with which a script reads it, and that of a notebook is
  * `ofNotebook`. A host that states neither the
  * colors nor the completions of a condition gives the `plain_filter`: a condition that shows the
- * form of one, or an empty text. */
-export type Shown = { output: number; text: string; note: string; reads?: string; ofNotebook?: true; plain_filter?: string };
+ * form of one, or an empty text. A page that a host loads again takes the `arrangement` that it had. */
+export type Shown = {
+  output: number;
+  text: string;
+  note: string;
+  reads?: string;
+  ofNotebook?: true;
+  plain_filter?: string;
+  arrangement?: Arrangement;
+};
 
 /** A column that the rows are sorted by. */
 export type Order = { name: string; descending: boolean };
