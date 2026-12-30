@@ -225,24 +225,39 @@ for (const name of names) {
       assert.deepEqual(told, { origin: "null", fetched: "refused", image: "refused", note: "" });
     });
 
-    test("a table shows the font of the page, which the machine does not have", async () => {
+    test("a table shows the font of the page, which the machine does not have", async (t) => {
       const isShown = () => document.fonts.size === 1 && document.fonts.check('12px "Trial Mono"', "\uea60");
       const inner = await (await page.locator('iframe[title="Table html"]').elementHandle())?.contentFrame();
       assert.ok(inner);
       await inner.waitForFunction(isShown);
-      const [font, features, width] = await frame("html").locator("#title").evaluate((e) => {
-        const drawn = document.createElement("canvas").getContext("2d");
-        if (!drawn) return [];
+      const [font, features] = await frame("html").locator("#title").evaluate((e) => {
         const { fontFamily, fontFeatureSettings } = getComputedStyle(e);
-        const widths = [fontFamily, "monospace"].map((family) => {
-          drawn.font = `100px ${family}`;
-          return drawn.measureText("\uea60").width;
-        });
-        return [fontFamily, fontFeatureSettings, widths[0] === 100 && widths[1] !== 100];
+        return [fontFamily, fontFeatureSettings];
       });
-      assert.match(`${font}`, /^"Trial Mono", monospace$/);
+      assert.equal(font, '"Trial Mono", monospace');
       assert.equal(features, '"liga", "ss11"');
-      assert.equal(width, true);
+      // The width and the picture of a character that the font of the page draws.
+      const draw = (family: string) => {
+        const canvas = document.createElement("canvas");
+        [canvas.width, canvas.height] = [200, 200];
+        const drawn = canvas.getContext("2d");
+        if (!drawn) throw new Error("no canvas");
+        drawn.font = `100px ${family}`;
+        drawn.fillText("\uea60", 50, 150);
+        const { data } = drawn.getImageData(0, 0, 200, 200);
+        const inked = data.filter((value, at) => at % 4 === 3 && value > 0).length;
+        return { width: drawn.measureText("\uea60").width, inked, picture: canvas.toDataURL() };
+      };
+      await page.evaluate(() => document.fonts.load('100px "Trial Mono"', "\uea60"));
+      const ofPage = await page.evaluate(draw, font);
+      const ofFrame = await inner.evaluate(draw, font);
+      const ofMachine = await inner.evaluate(draw, "monospace");
+      const said = ({ width, inked }: typeof ofPage) => `width ${width}, ${inked} pixels`;
+      const all = `frame: ${said(ofFrame)}; page: ${said(ofPage)}; machine's font: ${said(ofMachine)}`;
+      t.diagnostic(`${name}, ${all}`);
+      assert.equal(ofFrame.width, 100, all);
+      assert.ok(ofFrame.picture === ofPage.picture, all);
+      assert.ok(ofFrame.picture !== ofMachine.picture, all);
     });
 
     test("a table takes the scheme of the page", async () => {
