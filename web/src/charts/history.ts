@@ -48,6 +48,15 @@ export class History {
     }
   }
 
+  /** Shows `chart`, and gives whether the pane holds it. */
+  show(chart: Chart): boolean {
+    const at = this.#charts.indexOf(chart);
+    if (at >= 0) {
+      this.#at = at;
+    }
+    return at >= 0;
+  }
+
   /** Takes the shown chart out, after which the one before it is shown, or else the next. */
   take(): Chart | undefined {
     const [chart] = this.#charts.splice(this.#at, 1);

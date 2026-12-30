@@ -2,7 +2,7 @@
 
 import { addInterruptKey, type ScriptPart, Prompt, ScriptEditor, type PreparedRun } from "../src/editor.ts";
 import type { BannerDocument, OutputDocument } from "../src/documents.ts";
-import { Help, statementToRead, Results, Values } from "../src/panes.ts";
+import { ChartPanes, Help, statementToRead, Results, Values } from "../src/panes.ts";
 import { Session } from "../src/session.ts";
 import { styleRoles } from "../src/view.ts";
 import { labs, SCRIPT } from "./example.ts";
@@ -29,6 +29,7 @@ function show(pane: "charts" | "values" | "help"): void {
     tab.setAttribute("aria-selected", String(own === pane));
     at(own).hidden = own !== pane;
   }
+  at("chart-tools").hidden = pane !== "charts";
 }
 
 /** Puts the cursor in `prompt` after a click beside its text, as in a terminal. A click that
@@ -93,12 +94,7 @@ async function start(): Promise<void> {
   });
   styleRoles(await session.roleStyles());
   await session.addFile("labs.csv", new Blob([labs()]));
-  const charts = new Results({
-    session,
-    empty: "No chart is shown here. Run a statement that draws one, such as labs |> draw_histogram(age).",
-    chartsOnly: true,
-    onDelete: (deleted) => shown.showDeleted(deleted),
-  });
+  const charts = new ChartPanes();
   const shown = new Results({
     session,
     empty: "Your statements and their results show here. Press Run to run the script, or write a line of r8 below.",
@@ -115,6 +111,7 @@ async function start(): Promise<void> {
   const help = new Help({ ask: (topic) => made.functionHelpPage(topic) });
   at("results").append(shown.element);
   at("charts").append(charts.element);
+  at("chart-tools").append(charts.tools);
   at("values").append(values.element);
   at("help").append(help.element);
 

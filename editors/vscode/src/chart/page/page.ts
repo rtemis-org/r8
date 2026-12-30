@@ -1,146 +1,79 @@
-// The page of the charts: it shows each pane in its place, moves the borders between them, and
-// gives the chart of a pane as an image.
+// The page of the charts: the view of the panes in the colors of the editor.
 
-import type { Act, FromPage, State, ToPage } from "../messages.ts";
-import { type Border, boxesOf } from "../panes.ts";
-import { PaneView, reason } from "./view.ts";
+import { ChartsView, type Drawn } from "../../../../../web/src/charts/view.ts";
+import type { FromPage, ToPage } from "../messages.ts";
+import { faultText } from "../notebook/cells.ts";
+import { draw, imageOf, NO_IMAGE, type Request, requestOf } from "./draw.ts";
+import { editorLook, unknownText } from "./look.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 
 const editor = acquireVsCodeApi();
-const element = (id: string) => document.getElementById(id) as HTMLElement;
-const [area, note] = [element("panes"), element("note")];
 
-/** The part of a border's way that an arrow key moves it by. */
-const STEP = 0.05;
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-let state: State | undefined;
-const views = new Map<number, PaneView>();
-const borders = new Map<number, { element: HTMLElement; border: Border }>();
+const look = () => editorLook(`--vscode-${document.body.dataset["place"]}-background`);
 
-const tell = (act: Act) => editor.postMessage(act);
+const view = new ChartsView(document.body, (message) => editor.postMessage(message), chartOn);
 
-function show(next: State): void {
-  state = next;
-  const { active, panes } = next;
-  for (const [pane, view] of views) {
-    if (!panes.some((shown) => shown.pane === pane)) {
-      view.dispose();
-      views.delete(pane);
+/** Draws the chart of `text` on `surface`, once that has a size. */
+function chartOn(surface: HTMLElement, text: string, say: (message: string) => void): Drawn | undefined {
+  let request: Request;
+  try {
+    request = requestOf(text, unknownText);
+  } catch (error) {
+    say(reason(error));
+    return undefined;
+  }
+  let drawn: ReturnType<typeof draw> | undefined;
+  const size = () => ({ width: surface.clientWidth, height: surface.clientHeight });
+  const hasSize = () => surface.clientWidth > 0 && surface.clientHeight > 0;
+  const dispose = () => {
+    drawn?.chart.dispose();
+    drawn = undefined;
+  };
+  const redraw = () => {
+    dispose();
+    say("");
+    if (!hasSize()) {
+      return;
     }
-  }
-  for (const { pane } of panes) {
-    if (!views.has(pane)) {
-      views.set(pane, new PaneView(pane, area, tell));
-    }
-  }
-  // A chart is drawn at the size of its place.
-  place();
-  panes.forEach((shown, i) => views.get(shown.pane)?.show(shown, shown.pane === active, i + 1, panes.length));
-  note.textContent = next.note ?? "";
-  note.hidden = next.note === undefined;
-}
-
-/** Puts the panes and the borders at their places in the view. */
-function place(): void {
-  if (state === undefined) {
-    return;
-  }
-  const boxes = boxesOf(state.layout, { width: area.clientWidth, height: area.clientHeight });
-  for (const [pane, box] of boxes.panes) {
-    views.get(pane)?.place(box);
-  }
-  for (const [split, { element }] of borders) {
-    if (!boxes.borders.some((border) => border.split === split)) {
-      element.remove();
-      borders.delete(split);
-    }
-  }
-  for (const border of boxes.borders) {
-    const { split, side, box, within } = border;
-    const element = borders.get(split)?.element ?? borderOf(split);
-    borders.set(split, { element, border });
-    element.className = `border ${side}`;
-    element.setAttribute("aria-orientation", side === "right" ? "vertical" : "horizontal");
-    const share = side === "right" ? (box.left - within.left) / within.width : (box.top - within.top) / within.height;
-    element.setAttribute("aria-valuenow", String(Math.round(100 * share)));
-    Object.assign(element.style, {
-      left: `${box.left}px`,
-      top: `${box.top}px`,
-      width: `${box.width}px`,
-      height: `${box.height}px`,
-    });
-  }
-}
-
-/** The border of `split`, which the pointer drags and the arrow keys move. */
-function borderOf(split: number): HTMLElement {
-  const element = area.appendChild(document.createElement("div"));
-  element.setAttribute("role", "separator");
-  element.setAttribute("aria-label", "Border between charts");
-  element.tabIndex = 0;
-  /** Asks for the border at a point of the view, whose middle then stands there. */
-  const moveTo = (x: number, y: number) => {
-    const border = borders.get(split)?.border;
-    if (border !== undefined) {
-      const { side, box, within } = border;
-      const share =
-        side === "right"
-          ? (x - box.width / 2 - within.left) / (within.width - box.width)
-          : (y - box.height / 2 - within.top) / (within.height - box.height);
-      tell({ move: split, share });
+    try {
+      drawn = draw(surface, request, look(), size());
+    } catch (error) {
+      say(faultText("r8's extension for the editor", request.type, reason(error)));
     }
   };
-  element.addEventListener("pointerdown", (e) => {
-    if (e.button === 0) {
-      element.setPointerCapture(e.pointerId);
-    }
-  });
-  element.addEventListener("pointermove", (e) => {
-    if (element.hasPointerCapture(e.pointerId)) {
-      const { left, top } = area.getBoundingClientRect();
-      moveTo(e.clientX - left, e.clientY - top);
-    }
-  });
-  element.addEventListener("keydown", (e) => {
-    const border = borders.get(split)?.border;
-    const keys = border?.side === "right" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
-    const at = keys.indexOf(e.key);
-    if (border !== undefined && at >= 0) {
-      const { box, within } = border;
-      const by = at === 0 ? -STEP : STEP;
-      moveTo(box.left + box.width / 2 + by * within.width, box.top + box.height / 2 + by * within.height);
-      e.preventDefault();
-    }
-  });
-  return element;
+  redraw();
+  return {
+    redraw,
+    dispose,
+    fit() {
+      if (hasSize() && !drawn?.resize(size())) {
+        redraw();
+      }
+    },
+    image(format) {
+      if (drawn === undefined) {
+        throw new Error(NO_IMAGE);
+      }
+      return imageOf(request, size(), format);
+    },
+  };
 }
 
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
   if (!("save" in data)) {
-    show(data);
+    view.show(data);
     return;
   }
   try {
-    const view = views.get(data.pane);
-    if (view === undefined) {
-      throw new Error("Its pane was closed.");
-    }
-    editor.postMessage({ saved: view.image(data.save) });
+    editor.postMessage({ saved: view.image(data.pane, data.save) });
   } catch (error) {
     editor.postMessage({ fault: reason(error) });
   }
 });
 
-new ResizeObserver(() => {
-  const size = { width: area.clientWidth, height: area.clientHeight };
-  // A hidden page has no size, and its panes keep the last one.
-  if (size.width > 0 && size.height > 0) {
-    place();
-    editor.postMessage({ size });
-  }
-}).observe(area);
-
-new MutationObserver(() => views.forEach((view) => view.redraw())).observe(document.body, { attributeFilter: ["class"] });
+new MutationObserver(() => view.redraw()).observe(document.body, { attributeFilter: ["class"] });
 
 editor.postMessage({ ready: true });

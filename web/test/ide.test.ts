@@ -1,6 +1,7 @@
 /** The page of the IDE in browsers without a window, as session.test.ts opens them. */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type Browser, type Locator, type Page, chromium, firefox, webkit } from "playwright-core";
@@ -36,6 +37,7 @@ for (const name of names) {
 
     const ready = () => page.locator("#state", { hasText: /^Ready$/ }).waitFor();
     const script = (of = {}) => page.locator("#script .cm-content", of);
+    const tool = (name: string) => page.locator("#side").getByRole("button", { name, exact: true });
     const prompt = () => page.locator("#prompt .cm-content");
     const shown = async (of: Locator) => (await of.innerText()).replaceAll("\u00a0", " ");
     /** The script without the types that stand beside its lines. */
@@ -244,41 +246,31 @@ for (const name of names) {
       await isScrolled(false);
     });
 
-    test("a chart takes the place of the one before, and a table's rows stand beside its line", async () => {
+    test("a second run joins the charts of its pane, and a table's rows stand beside its line", async () => {
       await write('labs = read_table("labs.csv")\nlabs |> filter(crp > 1000)\nlabs |> draw_scatter(x = age, y = crp)');
       await page.locator("#clear").click();
-      const charts = page.locator("#charts .r8-chart");
-      for (const _ of [1, 2]) {
+      await page.locator("#tab-charts").click();
+      await page.locator("#charts .r8-empty").waitFor();
+      for (const place of ["", "2 of 2"]) {
         await page.locator("#run").click();
         await ready();
-        await charts.first().waitFor();
-        assert.equal(await charts.count(), 1);
+        await page.locator("#charts canvas").first().waitFor();
+        assert.equal(await page.locator("#charts .r8-place").textContent(), place);
       }
-      // A chart that is higher than its pane shows from its top.
-      await page.locator("#charts .r8-results").evaluate((pane: HTMLElement) => {
-        pane.style.height = "9rem";
-      });
-      await page.locator("#run").click();
-      await ready();
-      await page.waitForFunction(() => {
-        const [pane, statement] = ["", " > *"].map((of) => document.querySelector(`#charts .r8-results${of}`));
-        if (!pane || !statement || pane.scrollHeight < 2 * pane.clientHeight) return false;
-        return Math.abs(statement.getBoundingClientRect().top - pane.getBoundingClientRect().top) < 2;
-      });
-      // The line of the chart before leads to the one in its place.
+      // The first line of the console leads to the first chart, from another pane too.
       await page.locator("#tab-values").click();
+      assert.ok(!(await tool("Previous Chart").isVisible()));
       await page.locator("#results .r8-show").first().click();
-      await charts.waitFor();
-      // The bin deletes the chart, and each line that led to it says so.
-      const bin = page.getByRole("button", { name: "Delete Chart" });
-      assert.equal(await bin.count(), 1);
-      await bin.focus();
-      assert.equal(await bin.evaluate((of) => getComputedStyle(of).opacity), "1");
-      await page.keyboard.press("Enter");
+      assert.equal(await page.locator("#charts .r8-place").textContent(), "1 of 2");
+      assert.ok(await tool("Previous Chart").isDisabled());
+      await tool("Next Chart").click();
+      assert.equal(await page.locator("#charts .r8-place").textContent(), "2 of 2");
+      // A deleted chart comes back by its line.
+      for (const _ of [1, 2]) await tool("Delete Chart").click();
       await page.locator("#charts .r8-empty").waitFor();
-      assert.equal(await charts.count(), 0);
-      assert.equal(await page.locator("#results .r8-show").count(), 0);
-      assert.equal(await page.locator("#results .r8-deleted", { hasText: "This chart was deleted." }).count(), 3);
+      assert.ok(await tool("Save Chart").isDisabled());
+      await page.locator("#results .r8-show").first().click();
+      await page.locator("#charts canvas").first().waitFor();
       const type = page.locator("#script .r8-type");
       await type.filter({ hasText: /table, [\d,]+ rows × 5 columns/ }).first().waitFor();
       await type.filter({ hasText: "table, 0 rows × 5 columns" }).waitFor();
@@ -585,6 +577,70 @@ for (const name of names) {
         return told;
       });
       assert.deepEqual(got, [["mean(b)", 7], ["mean(b)", 5], ["", 0]]);
+    });
+
+    test("the charts stand in panes that split, lock, move, and close", async () => {
+      const panes = page.locator("#charts .r8-pane");
+      const draw = async (call: string) => {
+        await prompt().fill(`labs |> ${call}`);
+        await page.keyboard.press("Enter");
+        await page.locator("#charts").getByRole("img", { name: call }).waitFor();
+        await ready();
+      };
+      const boxes = () => panes.evaluateAll((all) => all.map((of) => of.getBoundingClientRect().toJSON() as DOMRect));
+      await write('labs = read_table("labs.csv")');
+      await page.locator("#clear").click();
+      await page.locator("#run").click();
+      await ready();
+      await draw("draw_histogram(age)");
+      await tool("Split Charts Below").click();
+      await draw("draw_histogram(crp)");
+      await panes.nth(1).locator("canvas").first().waitFor();
+      const [first, second] = await boxes();
+      assert.ok(first && second && second.top >= first.bottom && second.left === first.left);
+      // The border moves by the keys, and each chart takes the size of its pane.
+      const border = page.getByRole("separator", { name: "Border between charts" });
+      await border.focus();
+      await page.keyboard.press("ArrowUp");
+      const [smaller] = await boxes();
+      assert.ok(smaller && smaller.height < first.height);
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll("#charts .r8-surface")].every((of) => {
+          const canvas = of.querySelector("canvas");
+          return canvas !== null && Math.abs(canvas.clientHeight - of.clientHeight) < 2;
+        }),
+      );
+      // A locked pane keeps its chart from the next one.
+      await panes.nth(1).getByRole("button", { name: "Lock Chart" }).click();
+      await draw("draw_scatter(age, crp)");
+      assert.equal(await panes.nth(0).locator(".r8-place").textContent(), "2 of 2");
+      await panes.nth(0).getByRole("button", { name: "Move Chart to New Pane at Right" }).click();
+      await panes.nth(2).locator("canvas").first().waitFor();
+      const [left, , right] = await boxes();
+      assert.ok(left && right && right.left >= left.right && right.top === left.top);
+      // A pane that closes gives its space back.
+      await panes.nth(2).getByRole("button", { name: "Close Chart Pane" }).click();
+      assert.equal(await panes.count(), 2);
+      assert.equal((await boxes())[0]?.width, first.width);
+      await page.locator("#clear").click();
+      assert.equal(await panes.count(), 1);
+    });
+
+    test("a chart is saved as an SVG or a PNG image", async () => {
+      await prompt().fill("labs |> draw_histogram(age)");
+      await page.keyboard.press("Enter");
+      await ready();
+      await page.locator("#charts canvas").first().waitFor();
+      for (const [format, start] of [["SVG", "<svg"], ["PNG", "\u0089PNG"]] as const) {
+        await tool("Save Chart").click();
+        const [saved] = await Promise.all([
+          page.waitForEvent("download"),
+          page.getByRole("button", { name: `${format} image` }).click(),
+        ]);
+        assert.equal(saved.suggestedFilename(), `chart.${format.toLowerCase()}`);
+        assert.ok(readFileSync(await saved.path()).toString("latin1").startsWith(start));
+      }
+      assert.equal(await page.locator(".r8-formats").count(), 0);
     });
 
     test("the results leave the page and come back, and let go of what is taken out", async () => {

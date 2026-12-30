@@ -3,16 +3,14 @@
 // draws, opens no connection, shows every pane, and takes each chart as a document.
 
 import * as vscode from "vscode";
+import type { Chart } from "../../../../web/src/charts/history.ts";
+import { Panes, type Size } from "../../../../web/src/charts/panes.ts";
+import { type Act, apply, type Format, FULL, formatsFor, stateOf } from "../../../../web/src/charts/state.ts";
 import { type Place, SidePage } from "../side.ts";
-import type { Chart } from "./history.ts";
-import type { Format, FromPage, Shown, ToPage } from "./messages.ts";
-import { Panes, SIDES } from "./panes.ts";
+import type { FromPage, ToPage } from "./messages.ts";
 
 /** The view's name, and the tab's. */
 const VIEW = "r8.charts";
-
-const FULL =
-  "The chart is not drawn, since every pane is locked and none has room for another one. Unlock or close a pane, and run the statement again.";
 
 /** Shows a chart, and leaves the cursor where it is. */
 export type ShowChart = (chart: Chart) => Promise<void>;
@@ -44,7 +42,7 @@ class ChartsPage extends SidePage {
   readonly #folder: vscode.Uri;
   readonly #panes = new Panes();
   /** The chart that the page draws in each pane. */
-  #drawn = new Map<number, Chart | undefined>();
+  readonly #drawn = new Map<number, Chart | undefined>();
   /** What the page says over the panes, until the next chart or act of the user. */
   #note: string | undefined;
   /** The states of the buttons that the editor holds. */
@@ -78,14 +76,13 @@ class ChartsPage extends SidePage {
     if (chart === undefined || page === undefined) {
       return;
     }
-    // The first format is the dialog's default. An SVG holds each point as a text.
-    const formats = { "SVG image": ["svg"], "PNG image": ["png"] };
-    const isLong = chart.document.length > 200_000;
+    // The first format is the dialog's default.
+    const formats = formatsFor(chart.document);
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
-    const name = `chart.${isLong ? "png" : "svg"}`;
+    const name = `chart.${formats[0]}`;
     const file = await vscode.window.showSaveDialog({
       ...(folder && { defaultUri: vscode.Uri.joinPath(folder, name) }),
-      filters: isLong ? Object.fromEntries(Object.entries(formats).reverse()) : formats,
+      filters: Object.fromEntries(formats.map((format) => [`${format.toUpperCase()} image`, [format]])),
     });
     if (file === undefined) {
       return;
@@ -116,8 +113,8 @@ class ChartsPage extends SidePage {
         this.#take(message);
       }
     });
-    const script = webview.asWebviewUri(vscode.Uri.joinPath(this.#folder, "chart.js"));
-    webview.html = html(script.toString(), webview.cspSource, place);
+    const at = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(this.#folder, name)).toString();
+    webview.html = html(at("chart.js"), at("chart.css"), webview.cspSource, place);
   }
 
   protected override closed(): void {
@@ -125,7 +122,7 @@ class ChartsPage extends SidePage {
   }
 
   /** Takes what the page tells of itself, or what the user did in it. */
-  #take(message: Exclude<FromPage, { saved: string } | { fault: string } | { copy: number }>): void {
+  #take(message: { ready: true } | { size: Size } | Act): void {
     if ("ready" in message || "size" in message) {
       if ("size" in message) {
         this.#panes.size = message.size;
@@ -135,39 +132,14 @@ class ChartsPage extends SidePage {
       void this.#update();
       return;
     }
-    void this.change((panes) => {
-      if ("move" in message) {
-        panes.move(message.move, message.share);
-      } else if ("activate" in message) {
-        panes.activate(message.activate);
-      } else if ("lock" in message) {
-        panes.activate(message.lock);
-        panes.lock(message.isLocked);
-      } else if ("send" in message) {
-        panes.activate(message.send);
-        panes.send(message.side);
-      } else if ("delete" in message) {
-        panes.activate(message.delete);
-        panes.delete();
-      } else {
-        panes.activate(message.close);
-        panes.close();
-      }
-    });
+    void this.change((panes) => apply(message, panes));
   }
 
   /** Gives the page the panes to show, and the buttons their state. */
   async #update(): Promise<void> {
-    const { layout, active, all, history } = this.#panes;
+    const { all, history } = this.#panes;
     if (this.webview !== undefined) {
-      const panes = all.map(({ pane, history: { current, place }, isLocked }): Shown => {
-        const isDrawn = this.#drawn.has(pane) && this.#drawn.get(pane) === current;
-        const sides = SIDES.filter((side) => this.#panes.canSplit(side, pane));
-        const shown = { pane, title: current?.title, code: current?.code, place, isLocked, sides };
-        return isDrawn ? shown : { ...shown, document: current?.document ?? null };
-      });
-      this.#drawn = new Map(all.map(({ pane, history: { current } }) => [pane, current]));
-      void this.webview.postMessage({ layout, active, panes, note: this.#note } satisfies ToPage);
+      void this.webview.postMessage(stateOf(this.#panes, this.#drawn, this.#note) satisfies ToPage);
     }
     const { current, hasPrevious, hasNext } = history;
     const states = {
@@ -188,50 +160,39 @@ class ChartsPage extends SidePage {
   }
 }
 
-/** The page, whose policy allows the extension's own script alone. The library writes the
- * styles of its tooltips into the page, so styles are open. */
-function html(script: string, source: string, place: string): string {
+/** The page, whose policy allows the extension's own script and style sheet. The library writes
+ * the styles of its tooltips into the page, so styles are open. */
+function html(script: string, style: string, source: string, place: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${source}; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${source}; style-src ${source} 'unsafe-inline'">
 <title>Charts</title>
+<link rel="stylesheet" href="${style}">
 <style>
 html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
-body { background: var(--vscode-${place}-background); }
-#panes { position: relative; height: 100%; }
-.pane { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid transparent; outline: none; overflow: hidden; }
-.pane:focus-visible { border-color: var(--vscode-focusBorder); }
-header { display: flex; align-items: center; min-height: 24px; padding: 0 4px 0 11px; color: var(--vscode-descriptionForeground); }
-/* Among several panes, the active one alone shows its buttons. Another shows them under the
- * pointer and the focus, and a closed lock always. */
-.active header { color: var(--vscode-foreground); outline: 1px solid var(--vscode-contrastActiveBorder, transparent); outline-offset: -1px; }
-.inactive header:not(:hover, :focus-within) button:not([aria-pressed="true"]) { opacity: 0; }
-.place { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button { padding: 2px; border: 0; border-radius: 4px; color: var(--vscode-icon-foreground); background: none; cursor: pointer; }
-button:disabled { opacity: 0.4; cursor: default; }
-button:hover:enabled { background: var(--vscode-toolbar-hoverBackground); }
-button[aria-expanded="true"] { background: var(--vscode-toolbar-activeBackground); }
-button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
-svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.1; }
-.text { padding: 8px 11px; overflow-wrap: anywhere; }
-.empty { color: var(--vscode-descriptionForeground); }
-.code { position: absolute; inset: 24px 0 0 0; background: var(--vscode-${place}-background); }
-.code pre { box-sizing: border-box; height: 100%; margin: 0 32px 0 0; padding: 8px 0 8px 11px; overflow: auto; color: var(--vscode-editor-foreground); font: var(--vscode-editor-font-size, 12px) / 1.5 var(--vscode-editor-font-family); user-select: text; }
-.code button { position: absolute; top: 6px; right: 6px; }
-.chart { flex: 1; min-height: 0; }
-.border { position: absolute; background: var(--vscode-widget-border, var(--vscode-editorGroup-border, transparent)) content-box; box-sizing: border-box; outline: none; touch-action: none; }
-.border.right { padding: 0 2px; cursor: ew-resize; }
-.border.below { padding: 2px 0; cursor: ns-resize; }
-.border:hover, .border:focus-visible { background-color: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder)); }
-#note { position: absolute; inset: auto 0 0 0; padding: 8px 12px; color: var(--vscode-notifications-foreground); background: var(--vscode-notifications-background); border-top: 1px solid var(--vscode-focusBorder); }
-[hidden] { display: none; }
+body { background: var(--r8-background); }
+:root {
+  --r8-background: var(--vscode-${place}-background);
+  --r8-muted: var(--vscode-descriptionForeground);
+  --r8-accent: var(--vscode-focusBorder);
+  --r8-line: var(--vscode-widget-border, var(--vscode-editorGroup-border, transparent));
+  --r8-font: var(--vscode-editor-font-family);
+  --r8-font-size: var(--vscode-editor-font-size, 12px);
+  --r8-pane-active: var(--vscode-foreground);
+  --r8-pane-outline: var(--vscode-contrastActiveBorder, transparent);
+  --r8-pane-icon: var(--vscode-icon-foreground);
+  --r8-pane-hover: var(--vscode-toolbar-hoverBackground);
+  --r8-pane-pressed: var(--vscode-toolbar-activeBackground);
+  --r8-pane-code: var(--vscode-editor-foreground);
+  --r8-pane-sash: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder));
+  --r8-pane-note: var(--vscode-notifications-background);
+  --r8-pane-note-text: var(--vscode-notifications-foreground);
+}
 </style>
 </head>
 <body data-place="${place}">
-<div id="panes"></div>
-<div id="note" role="status" hidden></div>
 <script src="${script}"></script>
 </body>
 </html>`;

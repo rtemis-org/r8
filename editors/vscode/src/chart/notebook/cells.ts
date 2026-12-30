@@ -1,6 +1,7 @@
 // The charts in the cells of a notebook, for a page of Jupyter's or Quarto's and for the editor.
 
-import { draw, type Look, type Request, requestOf } from "../page/draw.ts";
+import type { Format } from "../../../../../web/src/charts/state.ts";
+import { draw, imageOf, type Look, NO_IMAGE, type Request, requestOf } from "../page/draw.ts";
 
 /** What a page gives: the colors behind an element, and what stands in place of a chart. */
 export type Place = {
@@ -89,6 +90,15 @@ export function chartsOf(place: Place) {
     sizes.unobserve(element);
   }
 
+  /** The chart of `element` as an image, an SVG's text or a PNG in base64. */
+  function image(element: HTMLElement, format: Format): string {
+    const chart = charts.get(element);
+    if (!chart?.drawn) {
+      throw new Error(NO_IMAGE);
+    }
+    return imageOf(chart.request, { width: element.clientWidth, height: element.clientHeight }, format);
+  }
+
   // A theme changes the attributes of the page's root or of its body.
   const themes = new MutationObserver(() => {
     requestAnimationFrame(() => document.querySelectorAll<HTMLElement>(".r8-chart").forEach(show));
@@ -96,7 +106,7 @@ export function chartsOf(place: Place) {
   for (const root of [document.documentElement, document.body]) {
     themes.observe(root, { attributes: true });
   }
-  return { add, remove };
+  return { add, remove, image };
 }
 
 /** What stands in place of a chart that failed, whose fault is in `where`. */
