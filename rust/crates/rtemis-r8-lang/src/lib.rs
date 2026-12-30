@@ -33,11 +33,12 @@
 //! An editor reads a text that is still being written: [`statements()`] takes it
 //! apart into statements, each with its own refusal, and [`sections()`] gives the
 //! sections and the cells that its comments begin. [`format()`] lays a text out in
-//! r8's one style.
+//! r8's one style, and [`indentation()`] gives the spaces of a line that is to be written.
 
 mod error;
 mod format;
 mod habits;
+mod indent;
 mod message;
 mod metadata;
 mod parse;
@@ -50,6 +51,7 @@ pub use error::{
     ExpectedPart, MemberOf, RationalePlace, SyntaxError, SyntaxErrorKind, WrittenForm,
 };
 pub use format::format;
+pub use indent::indentation;
 pub use message::{Correction, corrected, marked, refusal, shown};
 pub use parse::parse;
 pub use recipe::{RecipeCall, RecipeFault};

@@ -34,7 +34,8 @@ use gen_lsp_types::{
     DidCloseTextDocumentNotification, DidCloseTextDocumentParams,
     DidOpenNotebookDocumentNotification, DidOpenNotebookDocumentParams,
     DidOpenTextDocumentNotification, DidOpenTextDocumentParams, DocumentFormattingParams,
-    DocumentFormattingRequest, DocumentRangeFormattingParams, DocumentRangeFormattingRequest,
+    DocumentFormattingRequest, DocumentOnTypeFormattingOptions, DocumentOnTypeFormattingParams,
+    DocumentOnTypeFormattingRequest, DocumentRangeFormattingParams, DocumentRangeFormattingRequest,
     DocumentSymbolParams, DocumentSymbolRequest, HoverParams, HoverRequest, InitializeParams,
     InitializeResult, InlayHintParams, InlayHintRefreshRequest, InlayHintRequest,
     NotebookCellLanguage, NotebookDocumentCellChanges, NotebookDocumentFilterWithCells,
@@ -350,6 +351,7 @@ impl Server {
         const FIXES: &str = CodeActionRequest::METHOD.as_str();
         const FORMAT: &str = DocumentFormattingRequest::METHOD.as_str();
         const FORMAT_RANGE: &str = DocumentRangeFormattingRequest::METHOD.as_str();
+        const FORMAT_TYPED: &str = DocumentOnTypeFormattingRequest::METHOD.as_str();
         const TYPES: &str = InlayHintRequest::METHOD.as_str();
         // A request of r8's own: the names of the functions, or the page of the help of
         // the one that `function` names or that stands at `position` in `textDocument`.
@@ -417,6 +419,14 @@ impl Server {
                 r.extract(FORMAT_RANGE)
                     .map(|(id, p): (_, DocumentRangeFormattingParams)| {
                         let edits = open(p.text_document).and_then(|d| format::part(d, p.range));
+                        Response::new_ok(id, edits)
+                    })
+            }
+            FORMAT_TYPED => {
+                r.extract(FORMAT_TYPED)
+                    .map(|(id, p): (_, DocumentOnTypeFormattingParams)| {
+                        let edits =
+                            open(p.text_document).and_then(|d| format::typed(d, p.position, &p.ch));
                         Response::new_ok(id, edits)
                     })
             }
@@ -675,6 +685,10 @@ fn initialized() -> InitializeResult {
             }),
             document_formatting_provider: Some(true.into()),
             document_range_formatting_provider: Some(true.into()),
+            document_on_type_formatting_provider: Some(DocumentOnTypeFormattingOptions {
+                first_trigger_character: "\n".into(),
+                more_trigger_character: Some([")", "]", "}"].map(String::from).into()),
+            }),
             document_symbol_provider: Some(true.into()),
             selection_range_provider: Some(true.into()),
             ..ServerCapabilities::default()

@@ -46,6 +46,17 @@ export function runnable(text: string): string | { fault?: string } {
   return lines;
 }
 
+/** What a key writes at the cursor. */
+export type Insert = "Section" | "Cell" | "Pipe";
+export const INSERTS: readonly Insert[] = ["Section", "Cell", "Pipe"];
+
+/** The text of `what` after the text `before` of its line, with `$0` where the cursor goes: a
+ * second space is left out. */
+export function insertAt(what: Insert, before: string): string {
+  const text = { Section: "# $0 ----", Cell: "# %% $0", Pipe: " |> $0" }[what];
+  return /(^|\s)$/.test(before) ? text.trimStart() : text;
+}
+
 /** The places of the cells among the parts of a script, whose first lines are `lines`. The
  * others are sections, and the statements before the first mark. */
 export function cellsAmong(lines: readonly string[]): number[] {

@@ -263,9 +263,13 @@ pub fn condition(session: &Session, call: &str, condition: &str, cursor: usize) 
     })
 }
 
-/// `is_complete -> json`: whether a text runs as it stands, or goes on in a further line.
-pub fn is_complete_json(is_complete: bool) -> String {
-    json!({"kind": "is_complete", "is_complete": is_complete}).to_string()
+/// `is_complete -> json`: whether a text runs as it stands, or goes on in a further line,
+/// with the spaces that a line after it begins with, `null` within a passage of prose.
+pub fn is_complete_json(is_complete: bool, text: &str) -> String {
+    let next = [text, "\n"].concat();
+    let indentation = rtemis_r8_lang::indentation(&next, next.len());
+    json!({"kind": "is_complete", "is_complete": is_complete, "indentation": indentation})
+        .to_string()
 }
 
 /// `call -> json`: the function in whose parentheses a user writes, and its

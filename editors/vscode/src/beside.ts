@@ -102,9 +102,10 @@ export class Besides implements vscode.Disposable {
   /** VS Code itself draws no type. */
   readonly middleware: Middleware = { provideInlayHints: () => [] };
 
-  /** Reads the types from the server of `client` when it starts and each time it knows more. */
-  follow(client: LanguageClient): void {
-    client.onRequest(InlayHintRefreshRequest.type, () => this.#readAll());
+  /** Reads the types from the server of `client` when it starts and each time it knows more, and
+   * takes them away where no server runs. */
+  follow(client: LanguageClient | undefined): void {
+    client?.onRequest(InlayHintRefreshRequest.type, () => this.#readAll());
     this.#readAll();
   }
 

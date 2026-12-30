@@ -163,6 +163,71 @@ for (const name of names) {
       await page.keyboard.press("Delete");
     });
 
+    test("Enter and a closing bracket indent a line as the layout does, in the script and at the prompt", async () => {
+      const line = (of: Locator, text: string) =>
+        of.locator(".cm-line").filter({ hasText: new RegExp(`^${text}$`) }).last().waitFor();
+      await write("labs |>");
+      await page.keyboard.press("Enter");
+      await line(script(), "  ");
+      await page.keyboard.type("filter(");
+      await page.keyboard.press("Enter");
+      await line(script(), "    ");
+      await page.keyboard.type("crp > 5,");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("End");
+      assert.equal(await source(), "labs |>\n  filter(\n    crp > 5,\n  )");
+      await page.keyboard.press("Enter");
+      await line(script(), "");
+      await page.keyboard.press("ControlOrMeta+z");
+      assert.equal(await source(), "labs |>\n  filter(\n    crp > 5,\n  )");
+      await write("f(\n  a\n  ");
+      await page.keyboard.type(")");
+      await line(script(), "\\)");
+      await prompt().click();
+      await page.keyboard.type("labs |>");
+      await page.keyboard.press("Enter");
+      await line(prompt(), "  ");
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+    });
+
+    test("the cursor stands beside the text that it follows, with a type after it and without", async () => {
+      /** The pixels between the cursor and the right edge of the character before it. */
+      const gap = () =>
+        script().evaluate((content) => {
+          const line = [...content.querySelectorAll(".cm-line")].at(-1) as Element;
+          const cursor = content.parentElement?.querySelector(".cm-cursor-primary");
+          const all = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          let edges: number[] = [];
+          for (let node = all.nextNode(); node; node = all.nextNode()) {
+            if (node.parentElement?.closest(".r8-type")) continue;
+            for (let i = 0; i < (node.nodeValue ?? "").length; i++) {
+              range.setStart(node, i);
+              range.setEnd(node, i + 1);
+              edges = [...edges, range.getBoundingClientRect().right];
+            }
+          }
+          const { left } = cursor?.getBoundingClientRect() ?? { left: Number.NaN };
+          return Math.min(...edges.map((edge) => Math.abs(edge - left)));
+        });
+      const isBeside = async (where: string) => {
+        // The editor draws the cursor in a later frame.
+        await page.waitForTimeout(100);
+        const pixels = await gap();
+        assert.ok(pixels < 2, `${where}: ${pixels}`);
+      };
+      await write("a = f(1)");
+      await isBeside("at the end, without a type");
+      await write("a = sqrt(1)");
+      await page.locator("#script .r8-type").waitFor();
+      await isBeside("at the end, before the type");
+      await page.keyboard.press("ArrowLeft");
+      await isBeside("before the bracket");
+      await page.keyboard.press("ArrowRight");
+      await isBeside("after the bracket, before the type");
+    });
+
     test("a key makes a line a comment, and a cursor at the start of a long line shows the numbers", async () => {
       await write(`one = "${"long ".repeat(60)}"\ntwo = 2`);
       await page.keyboard.press("ControlOrMeta+/");

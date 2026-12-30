@@ -13,6 +13,7 @@ import { bracketMatching, indentUnit } from "@codemirror/language";
 import { EditorState, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { drawSelection, EditorView, gutter, GutterMarker, keymap } from "@codemirror/view";
 import { codeTokens } from "./code.ts";
+import { indentAsTyped } from "./indent.ts";
 import { insertKeys } from "./insert.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
 import type { Session } from "./session.ts";
@@ -119,6 +120,9 @@ export class Prompt {
           bracketMatching(),
           closeBrackets(),
           indentUnit.of("  "),
+          indentAsTyped(({ before, typed }) =>
+            typed === "\n" ? session.indentationAfter(before) : Promise.resolve(null),
+          ),
           marks,
           steadyCursor,
           EditorView.updateListener.of((u) => {

@@ -20,7 +20,7 @@ use crate::tree::{
 const WIDTH: usize = 80;
 
 /// The spaces of one step of the indentation.
-const STEP: usize = 2;
+pub(crate) const STEP: usize = 2;
 
 /// `text -> text`: the statements of `text` in r8's one style, or the first refusal of
 /// a text that [`parse()`] does not read.

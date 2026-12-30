@@ -414,6 +414,14 @@ export class Session {
     });
   }
 
+  /** The spaces that a line after `text` begins with in r8's layout, `null` within a passage of
+   * prose. The answer waits for the statements that run. */
+  indentationAfter(text: string): Promise<number | null> {
+    return this.#queued(async () => {
+      return (await this.#document<IsCompleteDocument>("is_complete", text)).indentation;
+    });
+  }
+
   /** The styles of the roles in documents, which `styleRoles()` gives a page. */
   roleStyles(): Promise<RoleStylesDocument> {
     return this.#queued(() => this.#document("role_styles"));

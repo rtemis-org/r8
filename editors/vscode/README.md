@@ -66,7 +66,12 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Run Statement or Selection | Cmd+Enter, Ctrl+Enter | runs the selection, or the statement at the cursor or after it |
 | Run Cell | Shift+Enter | runs the cell at the cursor, or the whole script where it has no marks |
 | Run File | the play button | runs the saved file, by `r8 <file>`, in a terminal that takes the keys |
+| Insert Section | Cmd+Option+2, Ctrl+Alt+2 | writes `# ----` with the cursor before the line |
+| Insert Cell | Cmd+Option+3, Ctrl+Alt+3 | writes `# %%` for a new cell |
+| Insert Pipe | Cmd+Option+M, Ctrl+Alt+M | writes `\|>` |
 | Start REPL | | opens r8's terminal, or shows the one that is open |
+| Start Language Server, Restart Language Server, Stop Language Server | the buttons of the view | starts or ends the server of this window |
+| Show Language Server Log | the log button of the view | opens what the server and the extension wrote |
 | Clear Results | | removes the results beside the lines |
 | Open Help | Shift+F1 | opens the help of the function at the cursor |
 | View Table | | shows the table whose name is at the cursor in a tab |
@@ -78,6 +83,8 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Lock Chart, Unlock Chart | the lock of a pane | keeps the pane's chart when another statement draws |
 | Close Chart Pane | the cross of a pane | closes the pane with its charts |
 | Save Chart | the save button of the view | writes the chart of the active pane as an SVG or a PNG image |
+
+On Windows, a keyboard layout with the key AltGr can type a character by AltGr with 2, 3, or M, such as `²`, `³`, and `µ` of a German one. Where the extension takes that key, remove the binding of `r8.insertSection`, `r8.insertCell`, or `r8.insertPipe` in VS Code's Keyboard Shortcuts.
 
 ## Run a script
 
@@ -103,9 +110,17 @@ Comments and layout are no difference. Run Statement and Run Cell ask nothing. A
 
 VS Code's commands Format Document and Format Selection lay a script out in r8's one style, which has no settings: each step after `|>` and each entry of braces, `{n: n()}`, has its own line. A call or a list that fits in 80 characters stands on one line, and a longer one takes a line for each part. Values, names, and the text of comments stay as they are. A selection formats the statements that it touches. A script with an error keeps its layout until the error is corrected. In a terminal, `r8 format clean.r8` does the same to a file, and `r8 format --check clean.r8` says whether it would change.
 
+Enter gives the next line the indentation of that layout, after `|>` and within brackets, and a closing bracket that begins its line goes back to the line of the opening one. The setting `editor.formatOnType`, on for r8 alone, turns this off.
+
 ## Errors and warnings
 
 An error, underlined in red, stops a script. A warning, in yellow, marks code that runs and is a mistake: a column that is compared with itself, `filter(age > age)`; a value that a list holds more than once, `site in ["A", "A"]`; a condition that no row can match, `filter(age > 65 && age < 18)`; and a branch of an `if` that no row reaches, since an earlier one takes each row that matches it. A statement within a passage of prose has a warning too, since r8 does not run it. Where one edit corrects it, the light bulb offers the edit. In a terminal, `r8 lint clean.r8` prints both, and runs nothing.
+
+## The language server
+
+The language server, `r8 lsp`, reads the scripts as they are written, and gives the colors, the errors, the types, the completions, and the help. The view Language Server in r8's sidebar shows its state: Starting, Running with the version of r8, Stopped, or Failed with the reason. A click on a failed one opens the log.
+
+A server that the user stopped stays so in this window until the user starts it. Without it, Run File, Start REPL, and a run of selected code still work. A server that ends by itself starts again, up to four times in three minutes.
 
 ## The types beside the lines
 

@@ -1,7 +1,7 @@
 //! The edits that lay a document out in r8's one style.
 
-use gen_lsp_types::{Range, TextEdit};
-use rtemis_r8_lang::{SourceSpan, format};
+use gen_lsp_types::{Position, Range, TextEdit};
+use rtemis_r8_lang::{SourceSpan, format, indentation};
 
 use super::document::Document;
 
@@ -27,6 +27,26 @@ pub fn part(document: &Document, range: Range) -> Option<Vec<TextEdit>> {
     });
     let end = touched.next_back().unwrap_or(first).end;
     edits(document, SourceSpan { start, end }, |new| new.trim_end())
+}
+
+/// The edit of the indentation of the line at `position`, where the user began a line, or typed
+/// the closing bracket `typed` as its first character. A bracket after other text moves nothing.
+pub fn typed(document: &Document, position: Position, typed: &str) -> Option<Vec<TextEdit>> {
+    let text = document.part(document.whole());
+    let place = document.offset(position) as usize;
+    let start = text[..place].rfind('\n').map_or(0, |n| n + 1);
+    if typed != "\n" && text[start..place].trim_start() != typed {
+        return Some(Vec::new());
+    }
+    let line = &text[start..];
+    let own = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
+    let new = " ".repeat(indentation(text, start)?);
+    let at = SourceSpan {
+        start: start as u32,
+        end: (start + own.len()) as u32,
+    };
+    let edit = || TextEdit::new(document.range(at), new.clone());
+    Some((new != own).then(edit).into_iter().collect())
 }
 
 /// The edit of the text `at` as `of` takes it from its new text.
