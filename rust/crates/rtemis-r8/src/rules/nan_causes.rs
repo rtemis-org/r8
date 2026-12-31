@@ -134,6 +134,10 @@ fn cells_of_args(args: &[CallArg]) -> Vec<&Expr> {
 /// The state of a row that an aggregate with `skip_missing` leaves out, above every other.
 const LEFT_OUT: u8 = u8::MAX;
 
+/// For each aggregate and call by its place, whether each group reads its value; empty for
+/// one that no group reads.
+type GroupsRead = Vec<Vec<bool>>;
+
 /// What the cells hold that an aggregate reads of a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Held {
@@ -295,7 +299,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             ..ComparedNan::of(n)
         };
         self.with_mode(OnNan::Compares, || {
-            self.add_compared(&[&of.invariant], 0..n, &mut places)
+            self.add_compared(&[&of.invariant], 0..n, &|_| true, &mut places)
         })?;
         let mut found = self.compared_in_operands(of, n)?;
         if places.count > 0 {
@@ -311,49 +315,61 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         of: &Rows,
         n: usize,
     ) -> Result<Vec<ComparedNan>, RowsNotEvaluated> {
-        let mut is_read = vec![false; of.aggregates];
+        let mut read: GroupsRead = vec![Vec::new(); of.aggregates];
         self.with_mode(OnNan::Computes, || {
             for lo in (0..n).step_by(BLOCK) {
                 let hi = (lo + BLOCK).min(n);
-                self.add_read(&of.invariant, lo, &vec![true; hi - lo], &mut is_read)?;
+                self.add_read(&of.invariant, lo, &vec![true; hi - lo], &mut read)?;
             }
             Ok::<(), RowsNotEvaluated>(())
         })?;
         let over_groups = self.over_groups.replace(false);
-        let made = self.compared_in_those_read(of, is_read);
+        let made = self.compared_in_those_read(of, read);
         self.over_groups.set(over_groups);
         made
     }
 
-    /// [`Eval::compared_in_operands()`] of the aggregates and the calls that `is_read` marks
-    /// by their places, and of those that their operands read.
+    /// The group of the row `row`, or `row` itself where the evaluation is over the groups.
+    fn group_at(&self, row: usize) -> usize {
+        match &self.groups {
+            _ if self.over_groups.get() => row,
+            None => 0,
+            Some(g) => g.ids[row] as usize,
+        }
+    }
+
+    /// [`Eval::compared_in_operands()`] of the aggregates and the calls that `read` marks,
+    /// each over the rows of the groups that read it, and of those that their operands read.
     fn compared_in_those_read(
         &self,
         of: &Rows,
-        mut is_read: Vec<bool>,
+        mut read: GroupsRead,
     ) -> Result<Vec<ComparedNan>, RowsNotEvaluated> {
         let mut found = Vec::new();
         // An aggregate within the operand of another has a place before it.
         for (at, f) in aggregates_of(of).into_iter().rev() {
-            if !is_read[at] {
+            let groups = std::mem::take(&mut read[at]);
+            if groups.is_empty() {
                 continue;
             }
+            let is_read = |row: usize| groups[self.group_at(row)];
             let operands: Vec<&Expr> = match f {
                 Found::Aggregate(_, operands, _) => operands.iter().collect(),
                 Found::Call(_, args, _) => cells_of_args(args),
             };
             let mut places = ComparedNan::of(self.rows);
             self.with_mode(OnNan::Compares, || {
-                self.add_compared(&operands, 0..self.rows, &mut places)
+                self.add_compared(&operands, 0..self.rows, &is_read, &mut places)
             })?;
             if places.count > 0 {
                 found.push(places);
             }
             self.with_mode(OnNan::Computes, || {
                 for lo in (0..self.rows).step_by(BLOCK) {
-                    let reads = vec![true; BLOCK.min(self.rows - lo)];
+                    let hi = (lo + BLOCK).min(self.rows);
+                    let reads: Vec<bool> = (lo..hi).map(is_read).collect();
                     for x in &operands {
-                        self.add_read(x, lo, &reads, &mut is_read)?;
+                        self.add_read(x, lo, &reads, &mut read)?;
                     }
                 }
                 Ok::<(), RowsNotEvaluated>(())
@@ -363,8 +379,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(found)
     }
 
-    /// Marks in `is_read`, by its place, each aggregate and call of `e` whose value one of
-    /// the rows or groups from `lo` reads, of which `reads` marks those that read `e`: a
+    /// Marks in `read` the groups in which a row reads the value of each aggregate and call
+    /// of `e`, of the rows or groups from `lo` that `reads` marks, those that read `e`: a
     /// branch that is not taken reads none, nor an operand of `&&` and `||` that another one
     /// decides.
     fn add_read(
@@ -372,7 +388,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         e: &Expr,
         lo: usize,
         reads: &[bool],
-        is_read: &mut [bool],
+        read: &mut GroupsRead,
     ) -> Result<(), RowsNotEvaluated> {
         if !reads.contains(&true) {
             return Ok(());
@@ -384,17 +400,25 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             of.map(|(i, &r)| r && keeps(i)).collect()
         };
         match e {
-            Expr::Aggregate { at, .. } | Expr::Call { at, .. } => is_read[*at] = true,
+            Expr::Aggregate { at, .. } | Expr::Call { at, .. } => {
+                let groups = &mut read[*at];
+                if groups.is_empty() {
+                    *groups = try_zeros(self.group_count(), STATES)?;
+                }
+                for i in (0..n).filter(|&i| reads[i]) {
+                    groups[self.group_at(lo + i)] = true;
+                }
+            }
             Expr::If(parts) => {
                 let mut left = reads.to_vec();
                 for pair in parts.chunks(2) {
                     let [condition, value] = pair else {
-                        return self.add_read(&pair[0], lo, &left, is_read);
+                        return self.add_read(&pair[0], lo, &left, read);
                     };
-                    self.add_read(condition, lo, &left, is_read)?;
+                    self.add_read(condition, lo, &left, read)?;
                     let answers = answers(condition)?;
                     let taken = with(&left, &|i| answers[i] == 1);
-                    self.add_read(value, lo, &taken, is_read)?;
+                    self.add_read(value, lo, &taken, read)?;
                     left = with(&left, &|i| answers[i] == 0);
                 }
             }
@@ -407,36 +431,41 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         let others = all.iter().enumerate().filter(|(j, _)| *j != k);
                         others.into_iter().all(|(_, a)| a[i] != decides)
                     };
-                    self.add_read(x, lo, &with(reads, &is_open), is_read)?;
+                    self.add_read(x, lo, &with(reads, &is_open), read)?;
                 }
             }
             Expr::Op(_, xs) => {
                 for x in xs {
-                    self.add_read(x, lo, reads, is_read)?;
+                    self.add_read(x, lo, reads, read)?;
                 }
             }
             Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => {
-                self.add_read(x, lo, reads, is_read)?;
+                self.add_read(x, lo, reads, read)?;
             }
             _ => {}
         }
         Ok(())
     }
 
-    /// Adds to `places` the rows of `rows` in which a comparison with `NaN` decides the value
-    /// of one of `of`. The evaluation has the mode [`OnNan::Compares`].
+    /// Adds to `places` the rows of `rows` for which `is_read` holds and in which a
+    /// comparison with `NaN` decides the value of one of `of`. The evaluation has the mode
+    /// [`OnNan::Compares`].
     fn add_compared(
         &self,
         of: &[&Expr],
         rows: Range<usize>,
+        is_read: &dyn Fn(usize) -> bool,
         places: &mut ComparedNan,
     ) -> Result<(), RowsNotEvaluated> {
         for lo in rows.clone().step_by(BLOCK) {
             crate::progress::tick_block();
             let hi = (lo + BLOCK).min(rows.end);
+            if !(lo..hi).any(is_read) {
+                continue;
+            }
             let blocks = of.iter().map(|e| self.block(e, lo, hi));
             let blocks = blocks.collect::<Result<Vec<_>, _>>()?;
-            for i in 0..hi - lo {
+            for i in (0..hi - lo).filter(|&i| is_read(lo + i)) {
                 let state = blocks.iter().map(|b| calc::cell_state(b, i)).max();
                 if let Some(s) = state.filter(|s| *s > MISSING) {
                     places.add(lo + i, super::rows::CAUSES[s as usize]);
@@ -455,7 +484,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         places: &mut ComparedNan,
     ) -> Result<(), RowsNotEvaluated> {
         self.with_mode(OnNan::Compares, || {
-            self.add_compared(&[&of.invariant], rows, places)
+            self.add_compared(&[&of.invariant], rows, &|_| true, places)
         })
     }
 
@@ -494,7 +523,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// For each row of the table, the cause of a `NaN` in a cell of `operands` as a state,
     /// `MISSING` for a `NaN` that the table holds, 0 for a row without one, and [`LEFT_OUT`]
     /// for a row with a missing cell where `skip`; and whether the cells of the row are
-    /// finite numbers, infinite ones, or none.
+    /// finite numbers, infinite ones, or none. A cell that is missing has no cause, also
+    /// where an operand of it is `NaN`.
     fn states_of_rows(
         &self,
         operands: &[&Expr],
@@ -509,9 +539,21 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     crate::progress::tick_block();
                     let hi = (lo + BLOCK).min(self.rows);
                     let b = self.block(e, lo, hi)?;
+                    let has_cause = (0..hi - lo).any(|i| calc::cell_state(&b, i) > MISSING);
+                    let cells = match has_cause {
+                        true => Some(self.with_mode(OnNan::Computes, || self.block(e, lo, hi))?),
+                        false => None,
+                    };
+                    let is_missing = |i: usize| {
+                        let cells = cells.as_ref();
+                        cells.is_some_and(|c| calc::cell_state(c, i) == MISSING)
+                    };
                     let rows = states[lo..hi].iter_mut().zip(&mut held[lo..hi]);
                     for (i, (state, held)) in rows.enumerate() {
-                        let s = calc::cell_state(&b, i);
+                        let s = match calc::cell_state(&b, i) {
+                            s if s > MISSING && is_missing(i) => MISSING,
+                            s => s,
+                        };
                         *held = (*held).max(match s {
                             0 if !b.is_number() => Held::Finite,
                             0 => match calc::number(&b, i) {

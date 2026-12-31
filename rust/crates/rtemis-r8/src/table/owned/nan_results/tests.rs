@@ -219,6 +219,15 @@ fn a_summary_states_its_groups_and_the_rows_that_it_leaves_out() {
             "`r` is NaN: the square root of a negative number.",
         ),
         ("first(if a > 0 { missing } else { sqrt(c) })", ""),
+        // Row 4 divides the root of -1 by a missing value, and row 6 divides 0 by 0.
+        (
+            "last(sqrt(if a == 0 { c } else { missing }) / (if c == -4 { missing } else { 1 }), skip_missing = true)",
+            "`r` is NaN: the square root of a negative number.",
+        ),
+        (
+            "first(sqrt(if c == -1 { -1 } else { 0 }) / (if a == 1 || a == 2 || a == 3 || c == -1 { missing } else { 0 }), skip_missing = true)",
+            "`r` is NaN: division of 0 by 0.",
+        ),
         (
             "cor(if a > 1 { c } else { missing }, if a == 3 { b } else { missing }, skip_missing = true)",
             "`r` is NaN: a correlation of fewer than two rows, or of a column whose numbers are all equal.",
@@ -273,6 +282,53 @@ fn each_condition_that_a_result_reads_states_its_comparisons() {
         (
             "mean(c) > 1 || count(a / b > 1) > 100",
             format!("The calculation of `r` compared NaN.\n{ratio}"),
+        ),
+    ] {
+        assert_eq!(of(text), expected, "{text}");
+    }
+}
+
+/// A group reads an aggregate where its own condition takes it, and the message counts the
+/// rows of such groups alone.
+#[test]
+fn a_comparison_counts_the_rows_of_the_groups_that_read_it() {
+    let of = |text: &str| {
+        let line = |m: String| m.lines().next().unwrap_or_default().to_string();
+        let all: Vec<_> = summarized(text, &["g"]).into_iter().map(line).collect();
+        all.join("\n").replace(" [comparison_nan]", "")
+    };
+    // `c` is NaN in row 2, of the group "m" of 3 rows; `a / b` in the rows 4 and 6, of the
+    // group "f" of 5.
+    let cell = "The calculation of `r` compared NaN in 1 of 8 rows, in row 2.";
+    let ratio =
+        "The calculation of `r` compared NaN in 2 of 8 rows, first in row 4: division of 0 by 0.";
+    for (text, expected) in [
+        ("if n() > 3 { count(c > 1) } else { 0 }", String::new()),
+        ("if n() > 3 { 0 } else { count(c > 1) }", cell.into()),
+        ("if n() > 3 { count(a / b > 1) } else { 0 }", ratio.into()),
+        ("if n() > 3 { 0 } else { count(a / b > 1) }", String::new()),
+        ("n() > 3 && count(c > 1) > 0", String::new()),
+        (
+            "if n() > 3 { count(a / b > 1) } else { count(c > 1) }",
+            format!("{ratio}\n{cell}"),
+        ),
+        // An aggregate within another is read by the rows of its group.
+        (
+            "mean(if n() > 3 { a - count(c > 1) } else { a })",
+            String::new(),
+        ),
+        (
+            "mean(if n() > 3 { a } else { a - count(c > 1) })",
+            cell.into(),
+        ),
+        (
+            "if n() > 3 { mean(a - count(c > 1)) } else { 0 }",
+            String::new(),
+        ),
+        // A rank reads the rows of its group.
+        (
+            "if n() > 3 { max(rank(if c > 1 { a } else { b })) } else { 0 }",
+            String::new(),
         ),
     ] {
         assert_eq!(of(text), expected, "{text}");
