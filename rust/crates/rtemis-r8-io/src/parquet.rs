@@ -1420,6 +1420,9 @@ impl Stock {
                 timestamp(v[i], per_second, utc, self.sub_micros)
             }
             (Values::Float(v), _) => Stored::Double(f64::from(v[i])),
+            // A cell that the file states is present: a `NaN` with the bits of the
+            // missing double would read as missing.
+            (Values::Double(v), _) if is_missing_double(v[i]) => Stored::Double(f64::NAN),
             (Values::Double(v), _) => Stored::Double(v[i]),
             (Values::Bytes(v), Of::Text) => Stored::Text {
                 // Checked as UTF-8 when the column was read.

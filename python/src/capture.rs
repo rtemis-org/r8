@@ -118,7 +118,8 @@ impl Node {
     }
 
     /// Whether the node is a missing value of the type `ty`: `r8.missing` of a single
-    /// value, and a `NaN` of one that is no double, for which `NaN` is a number.
+    /// value, and a `NaN` among the items of one that is no double, for which `NaN` is a
+    /// number.
     pub fn is_missing_of(&self, ty: &FieldType) -> bool {
         match self {
             Node::Missing => ty.is_scalar(),

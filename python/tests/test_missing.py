@@ -268,17 +268,19 @@ open_readings: Any = Readings
 
 
 @pytest.mark.parametrize("given", [nan, np.float64("nan")])
-def test_a_double_holds_nan_and_another_type_stores_it_as_missing(
+def test_a_double_holds_nan_and_another_type_refuses_it(
     given: Any, log: pytest.LogCaptureFixture
 ) -> None:
     x = Reading(crp=given, age=1, site="a", day=date(2026, 1, 1))
     assert repr(x.crp) == "nan" and "crp=nan" in repr(x)
+    of: Any = {"crp": 1, "age": 1, "site": "a", "day": date(2026, 1, 1)}
+    for name, code in [
+        ("age", "not_integer"),
+        ("site", "type_mismatch"),
+        ("day", "type_mismatch"),
+    ]:
+        refused(code, Reading, **{**of, name: given})
     assert log.text == ""
-    x = Reading(crp=1, age=given, site=given, day=given)
-    assert [x.age, x.site, x.day] == [missing] * 3
-    text = log.text
-    assert "NaN values stored as missing" in text
-    assert "[stored_as_missing]" in text
 
 
 class Bounded(r8.Struct, namespace="missing"):
@@ -286,9 +288,13 @@ class Bounded(r8.Struct, namespace="missing"):
 
 
 def test_a_bound_and_a_type_of_another_kind_refuse_nan() -> None:
-    for name in ("age", "site", "at"):
-        text = refused("na_value", Visit, **{name: nan})
-        assert "Received: nan" in text and "`allow_missing=True`" in text
+    for name, code in [
+        ("age", "not_integer"),
+        ("site", "type_mismatch"),
+        ("at", "type_mismatch"),
+    ]:
+        text = refused(code, Visit, **{name: nan})
+        assert "`allow_missing=True`" not in text
     refused("nan_value", Bounded, crp=nan)
     assert repr(Visit(crp=nan).crp) == "nan"
 

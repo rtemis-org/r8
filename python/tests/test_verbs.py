@@ -313,9 +313,14 @@ def test_nan_to_missing_takes_columns_or_every_column_of_doubles(
     assert messages[0].startswith("NaN became missing in 1 of 3 rows of `bmi`.")
     assert list(y.nan_to_missing(["ratio"])["ratio"]) == [0.5, r8.missing, r8.missing]
     messages.clear()
+    messages.clear()
+    # `age` and `crp` admit no missing value in the type, so the result is a raven.
     y = x.nan_to_missing(verbosity=0)
     assert messages == []
-    assert y == x.nan_to_missing(["bmi", "ratio"])
+    assert not isinstance(y, Labs)
+    assert list(y["ratio"]) == [0.5, r8.missing, r8.missing]
+    x.nan_to_missing()
+    assert "The result is a raven: its columns `age` and `crp` can hold" in messages[1]
     assert "`id`" in raised(r8.ValidationError, x.nan_to_missing, "id")
     raised(r8.ColumnNotFoundError, x.nan_to_missing, "bmj")
 

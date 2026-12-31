@@ -299,6 +299,39 @@ fn whole_numbers_have_the_type_of_the_whole_column() {
     assert!(matches!(read.columns[0], OwnedColumn::Character(_)));
 }
 
+/// A cell that a file states is present stays present, a `NaN` with the bits of the missing
+/// double included.
+#[test]
+fn a_present_nan_is_no_missing_value() {
+    let path = std::env::temp_dir().join(format!("r8-present-nan-{}.parquet", std::process::id()));
+    let field = Type::primitive_type_builder("x", PhysicalType::DOUBLE)
+        .with_repetition(Repetition::REQUIRED)
+        .build();
+    let schema = Type::group_type_builder("schema")
+        .with_fields(vec![Arc::new(field.unwrap())])
+        .build();
+    let to = File::create(&path).unwrap();
+    let props = Arc::new(WriterProperties::builder().build());
+    let mut w = SerializedFileWriter::new(to, Arc::new(schema.unwrap()), props).unwrap();
+    let mut group = w.next_row_group().unwrap();
+    let mut column = group.next_column().unwrap().unwrap();
+    let ColumnWriter::DoubleColumnWriter(to) = column.untyped() else {
+        panic!("a column of DOUBLE")
+    };
+    let cells = [0xfff8_0000_0000_07a2, 0x7ff0_0000_0000_07a2].map(f64::from_bits);
+    to.write_batch(&cells, None, None).unwrap();
+    column.close().unwrap();
+    group.close().unwrap();
+    w.close().unwrap();
+    let file = Written(path);
+    let specs = [ColumnSpec::new(Kind::Infer).declared(false)];
+    let read = read(&file.open(), &specs, &ReadOptions::default(), None).unwrap();
+    let OwnedColumn::Double(x) = &read.columns[0] else {
+        panic!("a column of doubles")
+    };
+    assert!(x.iter().all(|x| x.is_nan() && !is_missing_double(*x)));
+}
+
 /// The row groups without a row kept stay unread, of a column whose kind its type gives.
 #[test]
 fn a_group_without_a_row_kept_is_not_read() {

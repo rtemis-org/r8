@@ -321,9 +321,9 @@ impl<'a> PyView<'a> {
         not_a_file(ty, text.as_deref(), found)
     }
 
-    /// Whether the handle names `r8.missing` or a `NaN`, and no item of a sequence.
+    /// Whether the handle names `r8.missing`, and no item of a sequence.
     fn is_missing_member(self) -> bool {
-        matches!(self.0, JsonOf::V(Ref::Node(n)) if matches!(n, Node::Missing) || n.is_nan())
+        matches!(self.0, JsonOf::V(Ref::Node(Node::Missing)))
     }
 
     /// Whether the object is a list or a tuple.
@@ -443,11 +443,14 @@ impl<'a> Access<'a> for PyView<'a> {
     }
 
     /// `r8.missing` is the missing value of a scalar type alone, and `None` is one only as an
-    /// item of a sequence. A `NaN` is one where the type is no double.
+    /// item of a sequence. An item that is `NaN` is one where the type is no double, and a
+    /// single `NaN` is none: a type without doubles refuses it.
     fn is_null_of(self, inner: &FieldType) -> bool {
+        let is_item = matches!(self.0, JsonOf::Cell(..));
         self.read(|n| match n {
-            Node::Missing | Node::Float(_) => n.is_missing_of(inner),
-            _ => matches!(self.0, JsonOf::Cell(..)) && self.is_absent(),
+            Node::Missing => n.is_missing_of(inner),
+            Node::Float(_) => is_item && n.is_missing_of(inner),
+            _ => is_item && self.is_absent(),
         })
     }
 
@@ -469,7 +472,7 @@ impl<'a> Access<'a> for PyView<'a> {
         self.read(|n| match n {
             Node::Int(i) => Ok(*i),
             Node::BigInt(i) => Err(out_of_range(i.shown())),
-            Node::Float(x) if !x.is_nan() => integer_of_double(*x),
+            Node::Float(x) => integer_of_double(*x),
             _ => Err(self.mismatch(ValueKind::Integer)),
         })
     }
@@ -674,8 +677,7 @@ impl<'a> Access<'a> for PyView<'a> {
             Some(Ref::Node(Node::Array(a))) => a
                 .f64s()
                 .map_or(0, |x| x.iter().filter(|x| x.is_nan()).count()),
-            Some(x) => usize::from(x.read(Node::is_nan)),
-            None => 0,
+            _ => 0,
         }
     }
 

@@ -96,9 +96,11 @@ pub fn hash_column(x: &OwnedColumn, h: &mut impl Hasher) {
         OwnedColumn::Logical(x) => x.cells()[..].hash(h),
         OwnedColumn::Integer(x) | OwnedColumn::Date(x) => x[..].hash(h),
         OwnedColumn::Double(x) => {
-            // A missing item is a `NaN` of its own bits, and enters as every `NaN`: two
-            // unequal columns can have one hash.
-            x.iter().for_each(|&x| double_bits(x).hash(h));
+            // A missing item enters by its own bits, and every other `NaN` as one.
+            x.iter().for_each(|&x| match is_na_real(x) {
+                true => crate::abi::NA_DOUBLE_BITS.hash(h),
+                false => double_bits(x).hash(h),
+            });
         }
         OwnedColumn::Character(text) => (0..text.len()).for_each(|i| text.get(i).hash(h)),
         OwnedColumn::DateTime(x) => x.cells()[..].hash(h),
@@ -150,13 +152,19 @@ mod tests {
         let unlike = [
             (Cell::integer(1), Cell::double(1.0)),
             (Cell::Absent, Cell::Missing),
-            (Cell::double(f64::NAN), Cell::Missing),
-            (doubles(vec![f64::NAN]), doubles(vec![NA])),
             (doubles(vec![1.0]), doubles(vec![1.0, 1.0])),
             (list(vec![]), doubles(vec![])),
         ];
         for (a, b) in unlike {
             assert!(!equal_cells(&[a], &[b]));
+        }
+        let missing_and_nan = [
+            (Cell::double(f64::NAN), Cell::Missing),
+            (doubles(vec![f64::NAN]), doubles(vec![NA])),
+        ];
+        for (a, b) in missing_and_nan.map(|(a, b)| ([a], [b])) {
+            assert!(!equal_cells(&a, &b), "{a:?}");
+            assert_ne!(hash(&a), hash(&b), "{a:?}");
         }
     }
 }
