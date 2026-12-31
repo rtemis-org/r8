@@ -2402,10 +2402,11 @@ pub(super) fn extreme(least: bool, a: f64, b: f64) -> f64 {
 }
 
 /// Whether a power has no real value: a negative number to a power that is not
-/// a whole number.
+/// a whole number. `-Inf` has one, as in the library's function: `Inf` for a positive power
+/// and 0 for a negative one.
 #[inline]
 pub(super) fn power_undefined(x: f64, y: f64) -> bool {
-    x < 0.0 && y.is_finite() && y.fract() != 0.0
+    x < 0.0 && x.is_finite() && y.is_finite() && y.fract() != 0.0
 }
 
 /// `x^y` by the function `power` of the session's library ([`crate::math`]),
