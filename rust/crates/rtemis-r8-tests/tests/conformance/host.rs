@@ -17,7 +17,7 @@ use std::collections::{BTreeSet, HashMap};
 use rtemis_r8::access::{
     Access, Codes, Dense, Factor, Form, HostAttribute, HostAttributes, HostTable, HostZone, Json,
     JsonOf, MISSING_CODE, Names, Read, SemiNode, Sparse, Storage, Table, TableMeta, Unnamed,
-    micros_nearest, micros_of_seconds, zone_in_value,
+    integer_of_double, micros_nearest, micros_of_seconds, zone_in_value,
 };
 use rtemis_r8::ir::{Column, EnumDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
@@ -634,7 +634,7 @@ impl<'a> Access<'a> for HostJson<'a> {
         if self.untyped_na() {
             return inner.is_scalar();
         }
-        (self.is_nan() && matches!(inner, FieldType::Integer(_))) || self.j.is_null_of(inner)
+        self.j.is_null_of(inner)
     }
 
     fn all_missing(self) -> bool {
@@ -651,7 +651,10 @@ impl<'a> Access<'a> for HostJson<'a> {
         if self.untagged_number() {
             return Err(untagged("a number for an integer type", "$integer"));
         }
-        self.j.integer()
+        match self.is_nan() {
+            true => integer_of_double(f64::NAN),
+            false => self.j.integer(),
+        }
     }
 
     fn double(self) -> Read<f64> {
@@ -782,29 +785,6 @@ impl<'a> Access<'a> for HostJson<'a> {
             return self.wrap(m.values().nth(i).map_or(JsonOf::Missing, JsonOf::V));
         }
         self.wrap(self.j.item(i))
-    }
-
-    /// A `NaN` among integers is missing, as in a host's vector of doubles.
-    fn each_integer_in(
-        self,
-        start: usize,
-        end: usize,
-        mut f: impl FnMut(usize, Read<Option<i64>>),
-    ) {
-        for i in start..end {
-            let x = self.item(i);
-            let is_missing = x.is_absent() || x.is_nan();
-            f(i, (!is_missing).then(|| x.integer()).transpose());
-        }
-    }
-
-    fn count_nan_as_missing(self, ty: &FieldType, n: usize) -> usize {
-        let items = || (0..n).filter(|&i| self.item(i).is_nan()).count();
-        match (ty, self.node()) {
-            (FieldType::Integer(_), Some(Value::Array(_))) => items(),
-            (FieldType::Integer(_), _) => usize::from(self.is_nan()),
-            _ => 0,
-        }
     }
 
     fn storage(self) -> Option<Storage> {

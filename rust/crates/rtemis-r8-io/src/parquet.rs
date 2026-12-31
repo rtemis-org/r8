@@ -465,8 +465,7 @@ impl Parquet {
     /// - of whole numbers, dates, and timestamps, whose deprecated bounds are in the order of
     ///   signed numbers too;
     /// - of logicals, of FLOAT, and of DOUBLE, from the bounds with an order alone, and none
-    ///   where one is `NaN`: the bounds leave the `NaN` values out, so that a group of
-    ///   numbers without a null can still hold missing cells;
+    ///   where one is `NaN`: the bounds leave the `NaN` values out;
     /// - of texts, from bounds in the order of their bytes that the file marks as exact, and
     ///   none of a text that can be cut short.
     ///
@@ -488,10 +487,9 @@ impl Parquet {
         // The codes of a missing cell that every read takes are nulls in a Parquet file.
         let mut codes = spec.missing.iter().chain(&spec.missing_here);
         let no_codes = codes.all(|c| c.is_empty() || c == "NA");
-        let can_be_nan = matches!(of, Of::Half | Of::Float | Of::Double);
         let has_missing = match nulls {
             Some(n) if n > 0 => Some(true),
-            Some(_) if no_codes && !can_be_nan => Some(false),
+            Some(_) if no_codes => Some(false),
             _ => None,
         };
         let whole = || match statistics {

@@ -474,7 +474,7 @@ fn rows(own: &mut Own) {
         ],
         [
             choice("coefficient", ["pearson", "spearman"]).described("The correlation of the numbers by Pearson, or that of their ranks by Spearman."),
-            flag("skip_missing", false).described("Whether each pair leaves out the rows where one of its columns is missing or `NaN`."),
+            flag("skip_missing", false).described("Whether each pair leaves out the rows where one of its columns is missing."),
             n_threads(),
             verbosity().described("0 writes no message; 1 the memory that the correlations take, where it is above half of the limit."),
         ],

@@ -203,8 +203,8 @@ impl schemars::JsonSchema for IntegerType {
 
 /// Constraints of `type_double()`. The infinities are numbers, which the bounds
 /// admit or exclude: an exclusive upper bound of infinity excludes it alone.
-/// `NaN` is a missing value: an option of the type admits it, and the type
-/// alone does not. A side without a bound has none: an inclusive bound that
+/// `NaN` is a double too, which a type without a bound and without `values` admits:
+/// it lies on neither side of a bound. A side without a bound has none: an inclusive bound that
 /// admits every number, such as an upper one of infinity, is no bound
 /// ([`DoubleType::sides`]). A bound and an
 /// admitted value are the `f64` as given, `-0.0` included: `==` and the
@@ -274,11 +274,11 @@ impl DoubleType {
         self.lower.is_none_or(|b| b.admits_above(x)) && self.upper.is_none_or(|b| b.admits_below(x))
     }
 
-    /// Whether `x` is a value of the type. `NaN` is a missing value, and a value
-    /// of no type.
+    /// Whether `x`, a number or a `NaN` that is no missing double, is a value of the
+    /// type. No bound and no set of values admits a `NaN`.
     #[inline(always)]
     pub fn admits(&self, x: f64) -> bool {
-        !x.is_nan() && self.in_range(x) && self.values.as_ref().is_none_or(|v| v.contains(&x))
+        self.in_range(x) && self.values.as_ref().is_none_or(|v| v.contains(&x))
     }
 }
 
@@ -339,8 +339,7 @@ impl schemars::JsonSchema for BoundJson {
 }
 
 /// Constraints of `type_double()`. The infinities are numbers, which the bounds
-/// admit or exclude. `NaN` is a missing value, which an option of the type
-/// admits.
+/// admit or exclude. A type without a bound and without `values` admits `NaN`.
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "DoubleType"))]

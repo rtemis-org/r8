@@ -3851,8 +3851,8 @@
       }
     },
     {
-      "id": "nan-is-missing",
-      "description": "`drop_missing` drops a row whose value is NaN.",
+      "id": "nan-is-a-value",
+      "description": "`drop_missing` keeps a row whose value is NaN.",
       "op": "unpivot",
       "type": "up::Mixed",
       "input": {
@@ -3936,45 +3936,59 @@
       "expect": {
         "columns": {
           "id": [
+            1,
             2
           ],
           "a": [
+            1.5,
             null
           ],
           "b": [
+            1,
             2
           ],
           "u1": [
+            70.0,
             80.0
           ],
           "u2": [
+            150.0,
             null
           ],
           "u3": [
+            1.0,
             2.0
           ],
           "t1": [
+            "2026-01-05T08:00:00.000000Z",
             null
           ],
           "t2": [
+            null,
             null
           ],
           "f1": [
+            "x",
             null
           ],
           "f2": [
+            "y",
             "x"
           ],
           "o1": [
+            "a",
             "b"
           ],
           "o2": [
+            "c",
             null
           ],
           "name": [
+            "x1",
             "x2"
           ],
           "value": [
+            "NaN",
             2.0
           ]
         }

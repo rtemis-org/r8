@@ -300,7 +300,7 @@ fn a_condition_on_texts_counts_as_each_text_does() {
 /// `n_distinct()` counts the distinct texts of the cells: of a column of texts and of one of
 /// codes, in which a text stands twice and another in no cell, over blocks of rows, for the
 /// table, by group, and of no rows. The missing cells are one value, which `na_rm()` leaves
-/// out. Of doubles, `-0` is `0`, and `NaN` is a missing cell.
+/// out. Of doubles, `-0` is `0`, and `NaN` is a value apart from the missing cells.
 #[test]
 fn n_distinct_counts_the_texts_of_the_cells() {
     use std::collections::HashSet;
@@ -379,8 +379,7 @@ fn n_distinct_counts_the_texts_of_the_cells() {
             assert_eq!(count(&part, column, skip, &[]), [1 + missing]);
             assert_eq!(count(&none, column, skip, &[]), [0]);
         }
-        // `na_rm()` leaves `NaN` out, as `is.na()` finds it.
-        let doubles = if skip { 2 } else { 3 };
+        let doubles = if skip { 3 } else { 4 };
         assert_eq!(count(&x, "d", skip, &[]), [doubles]);
         assert_eq!(count(&x, "d", skip, &["k"]), [doubles; 3]);
     }

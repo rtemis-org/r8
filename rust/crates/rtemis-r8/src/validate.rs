@@ -1162,13 +1162,17 @@ const BLOCK: usize = 64;
 /// tested without a branch per item: its least and greatest numbers, which
 /// `f64::min()` and `f64::max()` find without regard to a `NaN`, against the
 /// bounds made inclusive (an exclusive bound's neighbor, `next_up()` or
-/// `next_down()`), and its `NaN`s, missing values, which pass when `optional`.
-/// A block that does not pass, one with a value outside the bounds or a missing
-/// value that is not admitted, is read item by item.
+/// `next_down()`), its missing values, which pass when `optional`, and its other
+/// `NaN`s, which pass without a bound. A block that does not pass is read item by
+/// item.
 fn doubles_ok(c: &DoubleType, optional: bool, s: &[f64]) -> bool {
-    use crate::access::has_nan;
-    let item = |x: f64| {
-        if x.is_nan() { optional } else { c.admits(x) }
+    use crate::access::{has_nan, is_na_real};
+    let none = |b: &[f64; BLOCK], is: fn(f64) -> bool| {
+        b.iter().fold(0u64, |f, &x| f | u64::from(is(x))) == 0
+    };
+    let item = |x: f64| match is_na_real(x) {
+        true => optional,
+        false => c.admits(x),
     };
     if c.values.is_some() {
         return s.iter().all(|&x| item(x));
@@ -1184,12 +1188,21 @@ fn doubles_ok(c: &DoubleType, optional: bool, s: &[f64]) -> bool {
         None => f64::INFINITY,
     };
     let bounded = c.lower.is_some() || c.upper.is_some();
+    if !bounded && optional {
+        return true;
+    }
     let within = |b: &[f64; BLOCK]| {
         let least = b.iter().fold(f64::INFINITY, |m, &x| m.min(x));
         let greatest = b.iter().fold(f64::NEG_INFINITY, |m, &x| m.max(x));
         least >= lo && greatest <= hi
     };
-    let fits = |b: &[f64; BLOCK]| (!bounded || within(b)) && (optional || !has_nan(b));
+    let fits = |b: &[f64; BLOCK]| match bounded {
+        // A block of numbers alone is the common one, and its test the least.
+        true => {
+            within(b) && (!has_nan(b) || (optional && none(b, |x| x.is_nan() & !is_na_real(x))))
+        }
+        false => none(b, is_na_real),
+    };
     let (blocks, rest) = s.as_chunks::<BLOCK>();
     blocks.iter().all(|b| fits(b) || b.iter().all(|&x| item(x))) && rest.iter().all(|&x| item(x))
 }
@@ -2004,16 +2017,12 @@ impl<'l> Validator<'l, '_> {
                 }
             }
             FieldType::AllowMissing { inner } if inner.is_scalar() => {
-                // `NaN` is a missing value of a double.
-                let is_nan = || {
-                    matches!(**inner, FieldType::Double(_)) && v.double().is_ok_and(|x| x.is_nan())
-                };
                 if v.is_null_of(inner) {
                     self.nan_as_missing(inner, v, 1, path);
                 } else if v.is_absent() {
                     // The host's null: a value of the type is there, or it is missing.
                     self.absent(ft, path, None);
-                } else if !is_nan() {
+                } else {
                     self.value(inner, v, path);
                 }
             }
@@ -2305,13 +2314,11 @@ impl<'l> Validator<'l, '_> {
         };
         match inner {
             FieldType::Double(c) => v.each_double(n, |i, r| match r {
-                // `NaN` is a missing item, which repeats no other.
-                Ok(Some(x)) if x.is_nan() && optional => {}
                 Ok(Some(x)) => {
                     if !c.admits(x) {
                         self.double(c, x, &P::Arr(path, i));
                     }
-                    if unique && !x.is_nan() {
+                    if unique {
                         dup(self, i, number_key(x), &|| Shown::number(x));
                     }
                 }
@@ -2735,14 +2742,18 @@ impl<'l> Validator<'l, '_> {
     }
 
     fn double_checks(&mut self, c: &DoubleType, x: f64, path: &P) {
-        if x.is_nan() {
-            return self.report(
-                "nan_value",
-                path,
-                Problem::Number,
-                Some(Shown::number(x)),
-                None,
-            );
+        // A `NaN` lies on neither side of a bound, and the first one states what is wrong.
+        let number = |b: crate::ir::Bound<f64>| Lit::Num(b.value);
+        let bound = match (c.lower, c.upper) {
+            _ if !x.is_nan() => None,
+            (Some(b), _) if b.exclusive => Some(Problem::Above(number(b))),
+            (Some(b), _) => Some(Problem::AtLeast(number(b))),
+            (None, Some(b)) if b.exclusive => Some(Problem::Below(number(b))),
+            (None, Some(b)) => Some(Problem::AtMost(number(b))),
+            (None, None) => None,
+        };
+        if let Some(problem) = bound {
+            return self.report("nan_value", path, problem, Some(Shown::number(x)), None);
         }
         self.bounds(
             x,
@@ -5081,8 +5092,8 @@ pub fn compiled_pattern(pattern: &str) -> Option<Regex> {
 /// shape of its fields does not state: the type, or a type that its fields
 /// reach, has rules, a bound, a set of values, a pattern, a length, unique
 /// elements, declared levels, or a `subtype()` or `dyn()` field; or a number
-/// whose storage holds a value that the type refuses: R's missing value and
-/// `NaN`, unless the field or the element is optional; a vector, a
+/// whose storage holds a value that the type refuses: R's missing value,
+/// unless the field or the element is optional; a vector, a
 /// matrix, or an array of logicals holds R's missing value too. A host
 /// validates a value of such a type that code it does not check made, such
 /// as a value built in Rust; a value of any other type is valid when its
@@ -5505,13 +5516,15 @@ mod tests {
             assert!(!doubles_ok(&finite, false, &with(f64::NAN, at)));
             assert!(!doubles_ok(&finite, false, &with(NA, at)));
             assert!(doubles_ok(&finite, true, &with(NA, at)));
-            assert!(doubles_ok(&finite, true, &with(f64::NAN, at)));
+            assert!(!doubles_ok(&finite, true, &with(f64::NAN, at)));
             assert!(!doubles_ok(&finite, true, &with(f64::INFINITY, at)));
         }
         let open = DoubleType::default();
         assert!(doubles_ok(&open, false, &with(f64::NEG_INFINITY, BLOCK)));
-        assert!(!doubles_ok(&open, false, &with(f64::NAN, BLOCK)));
-        assert!(doubles_ok(&open, true, &with(f64::NAN, BLOCK)));
+        for optional in [false, true] {
+            assert!(doubles_ok(&open, optional, &with(f64::NAN, BLOCK)));
+            assert_eq!(doubles_ok(&open, optional, &with(NA, BLOCK)), optional);
+        }
         let above_zero = DoubleType {
             lower: Some(Bound::exclusive(0.0)),
             upper: Some(Bound::inclusive(1.0)),

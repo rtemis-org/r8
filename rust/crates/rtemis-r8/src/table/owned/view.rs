@@ -660,8 +660,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
             }
             Some(OwnedColumn::Double(x)) => {
                 for (i, &x) in (start..end).zip(&x[start..end]) {
-                    // A `NaN` is missing too, without its reason among integers.
-                    let read = (!x.is_nan()).then(|| integer_of_double(x));
+                    let read = (!is_na_real(x)).then(|| integer_of_double(x));
                     f(i, read.transpose());
                 }
             }
@@ -966,21 +965,12 @@ impl<'a> Access<'a> for OwnedView<'a> {
         Some(match c {
             OwnedColumn::Logical(x) => i32s(x.cells()),
             OwnedColumn::Integer(x) | OwnedColumn::Date(x) => i32s(x),
-            OwnedColumn::Double(x) => !x.iter().any(|x| x.is_nan()),
+            OwnedColumn::Double(x) => !x.iter().any(|&x| is_na_real(x)),
             OwnedColumn::Character(x) => !x.any_missing(),
             OwnedColumn::DateTime(x) => i64s(x.cells()),
             OwnedColumn::CivilDatetime(x) => i64s(x),
             OwnedColumn::Factor(x) => i32s(x.codes()),
         })
-    }
-
-    fn count_nan_as_missing(self, ty: &FieldType, n: usize) -> usize {
-        match self.column_at() {
-            Some(OwnedColumn::Double(x)) if x.len() == n && !matches!(ty, FieldType::Double(_)) => {
-                count_where(x, |x| x.is_nan() && !is_na_real(x))
-            }
-            _ => 0,
-        }
     }
 
     fn count_absent(self, n: usize) -> usize {

@@ -347,8 +347,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     let b = self.block(e, lo, hi)?;
                     for (i, state) in states[lo..hi].iter_mut().enumerate() {
                         *state = (*state).max(match calc::cell_state(&b, i) {
-                            MISSING => u8::from(is_nan_value(&b, i)) * MISSING,
-                            s => s,
+                            s if s > MISSING => s,
+                            _ => u8::from(is_nan_value(&b, i)) * MISSING,
                         });
                     }
                 }

@@ -2128,7 +2128,7 @@ mod tests {
     /// where the message admits it.
     #[test]
     fn a_flag_fact_of_another_value_is_refused() {
-        use crate::diagnostic::problems::{Context, Site, TypesArgument, given_context};
+        use crate::diagnostic::problems::{Context, Site, given_context};
         let given = |facts: &[(&'static str, &[&'static str])]| Given {
             key: "value_problems",
             facts: facts.iter().map(|(n, v)| (*n, v.to_vec())).collect(),
@@ -2149,24 +2149,6 @@ mod tests {
                 );
             }
         }
-        let flags = |v: &'static str| Context::of_facts(Site::Argument, &given(&[("flags", &[v])]));
-        assert_eq!(
-            flags("calc").map(|c| c.flags),
-            Ok(Some(TypesArgument::Calc))
-        );
-        assert_eq!(
-            flags("raven").map(|c| c.flags),
-            Ok(Some(TypesArgument::Raven))
-        );
-        let e = flags("other").expect_err("a value that no closing names");
-        assert_eq!(
-            (e.fact.as_str(), e.problem),
-            ("flags", FactProblem::Unknown)
-        );
-        assert_eq!(
-            e.to_string(),
-            "the fact `flags` of the message `value_problems` is none of the values that the message names"
-        );
         // The attempt, the provider, and the label of a value read from the
         // facts; a value without a label takes its type and variant.
         use crate::diagnostic::problems::{Attempt, Source};

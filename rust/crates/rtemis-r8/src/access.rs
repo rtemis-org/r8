@@ -1688,8 +1688,8 @@ pub trait Access<'a>: Copy + 'a {
     fn holds_only(self, _ty: &FieldType) -> bool {
         false
     }
-    /// Whether none of the `n` items of a sequence is missing, a `NaN` of
-    /// doubles included, from a scan of its host form, such as a comparison of each element of an R character
+    /// Whether none of the `n` items of a sequence is missing, from a scan of its host
+    /// form, such as a comparison of each element of an R character
     /// vector with `NA`; `None` where the host form gives no such scan. With
     /// [`Access::holds_only`], it settles a sequence of a type that refuses a
     /// missing item without a read of each item.
@@ -1698,9 +1698,12 @@ pub trait Access<'a>: Copy + 'a {
     }
     /// `(sequence, n) -> count`: the number of missing items among the `n` items of a
     /// sequence. A column of a table that the core owns counts in its array, and one of
-    /// texts in its codes or its validity bits. A host without a count of its own, such as
-    /// R for its vectors, asks a handle for each item.
+    /// texts in its codes or its validity bits. A host without a count of its own reads its
+    /// array of doubles, or asks a handle for each item.
     fn count_absent(self, n: usize) -> usize {
+        if let Some(x) = self.f64_slice().filter(|x| x.len() == n) {
+            return count_where(x, is_na_real);
+        }
         (0..n).filter(|&i| self.item(i).is_absent()).count()
     }
     /// `(value or sequence, type, n) -> count`: the number of `NaN` that the host reads as
@@ -2009,8 +2012,8 @@ pub fn takes_default<'a, A: Access<'a>>(v: A, f: &FieldDef) -> bool {
     f.default.is_some() && v.is_omitted()
 }
 
-/// Whether `cells` hold a missing double, R's missing value or another `NaN`.
-/// One test per item, OR'd without a branch, which a compiler vectorizes.
+/// Whether `cells` hold a `NaN`, that of a missing double included. One test per
+/// item, OR'd without a branch, which a compiler vectorizes.
 #[inline(always)]
 pub fn has_nan(cells: &[f64]) -> bool {
     cells.iter().fold(0u64, |f, x| f | u64::from(x.is_nan())) != 0
@@ -2023,22 +2026,6 @@ pub fn has_nan(cells: &[f64]) -> bool {
 #[inline(always)]
 pub fn is_na_real(x: f64) -> bool {
     (x.to_bits() & 0x7FF0_0000_FFFF_FFFF) == 0x7FF0_0000_0000_07A2
-}
-
-/// `(cells, type, n) -> count`: the number of missing cells among the `n` cells of a column
-/// of the type `ty`, without its option: the absent ones, and each `NaN` of doubles.
-pub(crate) fn count_missing<'a, A: Access<'a>>(cells: A, ty: &FieldType, n: usize) -> usize {
-    if !matches!(ty, FieldType::Double(_)) {
-        return cells.count_absent(n);
-    }
-    if let Some(x) = cells.f64_slice().filter(|x| x.len() == n) {
-        return count_where(x, f64::is_nan);
-    }
-    let mut count = 0;
-    cells.each_double(n, |_, x| {
-        count += usize::from(matches!(x, Ok(x) if x.is_none_or(f64::is_nan)));
-    });
-    count
 }
 
 /// The number of `cells` for which `is` holds. Each block counts in 32 bits, of which a

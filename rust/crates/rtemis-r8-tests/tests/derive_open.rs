@@ -195,17 +195,12 @@ fn a_holder_refuses_at_construction_what_a_document_refuses() {
         ]
     };
     assert_eq!(made(&gauge(0.0, 1.0, 2.0)), [Ok(()), Ok(())]);
-    // A broken rule, a bound, and a double that is not finite at a field
-    // that does not admit it.
+    // A broken rule, and a bound.
     for (g, refused) in [
         (gauge(2.0, 1.0, 2.0), "the value breaks the rule `ordered`"),
         (
             gauge(0.0, 1.0, -1.0),
             "`/width` must be at least 0; found -1.",
-        ),
-        (
-            gauge(f64::NAN, 1.0, 2.0),
-            "`/lo` must be a number; found NaN.",
         ),
     ] {
         for m in made(&g) {
@@ -227,11 +222,8 @@ fn a_holder_gives_a_value_of_a_known_type() {
     assert_eq!(own.downcast::<Range>().unwrap(), Some(window.base));
     let shifted = held.with_range(Range { lo: 3.0, hi: 4.0 });
     assert_eq!(shifted.downcast::<Window>().unwrap().unwrap().lo(), &3.0);
-    let nan = Range {
-        lo: f64::NAN,
-        hi: 1.0,
-    };
-    assert!(SubtypeOf::<Range>::new(&nan).is_err());
+    let backward = Range { lo: 2.0, hi: 1.0 };
+    assert!(SubtypeOf::<Range>::new(&backward).is_err());
 }
 
 #[test]

@@ -200,8 +200,6 @@ pub enum Problem {
     /// A position from the host's base to [`crate::access::MAX_POSITION`]
     /// in the host's convention.
     PositionRange,
-    /// A number, which `NaN` is not.
-    Number,
     /// One of the allowed values, of which `total` exist.
     OneOf {
         /// The first allowed values, at most [`LISTED`].
@@ -1417,7 +1415,6 @@ impl Problem {
                 s.base(),
                 crate::access::MAX_POSITION as u64 + s.base()
             ),
-            Problem::Number => "be a number".to_string(),
             Problem::OneOf { values, total } => {
                 format!("be one of {}", one_of(values, *total, &lit))
             }
@@ -1540,7 +1537,6 @@ impl Problem {
                 s.base(),
                 crate::access::MAX_POSITION as u64 + s.base()
             ),
-            Problem::Number => "a number".to_string(),
             Problem::OneOf { values, total } => format!("one of {}", one_of(values, *total, &lit)),
             Problem::Level { levels, total } => {
                 format!("one of {}", level_set(levels, *total, &lit))

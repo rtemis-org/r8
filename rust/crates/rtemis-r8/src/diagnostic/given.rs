@@ -3,15 +3,14 @@
 //! ([`GivenFacts`]), which a host reads for the places that hold a problem
 //! once validation fails, the context of the call ([`GivenContext`]), and the
 //! one function that words each problem's suggestion through the host's
-//! [`Syntax`] ([`suggestions_of_given()`]), with the closing line of the flags
-//! of a type that admits NaN ([`flags_closing()`]).
+//! [`Syntax`] ([`suggestions_of_given()`]).
 
 use crate::access::HostAttribute;
 use crate::diagnostic::Suggestion;
 use crate::diagnostic::call::{CallExpr, call, logical, reference, source};
 use crate::diagnostic::messages::named_argument;
 use crate::problem::action::HostAction;
-use crate::problem::{Problem, Syntax, ValueKind, and_list};
+use crate::problem::{Problem, Syntax, ValueKind};
 use crate::validate::ValueError;
 
 /// The facts of the object given for a place that holds a problem, which a
@@ -47,18 +46,18 @@ pub struct GivenContext {
     pub converts_zones: Option<&'static str>,
     /// Whether the type is that of an argument of R8's own functions, which
     /// the user does not declare: the suggestions that change the type
-    /// (`nan_value`, `na_value`, `missing_value`) are left out.
+    /// (`na_value`, `missing_value`) are left out.
     pub own_type: bool,
 }
 
 impl GivenContext {
-    /// The context of the suggestions on `errors`, where each is a missing value or `NaN` that a
+    /// The context of the suggestions on `errors`, where each is a missing value that a
     /// type admits with `allow_missing`, or a field left out that can be missing; that of a
     /// `table` where the errors are of its cells. `None` at a field is absent, so that its refusal
     /// states `allow_missing` nowhere.
     pub fn of_missing(errors: &[ValueError], table: bool) -> Option<GivenContext> {
         let is_missing = |e: &ValueError| match e.code {
-            "nan_value" | "na_value" => true,
+            "na_value" => true,
             "missing_value" => {
                 table || e.suggestion.is_some() || matches!(e.problem, Some(Problem::PresentCode))
             }
@@ -190,7 +189,9 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         // A `null` argument of a document of a call: the core's suggestion to
         // omit it (`crate::call::read_call()`).
         "missing_value" if e.suggestion.is_some() => e.suggestion.as_ref().map(|a| a.text(s)),
-        "nan_value" | "na_value" | "missing_value" | "missing_field" if context.own_type => None,
+        // `NaN` outside a bound.
+        "nan_value" => None,
+        "na_value" | "missing_value" | "missing_field" if context.own_type => None,
         // A field left out whose type admits a missing value: the value, and
         // the default that lets a call leave the field out.
         "missing_field" if matches!(e.problem, Some(Problem::Required { na: true })) => {
@@ -204,10 +205,6 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
         "missing_value" if matches!(e.problem, Some(Problem::PresentCode)) => {
             Some(crate::problem::missing_code_remedy(s))
         }
-        "nan_value" => Some(format!(
-            "admit NaN as a missing value with `{}` in the type",
-            on(s, "allow_missing")
-        )),
         // The host's missing values of no levels are no factor, whatever `allow_missing` of
         // `type_factor_open()` admits among the codes of one.
         "na_value" if matches!(&e.problem, Some(Problem::Present(t)) if matches!(t.present(), crate::ir::FieldType::FactorOpen { .. })) => {
@@ -410,50 +407,6 @@ pub fn suggestions_of_given(
         .collect()
 }
 
-/// The closing line of the problems of a table whose columns of doubles hold
-/// `NaN` (`nan_value`) that their types do not admit: the argument that admits
-/// a missing value, in the type of each column within `types`, which
-/// `to_raven(x, types = )` gives, or, where `calc` holds, in the type of a
-/// computed column, `calc(type = )`; `None` where no problem is of these.
-pub fn flags_closing(errors: &[ValueError], calc: bool, s: &dyn Syntax) -> Option<String> {
-    let mut columns: Vec<String> = Vec::new();
-    for e in errors {
-        if e.code != "nan_value" {
-            continue;
-        }
-        let column = e
-            .path
-            .trim_start_matches('/')
-            .split('/')
-            .next()
-            .unwrap_or_default()
-            .replace("~1", "/")
-            .replace("~0", "~");
-        if !columns.contains(&column) {
-            columns.push(column);
-        }
-    }
-    if columns.is_empty() {
-        return None;
-    }
-    let na = on(s, "allow_missing");
-    // A computed column without `type` admits NaN, so a refusal comes from the
-    // type given, whose other parts the line keeps.
-    if calc {
-        return Some(format!(
-            "the type of calc(expr, type = ) admits these values with `{na}`"
-        ));
-    }
-    let listed: Vec<String> = columns
-        .iter()
-        .map(|c| format!("`{na}` in the type of `{c}`"))
-        .collect();
-    Some(format!(
-        "{} in `types` admits these values",
-        and_list(&listed)
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -525,15 +478,9 @@ mod tests {
     /// The suggestions that a problem's code decides need no object given,
     /// and each is worded in R's code and in the neutral syntax's words.
     #[test]
-    fn the_code_decides_the_suggestion_of_a_missing_value_nan_and_levels() {
-        let nan = problem("nan_value", Some(Problem::Number));
-        assert_eq!(
-            both(&nan, None, NONE),
-            [
-                Some("admit NaN as a missing value with `allow_missing = TRUE` in the type".into()),
-                Some("admit NaN as a missing value with `allow_missing = true` in the type".into()),
-            ]
-        );
+    fn the_code_decides_the_suggestion_of_a_missing_value_and_levels() {
+        let nan = problem("nan_value", Some(Problem::AtLeast(Lit::Num(0.0))));
+        assert_eq!(both(&nan, None, NONE), [None, None]);
         for code in ["na_value", "missing_value"] {
             assert_eq!(
                 one(problem(code, None), None, NONE, &RSyntax).as_deref(),
@@ -648,11 +595,8 @@ mod tests {
             own_type: true,
             ..NONE
         };
-        for code in ["nan_value", "na_value", "missing_value"] {
-            assert_eq!(
-                one(problem(code, Some(Problem::Number)), None, own, &RSyntax),
-                None
-            );
+        for code in ["na_value", "missing_value"] {
+            assert_eq!(one(problem(code, None), None, own, &RSyntax), None);
         }
         let left_out = || problem("missing_field", Some(Problem::Required { na: true }));
         assert_eq!(one(left_out(), None, own, &RSyntax), None);
@@ -923,28 +867,5 @@ mod tests {
     fn no_object_given_takes_no_suggestion_of_the_object() {
         let e = kind("type_mismatch", ValueKind::Integer);
         assert_eq!(suggestions_of_given(&[e], &[], &NONE, &RSyntax), vec![None]);
-    }
-
-    /// The closing line of the flags names each column's flags within
-    /// `types`, or the type of `calc()`.
-    #[test]
-    fn the_flags_closing_names_each_column_s_flags() {
-        let at = |code: &'static str, column: &str| ValueError {
-            code,
-            path: format!("/{column}/0"),
-            problem: Some(Problem::Number),
-            ..Default::default()
-        };
-        let errors = [at("nan_value", "a"), at("nan_value", "b")];
-        assert_eq!(
-            flags_closing(&errors, false, &RSyntax).as_deref(),
-            Some(
-                "`allow_missing = TRUE` in the type of `a` and `allow_missing = TRUE` in the type of `b` in `types` admits these values"
-            )
-        );
-        assert_eq!(
-            flags_closing(&errors, true, &RSyntax).as_deref(),
-            Some("the type of calc(expr, type = ) admits these values with `allow_missing = TRUE`")
-        );
     }
 }

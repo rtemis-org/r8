@@ -1684,7 +1684,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
             "`\"pearson\"` for the correlation of the values, `\"spearman\"` for that of their ranks"
         }
         ("pairwise_cor", "skip_missing") => {
-            "whether each pair leaves out the rows where one of its columns is missing or `NaN`"
+            "whether each pair leaves out the rows where one of its columns is missing"
         }
         ("summarize", "aggregates") => "the columns to compute, in braces: `{mean_crp: mean(crp)}`",
         ("join", "y") => "the table to match with",

@@ -220,7 +220,7 @@ fn the_missing_rows_of_one_column_are_those_of_a_second_read() {
     let columns = vec![
         OwnedColumn::Integer(vec![1, 2, 3, 4].into()),
         OwnedColumn::Double(vec![2.0, 1.0, 2.0, 0.5].into()),
-        OwnedColumn::Double(vec![5.0, f64::NAN, na, 0.0].into()),
+        OwnedColumn::Double(vec![5.0, na, na, 0.0].into()),
     ];
     let meta = Arc::new(TableMetadata::empty(3));
     let x = made("t::Visits", &docs, 4, names, columns, meta).unwrap();
@@ -433,13 +433,14 @@ fn bounds_of(cells: &OwnedColumn, is_wide: bool) -> CellBounds {
     let n = cells.len();
     let (range, held) = match cells {
         OwnedColumn::Double(x) => {
+            let held = x.iter().filter(|v| !crate::access::is_na_real(**v)).count();
             let x: Vec<f64> = x.iter().copied().filter(|v| !v.is_nan()).collect();
             let least = x.iter().copied().reduce(f64::min);
             let most = x.iter().copied().reduce(f64::max);
             let wide = wide as f64;
             let range = least.zip(most);
             let range = range.map(|(a, b)| (Scalar::Num(a - wide), Scalar::Num(b + wide)));
-            (range, x.len())
+            (range, held)
         }
         OwnedColumn::Integer(x) => {
             let x: Vec<i64> = x
@@ -568,11 +569,11 @@ fn a_block_that_its_bounds_leave_out_holds_no_row_of_a_filter() {
         ("n in [4, 20]", [false, false, false, false]),
         ("n in [5, 20]", [false, true, false, false]),
         ("!(n in [5, 20])", [true, false, false, true]),
-        ("x == 0", [true, false, false, false]),
-        ("x > 5", [false, false, false, true]),
-        ("!(x > 5)", [true, true, false, true]),
+        ("x == 0", [true, false, true, false]),
+        ("x > 5", [false, false, true, true]),
+        ("!(x > 5)", [true, true, true, true]),
         ("is_missing(x)", [true, false, true, false]),
-        ("!is_missing(x)", [true, true, false, true]),
+        ("!is_missing(x)", [true, true, true, true]),
         ("is_missing(n) || x > 5", [true, false, true, true]),
         ("n > 4 && x < 4", [false, false, false, true]),
         ("n < 4 && x > 4", [false, false, false, false]),

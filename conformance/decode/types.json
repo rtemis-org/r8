@@ -678,7 +678,7 @@
     },
     {
       "id": "sparse-missing-refused",
-      "description": "A stored value of a required element type is neither missing nor `NaN`.",
+      "description": "A stored value of a required element type is not missing, and may be `NaN`.",
       "op": "decode",
       "type": "ns::T",
       "input": {
@@ -707,10 +707,6 @@
       "expect": {
         "errors": [
           {
-            "code": "nan_value",
-            "path": "/s/data/0"
-          },
-          {
             "code": "missing_value",
             "path": "/s/data/1"
           }
@@ -719,7 +715,7 @@
     },
     {
       "id": "sparse-missing",
-      "description": "A stored value of an option is missing or `NaN`.",
+      "description": "A stored value of an option is missing, and another is `NaN`.",
       "op": "decode",
       "type": "ns::Sm",
       "input": {
@@ -1774,7 +1770,7 @@
       "type": "ns::T"
     },
     {
-      "description": "The string of `NaN` is a missing value of an optional double.",
+      "description": "The string of `NaN` is read as the double `NaN`.",
       "expect": {
         "valid": true
       },

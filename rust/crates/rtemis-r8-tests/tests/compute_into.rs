@@ -703,8 +703,8 @@ fn a_nan_stays_apart_from_the_missing_cells_in_place_and_on_threads() {
         assert_eq!(found.map(|f| f.nan), Some(true));
     }
     // An aggregate of the column, read by the kernel over its array: missing
-    // where a cell is missing, and a number by `na_rm`, which leaves out the
-    // missing cells and the `NaN`.
+    // where a cell is missing, and `NaN` by `na_rm`, which leaves out the
+    // missing cells alone.
     let summaries = [
         json!({"sum": [n]}),
         json!({"max": [n]}),
@@ -713,7 +713,7 @@ fn a_nan_stays_apart_from_the_missing_cells_in_place_and_on_threads() {
     let sums = nan_columns(&summaries, &[], true, 4);
     assert_eq!(kind(sums[0].0[0]), "NA");
     assert_eq!(kind(sums[1].0[0]), "NA");
-    assert_eq!(kind(sums[2].0[0]), "number");
+    assert_eq!(kind(sums[2].0[0]), "NaN");
     assert_eq!(sums, nan_columns(&summaries, &[], true, 1));
     // Group `a` holds rows 0, 35, 70, ...: row 35k is missing where 35k % 7
     // is 3, which never holds, and `NaN` where 35k % 5 is 1, which never

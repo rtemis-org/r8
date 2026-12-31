@@ -13,7 +13,7 @@
 //! condition or its invariant is missing: an absent field, a missing cell, and
 //! a comparison with `NaN` are missing, and so is an operator with a missing
 //! operand, save an `and` with a false operand and an `or` with a true one.
-//! `is_nothing()` tests an absent field, `is_missing()` a missing value or `NaN`, and
+//! `is_nothing()` tests an absent field, `is_missing()` a missing value, and
 //! `is_nan()` `NaN` alone; none of them is missing. Each is refused where the
 //! field's type gives its answer to another: `is_nothing()` of a field whose
 //! missing value is `NA`, and `is_missing()` of a field of `optional()`.

@@ -14,9 +14,8 @@ mod record;
 mod site;
 
 pub use record::{
-    Attempt, ColumnWritten, Context, FactsLeft, NoObjects, Objects, Site, Source, TypesArgument,
-    assignment_text, given_context, given_suggestions, optional_flag, problem_rows, record,
-    value_refusal,
+    Attempt, ColumnWritten, Context, FactsLeft, NoObjects, Objects, Site, Source, assignment_text,
+    given_context, given_suggestions, optional_flag, problem_rows, record, value_refusal,
 };
 pub use site::{
     GivenArgument, SiteSuggestion, argument_suggestions, call_suggestions, columns_at,

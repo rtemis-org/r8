@@ -15,8 +15,8 @@ pub(super) fn nan_results(
     CalculationNan::of_columns(columns, names, (OwnedView::new(x), x.def(), by), places)
 }
 
-/// The refusal `why` of the columns of a call, or, where its first problem is a missing
-/// value of a column in which one of `nan` states a `NaN`, that of the calculation.
+/// The refusal `why` of the columns of a call, or, where its first problem is a `NaN` of
+/// a column in which one of `nan` states one, that of the calculation.
 pub(super) fn explained(why: TableError, nan: &[CalculationNan]) -> TableError {
     let found = match &why {
         TableError::Invalid(errors) => CalculationNan::of_problem(errors.first(), nan),

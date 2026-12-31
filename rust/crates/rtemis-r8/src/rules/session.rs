@@ -93,7 +93,7 @@ pub(crate) fn enter(
         None => return Err(refusal("session_value_unknown", at, unknown(names, values))),
         Some(SessionValue::Constant(l)) if is_constant(&l) => l,
         Some(SessionValue::Constant(l)) => {
-            let is_missing = matches!(&l, Logic::Double(x) if x.get().is_nan());
+            let is_nan = matches!(&l, Logic::Double(x) if x.get().is_nan());
             let found = match &l {
                 Logic::Double(x) => Part::Double(x.get()),
                 Logic::Array(items) if !items.iter().any(is_nested) => {
@@ -102,10 +102,9 @@ pub(crate) fn enter(
                 _ => Part::Expr(Box::new(l)),
             };
             let fault = not_constant(names, found);
-            let fault = if is_missing {
-                test_missing(fault)
-            } else {
-                fault
+            let fault = match is_nan {
+                true => fault.hint(phrase!["test for NaN with ", Part::Token("is_nan()")]),
+                false => fault,
             };
             return Err(refusal(NOT_CONSTANT, at, fault));
         }
@@ -594,7 +593,7 @@ mod tests {
         let e = parse("crp >= @not_a_number", ExprPlace::Rule, &session());
         let e = e.expect_err("NaN");
         assert_eq!(e.code, "session_value_not_constant");
-        assert!(format!("{:?}", e.fault).contains("test for a missing value with"));
+        assert!(format!("{:?}", e.fault).contains("test for NaN with"));
         refuses(
             "@diluted && a",
             "session_rule_conditional",

@@ -13,9 +13,7 @@ use super::{
 };
 use crate::diagnostic::call::{CallExpr, call, hole, logical, reference, variable, whole_type};
 use crate::diagnostic::facts::{Takes, WrongKind, implementor_expected};
-use crate::diagnostic::given::{
-    CONVERTERS, GivenContext, GivenFacts, flags_closing, suggestions_of_given,
-};
+use crate::diagnostic::given::{CONVERTERS, GivenContext, GivenFacts, suggestions_of_given};
 use crate::diagnostic::messages::{FactError, FactProblem, FactSource, named_argument};
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
 use crate::ir::{FieldType, TableDef, TypeDef, VariantKind};
@@ -177,16 +175,6 @@ impl Attempt {
     }
 }
 
-/// The flags that a closing names, where a table's extra columns of doubles
-/// took a type that refuses `NaN` ([`flags_closing()`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TypesArgument {
-    /// The types of a raven's columns, `to_raven(x, types = )`.
-    Raven,
-    /// The type of a computed column, `calc(type = )`.
-    Calc,
-}
-
 /// The column that an assignment replaces, `name`, and the type of its table,
 /// `of`, whose declared columns a closing names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,8 +256,6 @@ pub struct Context {
     pub type_name: Option<String>,
     /// The type's variant, or empty.
     pub variant: String,
-    /// The flags that a closing names.
-    pub flags: Option<TypesArgument>,
     /// The column that an assignment replaces.
     pub column: Option<ColumnWritten>,
     /// The suggestions of the site, after those that the problems decide.
@@ -289,7 +275,7 @@ pub struct Context {
 impl Context {
     /// `(site, label) -> Context`: the context of the problems at `site` of
     /// the value or the argument `label`, a type's qualified name or an
-    /// argument's name, with no source, flags, column, closing, or objects
+    /// argument's name, with no source, column, closing, or objects
     /// given, as a host without the facts of R's calls states them, such as
     /// Python's binding.
     pub fn of(site: Site, label: &str) -> Context {
@@ -300,7 +286,6 @@ impl Context {
             source: None,
             type_name: None,
             variant: String::new(),
-            flags: None,
             column: None,
             closing: Vec::new(),
             hide_values: false,
@@ -381,8 +366,7 @@ impl Context {
     /// without `type_name`, whose label is otherwise its type and variant
     /// (`T@v`); `assign_op` with `assign_names`, or else `tuple`
     /// or `trait_default` ([`Source::Impl`], [`Source::TraitDefault`]);
-    /// `type_name` and `variant`; `flags`
-    /// (`"raven"` or `"calc"`); `column` with `column_of`; `hide_values`;
+    /// `type_name` and `variant`; `column` with `column_of`; `hide_values`;
     /// and the facts of [`given_context()`]; no closing, since the binding
     /// finds the site's closings with the problems.
     pub fn of_facts(site: Site, src: &dyn FactSource) -> Result<Context, FactError> {
@@ -417,12 +401,6 @@ impl Context {
             source,
             type_name,
             variant,
-            flags: match text(src, "flags")?.as_deref() {
-                None => None,
-                Some("raven") => Some(TypesArgument::Raven),
-                Some("calc") => Some(TypesArgument::Calc),
-                Some(_) => return Err(FactError::new(src.key(), "flags", FactProblem::Unknown)),
-            },
             column,
             closing: Vec::new(),
             hide_values: optional_flag(src, "hide_values")?,
@@ -454,9 +432,7 @@ pub fn given_suggestions(
 /// the headline of its site, a group for each subject and code with its lines
 /// `Expected:` and `Received:`, the line of the rules not evaluated, and the
 /// suggestions, each once: those of the groups; those that each problem's
-/// code or the object given decides, less the suggestion of a double's NaN
-/// where the closing of the flags admits it; the closings of a written column;
-/// the closing of the flags; the calls that write and read a document of
+/// code or the object given decides; the closings of a written column; the calls that write and read a document of
 /// another declaration; the site's closings; and, for a write after which a
 /// rule fails its check, the replacement of the raven's rules. A typed
 /// argument that is no R8 table, or no tabular value, refused at its root, is
@@ -520,9 +496,6 @@ pub fn record(
             }
         ));
     }
-    let admits = context
-        .flags
-        .and_then(|f| flags_closing(errors, f == TypesArgument::Calc, s));
     let undeclared = || match errors.iter().any(|e| e.code == "unknown_column") {
         true => vec![Suggestion::words(
             "remove the column, or declare it in the type",
@@ -547,17 +520,12 @@ pub fn record(
             }
         }
     }
-    let admitted = admits.is_some();
-    let hints = errors.iter().zip(&given).filter_map(|(e, h)| {
-        let covered = admitted && e.code == "nan_value";
-        h.clone().filter(|_| !covered)
-    });
+    let hints = given.iter().flatten().cloned();
     // A suggestion of a call stays one, in which the host writes the caller's
     // expressions.
     for x in hints
         .map(Suggestion::words)
         .chain(column_lines)
-        .chain(admits.map(Suggestion::words))
         .chain(factor_hint(errors, context, lookup, s))
         .chain(zone_hint(errors, context, lookup, s))
         .chain(declaration_hint(errors, s))
@@ -1007,7 +975,7 @@ fn type_of_values(errors: &[ValueError]) -> Option<FieldType> {
         ColumnKind::Date => FieldType::Date,
         _ => return None,
     };
-    let missing = has("missing_value") || has("nan_value");
+    let missing = has("missing_value");
     Some(crate::ir::build::with_missing(ty, missing))
 }
 

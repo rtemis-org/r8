@@ -1952,7 +1952,7 @@
     },
     {
       "id": "nan-in-a-group",
-      "description": "The message names the first group that is NaN, and a mean that skips missing cells counts the rows that it leaves out.",
+      "description": "The message names the first group that is NaN, and a mean that skips missing cells keeps `NaN`.",
       "op": "summarize",
       "type": "ns::Visits",
       "input": {
@@ -2081,14 +2081,14 @@
           "m": {
             "kind": "double",
             "cells": [
-              1.0,
+              "NaN",
               1.0
             ]
           }
         },
         "nan": [
           "`r` is NaN in 1 of 2 groups, in the group `sex` = \"M\": the logarithm of a negative number.",
-          "`m` leaves out 1 of 3 rows, where the calculation is NaN: division of 0 by 0, in row 1."
+          "`m` is NaN in 1 of 2 groups, in the group `sex` = \"F\": division of 0 by 0."
         ],
         "first": [
           0,
@@ -8721,7 +8721,7 @@
     },
     {
       "id": "element-wise-words",
-      "description": "`log10`, `log2`, `log1p`, `sign`, `trunc`, `is_finite`, and `coalesce` of each row: `log10` of `NaN` is `NaN`, a missing cell and `NaN` are not finite, and `coalesce` takes the next operand where one is missing or `NaN`.",
+      "description": "`log10`, `log2`, `log1p`, `sign`, `trunc`, `is_finite`, and `coalesce` of each row: `log10` of `NaN` is `NaN`, a missing cell and `NaN` are not finite, and `coalesce` takes the next operand where one is missing, and keeps `NaN`.",
       "op": "calc",
       "type": "ns::Readings",
       "input": {
@@ -8932,7 +8932,7 @@
               100.0,
               8.0,
               1000.0,
-              0.25
+              "NaN"
             ]
           }
         }
@@ -9232,7 +9232,7 @@
     },
     {
       "id": "n-unique-of-nan",
-      "description": "`NaN` is missing to `na_count` and `na_rm`, as to `is.na()`, and one distinct value with the missing cells to `n_distinct`.",
+      "description": "`NaN` is a value to `na_count` and `na_rm`, and all `NaN` are one distinct value to `n_distinct`, apart from the missing cells.",
       "op": "summarize",
       "type": "ns::Readings",
       "input": {
@@ -9304,19 +9304,19 @@
           "values": {
             "kind": "integer",
             "cells": [
-              2
+              3
             ]
           },
           "present": {
             "kind": "integer",
             "cells": [
-              1
+              2
             ]
           },
           "missing": {
             "kind": "integer",
             "cells": [
-              3
+              1
             ]
           }
         }
@@ -10077,7 +10077,7 @@
     },
     {
       "id": "nan-of-aggregates",
-      "description": "An aggregate without `na_rm` is missing where a cell of the group is missing, and `NaN` where none is and one is `NaN`; `first` and `last` give their cell, `NaN` included; `na_rm` leaves out both.",
+      "description": "An aggregate without `na_rm` is missing where a cell of the group is missing, and `NaN` where none is and one is `NaN`; `first` and `last` give their cell, `NaN` included; `na_rm` leaves out the missing cells alone.",
       "op": "summarize",
       "type": "ns::Rates",
       "input": {
@@ -10407,16 +10407,16 @@
           "sum_present": {
             "kind": "double",
             "cells": [
-              1.0,
-              0.0,
+              "NaN",
+              "NaN",
               5.0
             ]
           },
           "mean_present": {
             "kind": "double",
             "cells": [
-              1.0,
-              null,
+              "NaN",
+              "NaN",
               2.5
             ]
           }

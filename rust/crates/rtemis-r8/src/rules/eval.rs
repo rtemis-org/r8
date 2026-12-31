@@ -1052,7 +1052,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 Ok(Val::R(a, Some(ft))) if ft.is_factor() => {
                     present(Scalar::Bool(factor_is_na(a, ft)?))
                 }
-                Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
+                Ok(v) => present(Scalar::Bool(missing_element(&self.scalar(v)?))),
                 Err(Absent) => present(Scalar::Bool(self.of_both(inner) != Some(State::Absent))),
             },
             Expr::IsNan(inner) => match self.eval(inner)? {
@@ -2473,17 +2473,14 @@ pub(super) fn floor_div(x: f64, y: f64) -> f64 {
 pub(super) const INTEGER_MAX: f64 = i32::MAX as f64;
 
 /// The error of `x` as an integer: `x` is not whole, or is outside R's
-/// integers. A `NaN` has none: it is a missing integer, as R's
-/// `as.integer(NaN)` is.
+/// integers, as `NaN` is.
 pub(super) fn integer_error(x: f64) -> Option<Undefined> {
-    if x.is_nan() {
-        None
-    } else if x.is_finite() && x.fract() != 0.0 {
+    if x.is_finite() && x.fract() != 0.0 {
         Some(Undefined::NotWhole)
-    } else if x.abs() > INTEGER_MAX {
-        Some(Undefined::IntegerOverflow)
-    } else {
+    } else if x.abs() <= INTEGER_MAX {
         None
+    } else {
+        Some(Undefined::IntegerOverflow)
     }
 }
 
@@ -2565,7 +2562,6 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
             let x = want_number(&a[0], op)?;
             match integer_error(x) {
                 Some(e) => Err(e.into()),
-                None if x.is_nan() => Ok(Scalar::Null),
                 None => Ok(Scalar::Num(x)),
             }
         }

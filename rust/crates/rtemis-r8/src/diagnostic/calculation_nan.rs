@@ -1,5 +1,5 @@
 //! The message of a calculation that gives `NaN` ([`CalculationNan`]), and the refusal of
-//! one whose column must have a value in every row.
+//! one whose column has bounds.
 
 use super::{Diagnostic, Kind, MISSING_VALUES, Severity, Suggestion};
 use crate::access::Access;
@@ -112,12 +112,12 @@ impl CalculationNan {
     }
 
     /// Of `all`, the one that states why the column of `error`, the first problem of the
-    /// columns of a call, has a missing value where its type admits none.
+    /// columns of a call, holds a `NaN` that its type refuses.
     pub fn of_problem<'n>(
         error: Option<&ValueError>,
         all: &'n [CalculationNan],
     ) -> Option<&'n CalculationNan> {
-        let error = error.filter(|e| matches!(e.code, "missing_value" | "nan_value"))?;
+        let error = error.filter(|e| e.code == "nan_value")?;
         let Some(Segment::Column(name)) = error.segments.first() else {
             return None;
         };
@@ -242,8 +242,8 @@ impl CalculationNan {
         }
     }
 
-    /// The refusal of the calculation as a column whose type admits no missing value,
-    /// `expression_no_value`.
+    /// The refusal of the calculation as a column whose type has a bound, which no `NaN`
+    /// is within, `expression_no_value`.
     pub fn refusal(&self, s: &dyn Syntax) -> Diagnostic {
         let (subject, cause) = (self.subject(s), self.cause(s));
         let every = match self.places {
@@ -255,8 +255,9 @@ impl CalculationNan {
             NanPlaces::One => String::new(),
             _ => format!(" in {}{}", self.counted(), self.first(s)),
         };
-        let headline =
-            format!("{subject} must have a value{every}, and it is NaN{place}: {cause}.");
+        let headline = format!(
+            "{subject} must be within the bounds of its type{every}, and it is NaN{place}: {cause}."
+        );
         Diagnostic::new(
             "expression_no_value",
             Kind::Value,
@@ -363,7 +364,7 @@ mod tests {
         }
         assert_eq!(
             found(Nan, NanPlaces::Rows, 2).refusal(&Neutral).headline,
-            "`ratio` must have a value in every row, and it is NaN in 2 of 4,934 rows, first in row 1,204: division of 0 by 0."
+            "`ratio` must be within the bounds of its type in every row, and it is NaN in 2 of 4,934 rows, first in row 1,204: division of 0 by 0."
         );
     }
 }

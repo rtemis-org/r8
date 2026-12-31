@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "Doubles: the numbers and the infinities within the bounds, and NaN, a missing value, which an option admits whatever the bounds and the listed values are.",
+  "description": "Doubles: the numbers, the infinities, and NaN, which a bound or a list of values refuses, and missing values, which an option admits.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -152,19 +152,14 @@
       }
     },
     {
-      "id": "a-required-double-refuses-nan",
+      "id": "a-required-double-admits-nan",
       "op": "decode",
       "type": "ns::R",
       "input": {
         "x": "NaN"
       },
       "expect": {
-        "errors": [
-          {
-            "code": "nan_value",
-            "path": "/x"
-          }
-        ]
+        "valid": true
       }
     },
     {
@@ -217,14 +212,19 @@
       }
     },
     {
-      "id": "an-exclusive-bound-admits-nan",
+      "id": "an-infinite-bound-refuses-nan",
       "op": "decode",
       "type": "ns::D",
       "input": {
         "inf": "NaN"
       },
       "expect": {
-        "valid": true
+        "errors": [
+          {
+            "code": "nan_value",
+            "path": "/inf"
+          }
+        ]
       }
     },
     {
@@ -257,7 +257,12 @@
         "auc": "NaN"
       },
       "expect": {
-        "valid": true
+        "errors": [
+          {
+            "code": "nan_value",
+            "path": "/auc"
+          }
+        ]
       }
     },
     {
@@ -365,7 +370,12 @@
         "above": "NaN"
       },
       "expect": {
-        "valid": true
+        "errors": [
+          {
+            "code": "nan_value",
+            "path": "/above"
+          }
+        ]
       }
     },
     {
@@ -392,7 +402,12 @@
         "listed": "NaN"
       },
       "expect": {
-        "valid": true
+        "errors": [
+          {
+            "code": "not_in_values",
+            "path": "/listed"
+          }
+        ]
       }
     },
     {
@@ -454,10 +469,6 @@
       },
       "expect": {
         "errors": [
-          {
-            "code": "nan_value",
-            "path": "/strict/1"
-          },
           {
             "code": "missing_value",
             "path": "/strict/2"

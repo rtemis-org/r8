@@ -76,10 +76,7 @@ fn numbers_print_their_bins_and_the_cells_that_are_no_number() {
     let x = vec![1.0, 2.0, 2.0, 7.5, f64::NAN, -f64::INFINITY];
     let x = OwnedColumn::Double(ArcSlice::from(x));
     let lines = printed("crp", &x, Some("mg/L"), &options(50, &RSyntax));
-    assert_eq!(
-        lines[0],
-        "crp (mg/L)  double, 6 rows, 1 NA (17% of all rows)"
-    );
+    assert_eq!(lines[0], "crp (mg/L)  double, 6 rows");
     assert_eq!(lines[1], "mean 3.125, sd 2.955, median 2.00,");
     assert_eq!(lines[2], "quartiles 1.75 and 3.375, of 4 finite values");
     assert_eq!(lines[4].trim_start().split("  ").next(), Some("0 to <2"));

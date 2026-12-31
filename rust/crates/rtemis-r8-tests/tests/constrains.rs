@@ -64,7 +64,7 @@ fn a_number_constrains_where_its_storage_holds_a_value_that_the_type_refuses() {
     let finite = json!({"kind": "double", "exclusive_max": "Infinity"});
     assert!(field_constrains(finite.clone()));
     assert!(field_constrains(optional(finite)));
-    // R's missing value and `NaN`, which an optional field admits.
+    // R's missing value, which an optional field admits, and `NaN`.
     for ty in [every, json!({"kind": "integer"})] {
         assert!(field_constrains(ty.clone()), "{ty}");
         assert!(field_constrains(vec(ty.clone())), "{ty}");

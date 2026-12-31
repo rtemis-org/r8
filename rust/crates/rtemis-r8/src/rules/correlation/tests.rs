@@ -152,7 +152,12 @@ fn a_missing_cell_leaves_its_row_out_where_the_call_skips_it() {
         );
         let nan = of(&y, &y, coefficient, false);
         assert!(nan.value.unwrap().is_nan());
+        // The `NaN` stays among the rows without a missing cell.
+        let nan = of(&x, &y, coefficient, true);
+        assert!(nan.value.unwrap().is_nan());
+        assert_eq!(nan.rows, 5);
         let whole = of(&kept(&x), &kept(&y), coefficient, false);
+        let y = y.map(|v| if v.is_nan() { NA } else { v });
         assert_eq!(of(&x, &y, coefficient, true), whole);
         assert_eq!(whole.rows, 4);
         let none = of(&[NA, 1.0], &[1.0, NA], coefficient, true);
@@ -176,11 +181,10 @@ fn by_copies(x: &[f64], y: &[f64], coefficient: Coefficient) -> Option<f64> {
     whole(&x).with(&whole(&y))
 }
 
-/// `x` with a missing cell and a `NaN` in some rows.
+/// `x` with a missing cell in some rows.
 fn with_gaps(x: &[f64], every: usize) -> Vec<f64> {
     let cell = |(i, &v): (usize, &f64)| match i % every {
-        3 => NA,
-        6 => f64::NAN,
+        3 | 6 => NA,
         _ => v,
     };
     x.iter().enumerate().map(cell).collect()

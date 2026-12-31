@@ -329,7 +329,7 @@ pub enum TableError {
         /// pivot that no row gives.
         no_rows: bool,
     },
-    /// A calculation that gives `NaN` in a column whose type admits no missing value.
+    /// A calculation that gives `NaN` in a column whose type has a bound.
     Nan(Box<CalculationNan>),
     /// A rule that chooses no rows of the table.
     NotChosen(Box<NotChosen>),

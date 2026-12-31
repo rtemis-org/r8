@@ -124,7 +124,7 @@ pub struct PairsAsked {
     pub columns: Vec<String>,
     /// The coefficient, or the refusal of its name.
     pub coefficient: Result<Coefficient, String>,
-    /// Whether each pair leaves out the rows where one of its columns is missing or `NaN`.
+    /// Whether each pair leaves out the rows where one of its columns is missing.
     pub skip_missing: bool,
 }
 

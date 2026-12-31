@@ -543,8 +543,7 @@
       },
       "expect": {
         "rows": [
-          2,
-          3
+          2
         ]
       }
     },
@@ -775,8 +774,7 @@
       },
       "expect": {
         "rows": [
-          2,
-          3
+          2
         ]
       }
     },
@@ -4824,7 +4822,7 @@
     },
     {
       "id": "rank-of-a-missing-cell",
-      "description": "A missing cell and `NaN` have no rank, and the ranks of the others count neither: 3, 2, and 1.",
+      "description": "A missing cell has no rank, that of `NaN` is `NaN`, and the ranks of the others count neither: 3, 2, and 1.",
       "op": "filter",
       "type": "ns::Visits",
       "input": {
@@ -4953,8 +4951,7 @@
       "expect": {
         "rows": [
           0,
-          2,
-          3
+          2
         ]
       }
     },

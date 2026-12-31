@@ -136,7 +136,7 @@ r8> labs |> set({s: sqrt(crp - 10)})
 ┌───┬────────┬────────┬────────────┬───────────┬───────────┬───────────┐
 │   │ id     │ site   │ visit      │       crp │       age │         s │
 │   │ string │ string │ date       │    double │   integer │    double │
-│   │        │        │            │ 1 missing │ 1 missing │ 4 missing │
+│   │        │        │            │ 1 missing │ 1 missing │ 1 missing │
 ├───┼────────┼────────┼────────────┼───────────┼───────────┼───────────┤
 │ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │       NaN │
 │ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │     2.915 │
@@ -154,7 +154,7 @@ r8> labs |> set({s: (crp - 10) ^ 0.5})
 ┌───┬────────┬────────┬────────────┬───────────┬───────────┬───────────┐
 │   │ id     │ site   │ visit      │       crp │       age │         s │
 │   │ string │ string │ date       │    double │   integer │    double │
-│   │        │        │            │ 1 missing │ 1 missing │ 4 missing │
+│   │        │        │            │ 1 missing │ 1 missing │ 1 missing │
 ├───┼────────┼────────┼────────────┼───────────┼───────────┼───────────┤
 │ 1 │ p01    │ north  │ 2026-01-12 │       4.2 │        41 │       NaN │
 │ 2 │ p02    │ south  │ 2026-01-13 │      18.5 │        63 │     2.915 │

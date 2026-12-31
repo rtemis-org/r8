@@ -254,7 +254,7 @@
             "kind": "double",
             "cells": [
               2.5,
-              2.5
+              "NaN"
             ]
           },
           "visits": {
@@ -403,7 +403,7 @@
           "top": {
             "kind": "double",
             "cells": [
-              5.5
+              "NaN"
             ]
           },
           "first": {
@@ -1162,7 +1162,7 @@
             "kind": "double",
             "cells": [
               4.0,
-              1.0
+              0.0
             ]
           },
           "half": {

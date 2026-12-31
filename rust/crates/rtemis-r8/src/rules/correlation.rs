@@ -51,7 +51,7 @@ pub struct Correlation {
     /// The correlation, from -1 to 1; `None` where it does not exist: of fewer than two
     /// rows, of a column whose numbers are all equal, or of a missing cell.
     pub value: Option<f64>,
-    /// The rows read: every row, or those where both cells are present and no `NaN`.
+    /// The rows read: every row, or those where neither cell is missing.
     pub rows: usize,
 }
 
@@ -136,8 +136,8 @@ pub(crate) fn pair_bytes(rows: u64, coefficient: Coefficient) -> u64 {
 
 /// `(x, y, coefficient, skip_missing) -> correlation`: the correlation of two columns of the
 /// same rows. A missing cell makes it missing, and otherwise a `NaN` makes it `NaN`;
-/// with `skip_missing`, the rows where either column has one are left out before the
-/// ranks and the means are taken.
+/// with `skip_missing`, the rows where either column has a missing cell are left out before
+/// the ranks and the means are taken.
 pub fn correlation(
     x: &Correlated<'_>,
     y: &Correlated<'_>,
@@ -154,7 +154,11 @@ pub fn correlation(
         debug_assert!(is_missing || x.has_nan || y.has_nan);
         return Ok(Correlation::without(is_missing, x.cells.len()));
     }
-    correlation_of(&x.cells, &y.cells, coefficient, skip_missing, threads)
+    let (a, b) = (&x.cells, &y.cells);
+    match x.has_nan || y.has_nan {
+        true => correlation_of(a, b, coefficient, skip_missing, threads),
+        false => of_numbers(a, b, coefficient, &passes::both(a, b), threads),
+    }
 }
 
 /// `(x, y, coefficient, skip_missing) -> correlation`: [`correlation()`] of two columns that no
@@ -167,20 +171,36 @@ pub fn correlation_of(
     threads: usize,
 ) -> Result<Correlation, MemoryRefusal> {
     let both = passes::both(x, y);
-    let is_whole = both.rows == x.len();
-    if !is_whole && !skip_missing {
-        let is_missing = x.iter().chain(y).any(|&v| is_na_real(v));
-        return Ok(Correlation::without(is_missing, x.len()));
+    if both.rows < x.len() {
+        let is_present = |&(&a, &b): &(&f64, &f64)| !is_na_real(a) & !is_na_real(b);
+        let present = x.iter().zip(y).filter(is_present).count();
+        if !skip_missing {
+            return Ok(Correlation::without(present < x.len(), x.len()));
+        }
+        if present > both.rows {
+            return Ok(Correlation::without(false, present));
+        }
     }
+    of_numbers(x, y, coefficient, &both, threads)
+}
+
+/// The correlation over the rows of `both`, where the cells of both columns are numbers.
+fn of_numbers(
+    x: &[f64],
+    y: &[f64],
+    coefficient: Coefficient,
+    both: &passes::Both,
+    threads: usize,
+) -> Result<Correlation, MemoryRefusal> {
     let rows = both.rows;
     let value = match coefficient {
-        Coefficient::Pearson => pearson(x, y, &both)?,
+        Coefficient::Pearson => pearson(x, y, both)?,
         Coefficient::Spearman => {
             let ranks = |x: &[f64]| {
                 let keys: Vec<u64> = try_collect(x.iter().map(|&v| double_key(v)), RANKS)?;
                 average_ranks(&keys, threads)
             };
-            let (x, y) = match is_whole {
+            let (x, y) = match rows == x.len() {
                 true => (ranks(x)?, ranks(y)?),
                 false => {
                     let [x, y] = kept(x, y, rows)?;

@@ -1744,7 +1744,7 @@ pub(super) fn cell_state(b: &Block<'_, '_>, i: usize) -> u8 {
             v => v - 1,
         },
         Block::Number(x, s) => match s.as_ref().map_or(0, |s| s[i]) {
-            0 if x.all()[i].is_nan() => MISSING,
+            0 if is_na_real(x.all()[i]) => MISSING,
             s => s,
         },
         Block::Time(x, s, _) => match s.as_ref().map_or(0, |s| s[i]) {
@@ -1754,7 +1754,7 @@ pub(super) fn cell_state(b: &Block<'_, '_>, i: usize) -> u8 {
         Block::Text(_, s) | Block::Written(_, s) => s.as_ref().map_or(0, |s| s[i]),
         Block::Label(..) => u8::from(b.text(i).is_err()) * MISSING,
         Block::One(Scalar::Null) => MISSING,
-        Block::One(Scalar::Num(x)) if x.is_nan() => MISSING,
+        Block::One(Scalar::Num(x)) if is_na_real(*x) => MISSING,
         Block::One(_) => 0,
         Block::Nothing(s) => *s,
     }

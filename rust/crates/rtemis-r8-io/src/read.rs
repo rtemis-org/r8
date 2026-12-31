@@ -2515,7 +2515,7 @@ fn as_i64(cells: &OwnedColumn) -> Option<&[i64]> {
 /// Whether a cell of a column is missing.
 fn any_missing(cells: &OwnedColumn) -> bool {
     match cells {
-        OwnedColumn::Double(x) => x.iter().any(|v| v.is_nan()),
+        OwnedColumn::Double(x) => x.iter().any(|&v| crate::is_missing_double(v)),
         OwnedColumn::Character(x) => x.iter().any(|t| t.is_none()),
         c => {
             as_i32(c).is_some_and(|x| x.contains(&MISSING_INTEGER))
@@ -2529,7 +2529,7 @@ fn counts(cells: &OwnedColumn) -> (u64, u64) {
     use rtemis_r8::table::sets;
     let (missing, distinct) = match cells {
         OwnedColumn::Double(x) => (
-            x.iter().filter(|v| v.is_nan()).count(),
+            x.iter().filter(|&&v| crate::is_missing_double(v)).count(),
             sets::distinct_doubles(x),
         ),
         OwnedColumn::Character(x) => (

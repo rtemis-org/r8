@@ -6591,7 +6591,7 @@
                   ]
                 },
                 "skip_missing": {
-                  "description": "Whether each pair leaves out the rows where one of its columns is missing or `NaN`; absent: false.",
+                  "description": "Whether each pair leaves out the rows where one of its columns is missing; absent: false.",
                   "type": "boolean"
                 },
                 "syntax": {

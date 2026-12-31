@@ -37,7 +37,7 @@
 == axis made in rust
   document {"$type":"demo::Axis","$types":{"demo::Axis":1,"demo::Range":1,"demo::Window":1},"$declarations":{"demo::Axis":"sha256:b7bd30c281a80fb78575434a9c526967addb1987da497d3cc16b38407f60646c","demo::Range":"sha256:ba461b889d9eb849387d8fca9413133214aacf5ec24442d732b9dd3720e8e420","demo::Window":"sha256:841765bea59b722feea9d149e1e3652de61e25932667a5a4d741dba8b1761aab"},"range":{"lo":1,"hi":2,"label":"w","$type":"demo::Window"},"inset":null,"others":[{"lo":1,"hi":2,"$type":"demo::Range"}],"named":{}}
 == holder of nan
-  Err("`/lo` must be a number; found NaN.")
+  Ok("demo::Range")
 == sheet
   error holder_member_type_unsupported at "/range/t" rule None index None: `/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.
     sentence Some("`/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.")

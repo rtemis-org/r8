@@ -4,7 +4,7 @@ use super::super::{
     Aggregate, ArrayValue, Assignment, ColumnNames, Error, Notes, OwnedColumn, Settings, Table,
     Values,
 };
-use crate::ir::{FieldType, Logic};
+use crate::ir::{Bound, DoubleType, FieldType, Logic};
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
 use crate::problem::Neutral;
@@ -126,7 +126,6 @@ fn a_calculation_that_guards_its_fault_gives_no_message() {
         "a / (b * 0 + 1)",
         "if a == 0 && b == 0 { missing } else { a / b }",
         "if is_nan(a / b) { 0.0 } else { a / b }",
-        "coalesce(a / b, 0.0)",
         "is_nan(a / b)",
         "is_missing(sqrt(c))",
         "a == 0 || a / b > 1",
@@ -163,7 +162,7 @@ fn a_summary_states_its_groups_and_the_rows_that_it_leaves_out() {
         ("max(a / b)", "`r` is NaN: division of 0 by 0."),
         (
             "max(a / b, skip_missing = true)",
-            "`r` leaves out 2 of 8 rows, where the calculation is NaN: division of 0 by 0, first in row 4.",
+            "`r` is NaN: division of 0 by 0.",
         ),
         (
             "count(a / b > 1, skip_missing = true)",
@@ -181,25 +180,29 @@ fn a_summary_states_its_groups_and_the_rows_that_it_leaves_out() {
 }
 
 #[test]
-fn a_column_without_missing_values_refuses_the_calculation() {
+fn a_column_with_a_bound_refuses_the_calculation() {
     let double = FieldType::Double(Default::default());
-    let e = assigned("a / b", Some(&double)).unwrap_err();
+    let least = Bound::inclusive(0.0);
+    let bounded = FieldType::Double(DoubleType {
+        lower: Some(least),
+        ..Default::default()
+    });
+    let e = assigned("a / b", Some(&bounded)).unwrap_err();
     let d = e.diagnostic(&Neutral);
     assert_eq!(d.code, "expression_no_value");
     assert_eq!(
         d.headline,
-        "`r` must have a value in every row, and it is NaN in 2 of 8 rows, first in row 4: division of 0 by 0."
+        "`r` must be within the bounds of its type in every row, and it is NaN in 2 of 8 rows, first in row 4: division of 0 by 0."
     );
-    // A column that admits missing values takes the NaN, and the message states it.
-    let optional = FieldType::of_option(double.clone());
-    let (made, notes) = assigned("a / b", Some(&optional)).unwrap();
+    // A column without a bound takes the NaN, and the message states it.
+    let (made, notes) = assigned("a / b", Some(&double)).unwrap();
     let OwnedColumn::Double(r) = made.columns().last().unwrap() else {
         panic!("a column of doubles")
     };
     assert!(r[3].is_nan() && r[5].is_nan());
     assert!(messages(&notes)[0].starts_with("`r` is NaN in 2 of 8 rows, first in row 4: "));
     // The first problem is the cell that is NaN in the table.
-    let e = assigned("c * 1", Some(&double)).unwrap_err();
+    let e = assigned("c * 1", Some(&bounded)).unwrap_err();
     assert_eq!(e.diagnostic(&Neutral).code, "value_problems");
 }
 
@@ -218,8 +221,7 @@ fn a_filter_states_the_cause_of_the_rows_that_it_leaves_out() {
     );
     let some = of("sqrt(c) > 1");
     let expected = "The condition is missing in 3 of 8 rows, which were left out. [rule_rows_missing]\n  \
-                    It is NaN in 2 of them: the square root of a negative number, first in row 4\n  \
-                    `c` is missing in 1 of them";
+                    It is NaN in 2 of them: the square root of a negative number, first in row 4";
     assert!(some.starts_with(expected), "{some}");
     assert!(of("c > 1").starts_with("1 of 8 rows was left out because `c` is missing in it."));
 }
@@ -277,7 +279,7 @@ fn a_calculation_outside_a_table_names_its_operation() {
         ),
         (
             "mean(x / x, skip_missing = true)",
-            "`mean(x / x, skip_missing = true)` leaves out 2 of 3 items, where the calculation is NaN: division of 0 by 0, first in item 1.",
+            "`mean(x / x, skip_missing = true)` is NaN: division of 0 by 0.",
         ),
     ] {
         assert_eq!(of(text), expected, "{text}");

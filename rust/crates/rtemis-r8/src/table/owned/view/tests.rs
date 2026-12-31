@@ -280,8 +280,8 @@ fn a_column_reads_whole_and_a_cell_as_its_kind_alone() {
         assert_eq!([c.count_absent(4), c.count_absent(2)], [1, 0], "{name}");
         let two = x.slice(0..2);
         let c = OwnedView::new(&two).member(name);
-        // The second `dose` is `NaN`, a missing value.
-        assert_eq!(c.none_absent(2), Some(name != "dose"), "{name}");
+        // The second `dose` is `NaN`, a value.
+        assert_eq!(c.none_absent(2), Some(true), "{name}");
     }
     assert!(v.member("age").is_omitted() && v.row(4).is_omitted());
     // A cell in the other storage of numbers, of another kind, and missing.
@@ -485,15 +485,13 @@ fn a_nan_equals_a_missing_cell_where_the_reasons_do_not_count() {
     assert!(column(nan) != column(missing));
     assert!(column(nan).equal_but_reasons(&column(missing)));
     assert!(!column(nan).equal_but_reasons(&column([1.0, 2.0])));
-    // An integer holds neither the `NaN` nor its reason.
-    let (integers, doubles) = (FieldType::Integer(Default::default()), column(nan));
-    let v = OwnedView::of_column(&doubles);
-    let mut read = Vec::new();
-    v.each_integer(2, |_, x| read.push(x.ok().flatten()));
-    assert_eq!(read, [Some(1), None]);
-    assert_eq!(v.count_nan_as_missing(&integers, 2), 1);
-    assert_eq!(
-        OwnedView::of_column(&column(missing)).count_nan_as_missing(&integers, 2),
-        0
-    );
+    // A missing cell is a missing integer, and a `NaN` is none.
+    let read = |x: [f64; 2]| {
+        let x = column(x);
+        let mut read = Vec::new();
+        OwnedView::of_column(&x).each_integer(2, |_, x| read.push(x.ok()));
+        read
+    };
+    assert_eq!(read(nan), [Some(Some(1)), None]);
+    assert_eq!(read(missing), [Some(Some(1)), Some(None)]);
 }

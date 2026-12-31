@@ -203,8 +203,8 @@
       }
     },
     {
-      "id": "a-nan-among-whole-doubles-is-stored-as-missing",
-      "description": "A NaN given for an integer that can be missing is stored as missing, and the change states how many were NaN.",
+      "id": "a-nan-among-whole-doubles-is-refused",
+      "description": "A NaN given for an integer that can be missing is refused at its place: it is a number that is no integer.",
       "op": "conform",
       "type": "conform_storage::Visit",
       "requires": [
@@ -221,31 +221,17 @@
         }
       },
       "expect": {
-        "changes": [
+        "errors": [
           {
-            "code": "stored_as_missing",
-            "path": "/known",
-            "count": 1
-          },
-          {
-            "code": "stored_as_integer",
-            "path": "/known",
-            "count": 4
+            "code": "not_integer",
+            "path": "/known/1"
           }
-        ],
-        "value": {
-          "known": [
-            40,
-            null,
-            null,
-            52
-          ]
-        }
+        ]
       }
     },
     {
-      "id": "a-nan-for-an-integer-is-stored-as-missing",
-      "description": "One NaN given for an integer that can be missing is stored as missing, the value that the field has without one.",
+      "id": "a-nan-for-an-integer-is-refused",
+      "description": "One NaN given for an integer that can be missing is refused.",
       "op": "conform",
       "type": "conform_storage::Visit",
       "requires": [
@@ -262,23 +248,17 @@
         }
       },
       "expect": {
-        "changes": [
+        "errors": [
           {
-            "code": "stored_as_missing",
-            "path": "/n",
-            "count": 1
+            "code": "not_integer",
+            "path": "/n"
           }
-        ],
-        "value": {
-          "ages": [
-            40
-          ]
-        }
+        ]
       }
     },
     {
       "id": "a-nan-for-an-integer-that-admits-none-is-refused",
-      "description": "A NaN is a missing value, which an integer without missing values refuses at its place.",
+      "description": "A NaN given for an integer without missing values is refused at its place.",
       "op": "conform",
       "type": "conform_storage::Visit",
       "requires": [
@@ -295,7 +275,7 @@
       "expect": {
         "errors": [
           {
-            "code": "missing_value",
+            "code": "not_integer",
             "path": "/ages/1"
           }
         ]

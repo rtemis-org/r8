@@ -2198,11 +2198,10 @@ struct Acc {
     sums: Vec<PairSum>,
     extremes: Vec<f64>,
     states: Vec<u8>,
-    /// A group with a `NaN` other than R's missing double, which `skip`
-    /// leaves out.
+    /// A group with a `NaN` other than R's missing double.
     nan: Vec<bool>,
-    /// Whether `skip` left out a missing cell, and a `NaN`.
-    skipped: (bool, bool),
+    /// Whether `skip` left out a missing cell.
+    is_skipped: bool,
     /// The value of each row, for a gathered aggregate: `NaN` where it has
     /// none.
     by_row: Vec<f64>,
@@ -2214,17 +2213,7 @@ impl Acc {
         if s > MISSING || !self.skip {
             self.states[k] = self.states[k].max(s);
         } else {
-            self.skipped.0 = true;
-        }
-    }
-
-    /// A `NaN` of group `k` other than R's missing double, which `skip`
-    /// leaves out.
-    fn note_nan(&mut self, k: usize) {
-        if self.skip {
-            self.skipped.1 = true;
-        } else {
-            self.nan[k] = true;
+            self.is_skipped = true;
         }
     }
 
@@ -2923,7 +2912,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             )?,
             states: try_zeros(g, STATES)?,
             nan: try_zeros(g, STATES)?,
-            skipped: (false, false),
+            is_skipped: false,
             by_row: try_vec(if gather { self.rows } else { 0 }, f64::NAN, STATES)?,
         };
         let mut times: Option<(Vec<i64>, Instant)> = None;
@@ -2995,7 +2984,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     if s != 0 || is_na_real(v) {
                         acc.note(k, s.max(MISSING));
                     } else if v.is_nan() {
-                        acc.note_nan(k);
+                        acc.nan[k] = true;
                     } else {
                         acc.push(k, v, (!at_group).then_some(lo + i));
                     }
@@ -3010,11 +2999,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             mut states,
             nan,
             by_row,
-            skipped: (missing, nans),
+            is_skipped,
             ..
         } = acc;
         self.skipped
-            .set(nans || missing && operands.iter().any(nan_causes::is_missing_by_nan));
+            .set(is_skipped && operands.iter().any(nan_causes::is_missing_by_nan));
         let missing_where_none = |values: &mut Vec<f64>, states: &mut Vec<u8>| {
             for k in 0..g {
                 if count[k] == 0 && states[k] == 0 && !nan[k] {
@@ -3249,9 +3238,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// `first()`, `last()`, `n_distinct()`, and `na_count()` of the cells of
     /// `e`, read in the order of the rows, of each group or of the table.
     /// Without `skip`, the first or the last cell decides `first()` or
-    /// `last()`, missing or not, and the cells that `is.na()` finds, `NaN`
-    /// included, count as one distinct value; with it, they are left out. A cell that is an
-    /// error makes its group's value that error.
+    /// `last()`, missing or not, and the missing cells count as one distinct
+    /// value; with it, they are left out. `NaN` is a value, and one distinct value.
+    /// A cell that is an error makes its group's value that error.
     fn cell_aggregate(&self, op: Op, e: &Expr, skip: bool) -> Result<Aggregated, RowsNotEvaluated> {
         let g = self.group_count();
         let groups = self.groups.clone();
@@ -3307,13 +3296,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     }
                     _ => {
                         let first = op == Op::First;
-                        // A `NaN` is a value of `first()` and `last()`, and
-                        // missing to `skip`, as to `is.na()`.
-                        let s = if s == MISSING && !skip && is_nan_value(&b, i) {
-                            0
-                        } else {
-                            s
-                        };
                         is_skipped |= s == MISSING && skip;
                         if (first && decided[k]) || (s == MISSING && skip) {
                             continue;
@@ -3333,7 +3315,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
             }
         }
-        self.skipped.set(is_skipped && nan_causes::can_be_nan(e));
+        self.skipped
+            .set(is_skipped && nan_causes::is_missing_by_nan(e));
         let values = match op {
             Op::NaCount => Values::Numbers(try_collect(counts.iter().map(|&c| c as f64), STATES)?),
             Op::NDistinct => Values::Numbers(try_collect(
@@ -3415,9 +3398,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         Block::Number(x, _) => x
                             .all()
                             .iter()
-                            .map(|x| u8::from(x.is_nan()))
+                            .map(|&x| u8::from(is_na_real(x)))
                             .collect::<Vec<u8>>(),
-                        Block::One(Scalar::Num(x)) => vec![u8::from(x.is_nan()); n],
+                        Block::One(Scalar::Num(x)) => vec![u8::from(is_na_real(*x)); n],
                         Block::Nothing(MISSING) => vec![1; n],
                         _ => vec![0; n],
                     };
@@ -3579,8 +3562,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// array: the groups in ranges of equal count, on up to `threads_for()`
     /// threads and at most one for each group, each range reading the cells
     /// of each of its groups into a buffer of its own. A group with a missing
-    /// cell is missing, and one without, with a `NaN`, is `NaN`, unless `skip`
-    /// leaves them out.
+    /// cell is missing, unless `skip` leaves it out, and one without, with a `NaN`, is
+    /// `NaN`.
     fn gathered_column(
         &self,
         op: Op,
@@ -3662,10 +3645,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         };
         self.over_groups.set(false);
         let (x, y) = (read(&operands[0])?, read(&operands[1])?);
-        let has_nan = |x: &[f64]| x.iter().any(|x| x.is_nan() && !is_na_real(*x));
-        let is_calculated = operands[..2].iter().any(nan_causes::can_be_nan);
-        self.skipped
-            .set(skip && is_calculated && (has_nan(&x) || has_nan(&y)));
         let coefficient = match operands.get(2) {
             Some(Expr::Lit(Scalar::Str(name))) => Coefficient::parse(name).unwrap_or_default(),
             _ => Coefficient::default(),
@@ -3736,8 +3715,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     fn ranks(&self, e: &Expr) -> Result<Aggregated, RowsNotEvaluated> {
         let mut keys: Vec<u64> = try_with_capacity(self.rows, RANKS)?;
         let mut states: Vec<u8> = try_zeros(self.rows, STATES)?;
-        // The rows of a `NaN`, whose rank is `NaN`.
-        let mut nans: Vec<usize> = Vec::new();
         // The levels of a factor in their order, where the codes of the host have another.
         let places = match e {
             Expr::Cell(k) => match &self.columns[*k] {
@@ -3755,9 +3732,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 return Err(RowsNotEvaluated::Internal(OperandFault::NumberKind));
             }
             for (i, state) in states[lo..hi].iter_mut().enumerate() {
-                if is_nan_value(&b, i) {
-                    try_push(&mut nans, lo + i, RANKS)?;
-                }
                 keys.push(match order_key(&b, places, i) {
                     Ok(key) => key,
                     Err(s) => {
@@ -3767,7 +3741,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 });
             }
         }
-        let mut ranks = match self.groups.as_deref() {
+        let ranks = match self.groups.as_deref() {
             None => average_ranks(&keys, self.threads)?,
             Some(groups) => {
                 let g = groups.count;
@@ -3795,7 +3769,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 ranks
             }
         };
-        nans.into_iter().for_each(|r| ranks[r] = f64::NAN);
         for (&rank, state) in ranks.iter().zip(&mut states) {
             if *state == 0 && is_na_real(rank) {
                 *state = MISSING;
@@ -4477,8 +4450,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     Op::AsInteger => {
                         let whole = |x: f64| x.is_finite() && x.fract() != 0.0;
                         states = mark(states, &x.each(n, whole), NOT_WHOLE_STATE);
-                        let range = |x: f64| !x.is_nan() && x.abs() > INTEGER_MAX;
-                        states = mark(states, &x.each(n, range), OVERFLOW_STATE);
+                        // A `NaN` is beyond the integers, and a missing double is missing.
+                        let is_in_range = |x: f64| x.abs() <= INTEGER_MAX || is_na_real(x);
+                        let mut is_beyond = x.each(n, |x| !is_in_range(x));
+                        // A cell whose state is missing holds a `NaN` too.
+                        for (is, &s) in is_beyond.iter_mut().zip(states.iter().flatten()) {
+                            *is &= s == 0;
+                        }
+                        states = mark(states, &is_beyond, OVERFLOW_STATE);
                         x.numbers_each(n, |x| x)
                     }
                     _ => x.numbers_each(n, |x| x),
@@ -5193,8 +5172,8 @@ impl CallValues {
 
 /// The value and the state of a group whose cells are those of `x` at `rows`,
 /// for `gathered_of()`, gathered in `cells`: missing, with the state
-/// `MISSING`, where a cell is missing, and `NaN` where a cell is a `NaN` and
-/// none is missing, unless `skip` leaves them out.
+/// `MISSING`, where a cell is missing, unless `skip` leaves it out, and otherwise
+/// `NaN` where a cell is a `NaN`.
 fn gathered_value(
     op: Op,
     p: f64,
@@ -5213,7 +5192,7 @@ fn gathered_value(
                 return Ok((NA_NUMBER, MISSING));
             }
         } else if v.is_nan() {
-            nan |= !skip;
+            nan = true;
         } else {
             cells.push(v);
         }

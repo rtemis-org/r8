@@ -34,8 +34,8 @@
     sentence Some("`/kernel/$type` is not a field of `rtemis::Kernel@Linear`.")
     fix None
 == svm nan cost
-  error nan_value at "/cost" rule None index None: `/cost` must be a number; found NaN.
-    sentence Some("`/cost` must be a number; found NaN.")
+  error nan_value at "/cost" rule None index None: `/cost` must be above 0; found NaN.
+    sentence Some("`/cost` must be above 0; found NaN.")
     fix None
 == svm unknown variant
   error unknown_variant at "/kernel/type" rule None index None: `/kernel/type` must be a variant of `rtemis::Kernel`: "Linear" or "Rbf"; found "Poly".
@@ -103,12 +103,10 @@
 == admits
   document {"$type":"demo::Admits","$types":{"demo::Admits":1},"$declarations":{"demo::Admits":"sha256:53fd3c4841eeaf12cee0b0d951ee63e4eb33010ec2e8099ee891c1fea33cb6d0"},"count":3,"amount":[1,2.5]}
 == odd nan
-  error nan_value at "/a" rule None index None: `/a` must be a number; found NaN.
-    sentence Some("`/a` must be a number; found NaN.")
-    fix None
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:c78fe9125e16a4fe9234613d6b49d03c1a7755b71f26a9a066ae9deec5350d8f"},"a":"NaN","b":1,"w":null}
 == odd b nan
-  error nan_value at "/b" rule None index None: `/b` must be a number; found NaN.
-    sentence Some("`/b` must be a number; found NaN.")
+  error nan_value at "/b" rule None index None: `/b` must be above -Inf; found NaN.
+    sentence Some("`/b` must be above -Inf; found NaN.")
     fix None
 == odd w nan
   document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:c78fe9125e16a4fe9234613d6b49d03c1a7755b71f26a9a066ae9deec5350d8f"},"a":1,"b":1,"w":"NaN"}
@@ -119,12 +117,11 @@
     sentence Some("`/b` must be above -Inf; found -Inf.")
     fix None
 == odd read nan at a
-  error nan_value at "/a" rule None index None: `/a` must be a number; found NaN.
-    sentence Some("`/a` must be a number; found NaN.")
-    fix None
+  value Odd { a: NaN, b: 1.0, w: Some(1.0) }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:c78fe9125e16a4fe9234613d6b49d03c1a7755b71f26a9a066ae9deec5350d8f"},"a":"NaN","b":1,"w":1}
 == odd read nan at b
-  error nan_value at "/b" rule None index None: `/b` must be a number; found NaN.
-    sentence Some("`/b` must be a number; found NaN.")
+  error nan_value at "/b" rule None index None: `/b` must be above -Inf; found NaN.
+    sentence Some("`/b` must be above -Inf; found NaN.")
     fix None
 == odd read negative zero
   value Odd { a: -0.0, b: -0.0, w: Some(1.0) }

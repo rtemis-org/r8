@@ -568,7 +568,7 @@ pub enum Expr {
     },
     /// `is.null(x)`: a presence test, which does not count as a read.
     IsNull(Box<Expr>),
-    /// `is.na(x)`: missing, or `NaN`.
+    /// `is.na(x)`: missing.
     IsNa(Box<Expr>),
     /// `is.nan(x)`: `NaN`, and false of a missing value.
     IsNan(Box<Expr>),
@@ -3401,6 +3401,8 @@ impl Compiler<'_> {
                 return (
                     Expr::If(vec![
                         Expr::IsNa(Box::new(e.clone())),
+                        Expr::Lit(Scalar::Bool(false)),
+                        Expr::IsNan(Box::new(e.clone())),
                         Expr::Lit(Scalar::Bool(false)),
                         Expr::Op(
                             Op::Lt,

@@ -15,7 +15,7 @@ pub struct CellBounds {
     /// Two values, of the type of the cells, between which every cell lies that has a value
     /// and is not `NaN`; a cell need not equal either. `None` where they are not known.
     pub range: Option<(Scalar, Scalar)>,
-    /// Whether a cell is missing or `NaN`; `None` where it is not known.
+    /// Whether a cell is missing; `None` where it is not known.
     pub has_missing: Option<bool>,
     /// Every cell is missing.
     pub is_all_missing: bool,

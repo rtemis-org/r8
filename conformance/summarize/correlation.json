@@ -61,7 +61,7 @@
   "cases": [
     {
       "id": "correlations-by-group",
-      "description": "`cor` of two columns by group: Pearson's coefficient without a third operand and Spearman's with `\"spearman\"`, whose equal cells have the mean of their ranks. It is missing for one row, for a column of equal cells, and where a cell is missing, `NaN` where none is missing and one is `NaN`, and Pearson's is `NaN` of an infinite cell; `na_rm` leaves out each row where either cell is missing or `NaN`. It has no unit.",
+      "description": "`cor` of two columns by group: Pearson's coefficient without a third operand and Spearman's with `\"spearman\"`, whose equal cells have the mean of their ranks. It is missing for one row, for a column of equal cells, and where a cell is missing, `NaN` where none is missing and one is `NaN`, and Pearson's is `NaN` of an infinite cell; `na_rm` leaves out each row where either cell is missing. It has no unit.",
       "op": "summarize",
       "type": "ns::Labs",
       "input": {
@@ -431,13 +431,13 @@
           "pearson_present": {
             "kind": "double",
             "cells": [
-              1.0,
+              "NaN",
               0.9513698557924044,
               null,
               "NaN",
               1.0,
               -0.5447047794019222,
-              1.0,
+              "NaN",
               0.0,
               null,
               null,
@@ -447,13 +447,13 @@
           "spearman_present": {
             "kind": "double",
             "cells": [
-              1.0,
+              "NaN",
               1.0,
               null,
               1.0,
               1.0,
               -0.5,
-              1.0,
+              "NaN",
               0.0,
               null,
               null,

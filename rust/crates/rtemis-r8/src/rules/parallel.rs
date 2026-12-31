@@ -265,15 +265,13 @@ impl Part {
         self.marks.missing[self.marks.at(k, self.column)]
     }
 
-    /// Whether group `k` has a `NaN` other than R's missing double, which
-    /// `skip` leaves out.
+    /// Whether group `k` has a `NaN` other than R's missing double.
     pub(super) fn nan(&self, k: usize) -> bool {
         self.marks.nan[self.marks.at(k, self.column)]
     }
 
     /// The cells with a value of group `k` of `size` cells, of a sum or a
-    /// mean whose group has neither a missing cell nor a `NaN` or leaves
-    /// them out.
+    /// mean whose group has no missing cell or leaves them out, and no `NaN`.
     pub(super) fn count(&self, k: usize, size: usize) -> usize {
         let left_out = self
             .marks
@@ -535,17 +533,17 @@ impl Marks {
         k * self.width + c
     }
 
-    /// Marks the cell `v` of group `k` in column `c`, missing or a `NaN`, or
-    /// counts it with `skip`.
+    /// Marks the cell `v` of group `k` in column `c`, a `NaN` or missing, or
+    /// counts a missing one with `skip`.
     fn note(&mut self, k: usize, c: usize, v: f64, skip: bool) {
         let i = self.at(k, c);
         self.marked[c] = true;
-        if skip {
-            self.skipped[i] += 1;
-        } else if crate::access::is_na_real(v) {
-            self.missing[i] = true;
-        } else {
+        if !crate::access::is_na_real(v) {
             self.nan[i] = true;
+        } else if skip {
+            self.skipped[i] += 1;
+        } else {
+            self.missing[i] = true;
         }
     }
 
@@ -1524,9 +1522,9 @@ fn merged<T: Send + Sync>(
 
 /// Adds the cells `values` of the rows from `at`, in the groups `keys` (one
 /// group without them), to the states of `part`, `lanes` for each group, each
-/// number by `step`; with `skip`, a missing cell or a `NaN` is left out without
-/// a mark. `rows` is `(at, lanes, skip)`. Each combination of the type of the
-/// cells, the operation, and the keys takes a loop of its own.
+/// number by `step`; with `skip`, a missing cell is left out without a mark. `rows`
+/// is `(at, lanes, skip)`. Each combination of the type of the cells, the
+/// operation, and the keys takes a loop of its own.
 #[inline(always)]
 fn fold<V: Copy>(
     part: &mut Extremes,
@@ -1556,7 +1554,7 @@ fn fold<V: Copy>(
 }
 
 /// One cell of [`fold`], `v` in state `k`: a number to `states` by `step`, a
-/// missing cell or a `NaN` to `marks` unless `skip`. Inlined into each loop of
+/// `NaN` to `marks`, and a missing cell too unless `skip`. Inlined into each loop of
 /// [`fold`], which holds the address and the length of `states` in registers
 /// for its rows; a call for each cell reads them again and saves its frame.
 #[inline(always)]
@@ -1569,12 +1567,12 @@ fn fold_cell(
     step: &impl Fn(&mut [i64], usize, f64),
 ) {
     if v.is_nan() {
-        if !skip {
+        let is_missing = crate::access::is_na_real(v);
+        if !(skip && is_missing) {
             marks.marked[0] = true;
-            if crate::access::is_na_real(v) {
-                marks.missing[k] = true;
-            } else {
-                marks.nan[k] = true;
+            match is_missing {
+                true => marks.missing[k] = true,
+                false => marks.nan[k] = true,
             }
         }
     } else {
@@ -1685,10 +1683,10 @@ mod tests {
                 };
                 let one = on(1);
                 assert_eq!(one, on(4), "{op:?}, skip {skip}");
-                // `skip` leaves out the missing cells and the `NaN` without a
-                // mark.
+                // `skip` leaves out the missing cells without a mark, and keeps the
+                // `NaN`.
                 assert_eq!(one.iter().any(|s| s.3), !skip);
-                assert_eq!(one.iter().filter(|s| s.4).count(), usize::from(!skip));
+                assert_eq!(one.iter().filter(|s| s.4).count(), 1);
             }
         }
     }

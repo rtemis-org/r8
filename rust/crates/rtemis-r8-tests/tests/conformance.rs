@@ -3957,7 +3957,7 @@ fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
                 got["first"] = serde_json::json!(g.first);
             }
             // The result of a summary or a map, as the core describes it: each
-            // key column, the cell of the input at the row that each group shows,
+            // key column, the cell of the input at the first row of each group,
             // with its unit and its description; and the type of every column.
             // A `calc` case computes a column of every row.
             if op != "calc" {
@@ -3969,7 +3969,7 @@ fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
                     let mut keys = serde_json::Map::new();
                     for k in summary.key_columns() {
                         let cells: Vec<Value> = g
-                            .shown
+                            .first
                             .iter()
                             .map(|&i| case["input"][k.name][i as usize].clone())
                             .collect();

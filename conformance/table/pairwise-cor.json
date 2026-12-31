@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The correlations of the pairs of columns of numbers, by Pearson and by Spearman: missing cells and `NaN`, which `skip_missing` leaves out of each pair, infinite numbers, equal numbers, and a column whose numbers are all equal; the whole result table, and the refusals.",
+  "description": "The correlations of the pairs of columns of numbers, by Pearson and by Spearman: missing cells, which `skip_missing` leaves out of each pair, `NaN`, infinite numbers, equal numbers, and a column whose numbers are all equal; the whole result table, and the refusals.",
   "ir": [
     {
       "$ir": 1,
@@ -463,8 +463,8 @@
       }
     },
     {
-      "id": "a-nan-left-out",
-      "description": "`skip_missing` leaves out a `NaN` too.",
+      "id": "a-nan-kept",
+      "description": "`skip_missing` keeps a `NaN`, which makes the correlation `NaN`.",
       "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
@@ -519,10 +519,10 @@
               "crp"
             ],
             "correlation": [
-              1.0
+              "NaN"
             ],
             "n_used": [
-              3
+              4
             ],
             "$columns": {
               "column_x": {
@@ -549,7 +549,7 @@
               "n_used"
             ]
           },
-          "hash": "sha256:57e1879175abbb782fbca2aaf77a4d31ae02d8b98b4a4913ad991dee0ceb8ee7"
+          "hash": "sha256:f7b26df3ff4889bd4b37de0fd59ad0430800182881480c0257f2ab3a631ffbae"
         }
       }
     },

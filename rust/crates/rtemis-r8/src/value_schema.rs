@@ -73,11 +73,13 @@ fn double(c: &DoubleType) -> Value {
     n
 }
 
-/// The texts of the infinities that `c` admits, which JSON's numbers do not hold.
+/// The texts of the infinities and of `NaN` that `c` admits, which JSON's numbers do
+/// not hold.
 fn double_texts(c: &DoubleType) -> Vec<&'static str> {
     [
         (f64::INFINITY, "Infinity"),
         (f64::NEG_INFINITY, "-Infinity"),
+        (f64::NAN, "NaN"),
     ]
     .into_iter()
     .filter(|(x, _)| c.admits(*x))
@@ -157,19 +159,6 @@ impl Writer<'_> {
     /// The named types that the schemas written reach, by qualified name.
     pub(crate) fn into_defs(self) -> BTreeMap<String, Value> {
         self.defs
-    }
-
-    /// The schema of an option of `inner`: its values and `null`, and of a double
-    /// the text of `NaN`, a missing value.
-    fn optional(&mut self, inner: &FieldType) -> Value {
-        match inner {
-            FieldType::Double(c) if self.texts => {
-                let mut texts = double_texts(c);
-                texts.push("NaN");
-                nullable(number_or(double(c), texts))
-            }
-            _ => nullable(self.ty(inner)),
-        }
     }
 
     /// The schema of the type `ty` of a tool's argument whose default is
@@ -325,7 +314,9 @@ impl Writer<'_> {
                 let (levels, _) = inner.factor_parts().expect("a factor type");
                 self.factor(levels, true)
             }
-            FieldType::Option { inner } | FieldType::AllowMissing { inner } => self.optional(inner),
+            FieldType::Option { inner } | FieldType::AllowMissing { inner } => {
+                nullable(self.ty(inner))
+            }
             FieldType::BtreeMap { value, keys } => {
                 let entries = json!({
                     "type": "object",
@@ -458,7 +449,7 @@ impl Writer<'_> {
                 let cell = match (is_open_instant(other), optional) {
                     (true, true) => nullable(instant()),
                     (true, false) => instant(),
-                    (false, true) => self.optional(other),
+                    (false, true) => nullable(self.ty(other)),
                     (false, false) => self.ty(other),
                 };
                 let mut s = several(other, json!({"type": "array", "items": cell}));

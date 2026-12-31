@@ -441,7 +441,7 @@ const OF_EACH_ROW: [Word; 52] = [
         "whether the value is missing",
         "labs |> filter(!is_missing(crp))",
     )
-    .note("It is `true` for `NaN` too.")
+    .note("`NaN` is a number, and `is_nan()` tests for it.")
     .missing("It is always `true` or `false`.")
     .arguments(&VALUES)
     .result("`logical`"),
@@ -1313,7 +1313,7 @@ each 1 age_mean double 55
             ("floor(-1.7)", "-2"),
             ("floor_div(-1, 7)", "-1"),
             ("log1p(0)", "0"),
-            ("is_missing(exp(1000) - exp(1000))", "true"),
+            ("is_missing(exp(1000) - exp(1000))", "false"),
             ("is_nan(exp(1000) - exp(1000))", "true"),
             ("is_nan(crp + missing)", "false"),
             ("coalesce(crp + missing, missing, 3.5)", "3.5"),
