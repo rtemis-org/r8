@@ -1154,6 +1154,12 @@ pub trait Access<'a>: Copy + 'a {
         self.is_absent() && !self.is_omitted()
     }
 
+    /// An item of a sequence of any type but doubles is missing: it is absent, or a `NaN`
+    /// that the host reads as a missing value ([`Access::count_nan_as_missing`]).
+    fn is_missing_item(self) -> bool {
+        self.is_absent()
+    }
+
     /// The value is a host's vector of missing values of no type of their
     /// own, which are the missing items of a sequence of any scalar type, and
     /// the missing cells of a factor of declared levels: R's logical vector whose every element is `NA`, as `c(NA, NA)` and an empty
@@ -1422,7 +1428,7 @@ pub trait Access<'a>: Copy + 'a {
             let x = self.item(i);
             f(
                 i,
-                if x.is_absent() {
+                if x.is_missing_item() {
                     Ok(None)
                 } else {
                     x.integer().map(Some)
@@ -1463,7 +1469,7 @@ pub trait Access<'a>: Copy + 'a {
             let x = self.item(i);
             f(
                 i,
-                if x.is_absent() {
+                if x.is_missing_item() {
                     Ok(None)
                 } else {
                     x.logical().map(Some)
@@ -1488,7 +1494,7 @@ pub trait Access<'a>: Copy + 'a {
             let x = self.item(i);
             f(
                 i,
-                if x.is_absent() {
+                if x.is_missing_item() {
                     Ok(None)
                 } else {
                     x.character().map(Some)
@@ -1508,7 +1514,7 @@ pub trait Access<'a>: Copy + 'a {
             let x = self.item(i);
             f(
                 i,
-                if x.is_absent() {
+                if x.is_missing_item() {
                     Ok(None)
                 } else {
                     x.date().map(Some)
@@ -1533,7 +1539,7 @@ pub trait Access<'a>: Copy + 'a {
             let x = self.item(i);
             f(
                 i,
-                if x.is_absent() {
+                if x.is_missing_item() {
                     Ok(None)
                 } else {
                     x.datetime().map(Some)
@@ -1558,7 +1564,7 @@ pub trait Access<'a>: Copy + 'a {
             let x = self.item(i);
             f(
                 i,
-                if x.is_absent() {
+                if x.is_missing_item() {
                     Ok(None)
                 } else {
                     x.civil_datetime().map(Some)

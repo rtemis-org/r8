@@ -573,9 +573,7 @@ impl TableValue {
 
     /// Another object is not equal to a table, by Python's own `==`.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        equality(other, |o: &Bound<'_, TableValue>| {
-            self.0.equal_but_reasons(&o.get().0)
-        })
+        equality(other, |o: &Bound<'_, TableValue>| self.0 == o.get().0)
     }
 
     /// The table itself, which never changes.

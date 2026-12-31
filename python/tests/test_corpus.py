@@ -54,6 +54,7 @@ OPERATIONS = {
     "rename",
     "set_levels",
     "rename_levels",
+    "nan_to_missing",
     "bind",
     "convert",
     "filter",

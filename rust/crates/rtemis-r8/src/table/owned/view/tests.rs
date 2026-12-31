@@ -478,13 +478,11 @@ fn counts_of_microseconds_read_as_the_items_do() {
 }
 
 #[test]
-fn a_nan_equals_a_missing_cell_where_the_reasons_do_not_count() {
+fn a_nan_is_unequal_to_a_missing_cell_and_is_no_integer() {
     let na = f64::from_bits(NA_DOUBLE_BITS);
     let (nan, missing) = ([1.0, f64::NAN], [1.0, na]);
     let column = |x: [f64; 2]| OwnedColumn::Double(x.to_vec().into());
     assert!(column(nan) != column(missing));
-    assert!(column(nan).equal_but_reasons(&column(missing)));
-    assert!(!column(nan).equal_but_reasons(&column([1.0, 2.0])));
     // A missing cell is a missing integer, and a `NaN` is none.
     let read = |x: [f64; 2]| {
         let x = column(x);

@@ -489,7 +489,7 @@ def test_a_column_of_an_empty_list_states_its_type() -> None:
         ([22.5, 1.0], "double", "r8.type_double()"),
         ([22.5, None], "double", "r8.type_double(allow_missing=True)"),
         (np.array([22.5, 1.0]), "double", "r8.type_double()"),
-        (np.array([22.5, np.nan]), "double", "r8.type_double(allow_missing=True)"),
+        (np.array([22.5, np.nan]), "double", "r8.type_double()"),
         ([1, 2], "integer", "r8.type_integer()"),
         (["a", None], "character", "r8.type_character(allow_missing=True)"),
     ],

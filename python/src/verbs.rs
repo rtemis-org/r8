@@ -903,6 +903,10 @@ pub fn table_verb<'py>(
             );
             run(&|| x.set_levels(&column, levels.as_deref().map(texts).as_deref(), settings))
         }
+        "nan_to_missing" => {
+            let columns = a.names_given("columns")?;
+            run(&|| x.nan_to_missing(columns.as_deref().map(texts).as_deref(), settings))
+        }
         "rename_levels" => {
             let (column, from, to) = (
                 a.checked("column")?.extract::<String>()?,

@@ -104,13 +104,14 @@ def test_index(case: Case) -> None:
     "rename",
     "set_levels",
     "rename_levels",
+    "nan_to_missing",
     "convert",
     "deduplicate",
 )
 def test_one_table(case: Case) -> None:
     d, op, o = Declarations(case.documents), case.body["op"], case.body["options"]
     t = table(case, d, case.body["type"], case.body["input"])
-    listed = o.get("columns", {})
+    listed = {} if op == "nan_to_missing" else o.get("columns", {})
     columns = listed.get("names", [t.names[k] for k in listed.get("positions", [])])
     runs = {
         "take": lambda: t.index(o["rows"], columns) if listed else t.take(o["rows"]),
@@ -119,6 +120,7 @@ def test_one_table(case: Case) -> None:
         "sort": lambda: t.sort(o["by"], descending=o.get("descending", [])),
         "rename": lambda: t.rename(o["from"], o["to"]),
         "set_levels": lambda: t.set_levels(o["column"], o.get("levels")),
+        "nan_to_missing": lambda: t.nan_to_missing(o.get("columns")),
         "rename_levels": lambda: t.rename_levels(o["column"], o["from"], o["to"]),
         "deduplicate": lambda: t.deduplicate(o.get("by")),
         "convert": lambda: t.convert(
@@ -137,7 +139,15 @@ def test_pairwise_cor(case: Case) -> None:
     # The other options word the refusal in R's syntax.
     names = {"coefficient", "skip_missing"} & o.keys()
     options = {k: o[k] for k in names}
-    compare(case, d, lambda: t.pairwise_cor(o["columns"], **options))
+    is_nan = "NaN" in json.dumps(case.body["expect"].get("value"))
+
+    def run() -> Any:
+        made, messages = t.pairwise_cor(o["columns"], **options)
+        rest = [m for m in messages if m["code"] != "calculation_nan"]
+        assert is_nan or rest == messages
+        return made, rest
+
+    compare(case, d, run)
 
 
 @of("bind")
@@ -463,9 +473,8 @@ def test_map_columns(case: Case) -> None:
         return
     made, messages = t.map_columns(function)
     want = {n: items_of(c) for n, c in expect["columns"].items()}
-    # A `NaN` reads as a missing item.
-    want = {n: [None if repr(v) == "nan" else v for v in c] for n, c in want.items()}
-    assert {n: list(made.column(n)) for n in made.names} == want
+    # `repr()` tells `nan`, which equals no number, from every other item.
+    assert repr({n: list(made.column(n)) for n in made.names}) == repr(want)
     assert [[type(v) for v in made.column(n)] for n in want] == [
         [type(v) for v in c] for c in want.values()
     ]

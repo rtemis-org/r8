@@ -69,11 +69,10 @@ def type_double(
     `min` and `max` are admitted values, and a value lies above `exclusive_min` and
     below `exclusive_max`. Each side takes one bound. The bounds admit or exclude
     the infinities: `type_double(min=0)` admits `inf`, and
-    `type_double(min=0, exclusive_max=float("inf"))` does not. `nan` is a missing value,
-    which `allow_missing` admits. `values` lists the admitted values. With
+    `type_double(min=0, exclusive_max=float("inf"))` does not. `nan`, a
+    number that is no missing value, is admitted where the type states no bound. `values` lists the admitted values. With
     `integers`, an array of integers is stored as doubles without a message.
-    With `allow_missing`, the value can be `r8.missing` or `nan`, which keeps its reason
-    in the table and reads as `r8.missing`.
+    With `allow_missing`, the value can be `r8.missing`.
     """
     return field_type("R8::type_double", locals())
 

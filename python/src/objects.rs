@@ -139,7 +139,7 @@ impl<'py> Objects<'py, '_> {
         } else {
             let mut v = vec![0.0; n];
             let zone = cells.f64s(&mut v)?;
-            let number = |x: f64| (!x.is_nan()).then_some(x);
+            let number = |x: f64| (!is_na_real(x)).then_some(x);
             Ok((v.into_iter().map(number).collect(), zone))
         }
     }

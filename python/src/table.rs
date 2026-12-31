@@ -21,6 +21,7 @@ use pyo3::type_object::PyTypeInfo;
 use pyo3::types::{
     PyDict, PyFloat, PyInt, PyList, PyMemoryView, PySlice, PyTuple, PyType, PyTzInfo,
 };
+use rtemis_r8::access::is_na_real;
 use rtemis_r8::diagnostic::messages::class_statement::{VecEquality, VecOperator};
 use rtemis_r8::diagnostic::python_text::{MISSING, items_shown, vec_text};
 use rtemis_r8::diagnostic::tables::{IndexRefusal, Part};
@@ -88,7 +89,7 @@ impl Items {
     /// Whether both hold equal items ([`equal_cells()`]).
     fn is_equal(&self, other: &Items) -> bool {
         match (self, other) {
-            (Items::Column(x), Items::Column(y)) => x.equal_but_reasons(y),
+            (Items::Column(x), Items::Column(y)) => x == y,
             (Items::List(x, a), Items::List(y, b)) => {
                 equal_cells(&x.items()[a.clone()], &y.items()[b.clone()])
             }
@@ -127,8 +128,7 @@ impl Items {
 }
 
 /// The items of a column or of a vector field: an immutable sequence. A slice shares the cells. `numpy` and the other readers of a
-/// buffer read logicals, integers, and doubles without a copy, where none is missing but
-/// as a `NaN`, which reads as `r8.missing` here and as `nan` in the array. An
+/// buffer read logicals, integers, and doubles without a copy, where none is missing. An
 /// array of integers holds 32 bits a number, so that a product beyond 2,147,483,647 wraps.
 ///
 /// It has no arithmetic: `np.asarray(x) * 2` computes with an array.
@@ -160,7 +160,7 @@ impl Column {
             Items::Column(x) => cell(py, x, i),
             Items::List(x, at) => match &x.items()[at.start + i] {
                 Cell::Missing => Ok(None),
-                Cell::Double(x) if x.is_nan() => Ok(None),
+                Cell::Double(x) if is_na_real(*x) => Ok(None),
                 x => object(py, x).map(Some),
             },
         }
@@ -565,8 +565,7 @@ pub fn in_tuple<'py>(
     items.call_method1(name, arguments)
 }
 
-/// The Python object of the cell `i` of `column`, `None` for a missing one, a `NaN`
-/// included, in the forms that [`crate::capture`] reads; the cell of a factor is its level.
+/// The Python object of the cell `i` of `column`, `None` for a missing one, in the forms that [`crate::capture`] reads; the cell of a factor is its level.
 fn cell<'py>(
     py: Python<'py>,
     column: &OwnedColumn,
@@ -577,7 +576,7 @@ fn cell<'py>(
     let object = match column {
         OwnedColumn::Logical(x) => whole(x.cells()[i]).map(|x| (x != 0).into_bound_py_any(py)),
         OwnedColumn::Integer(x) => whole(x[i]).map(|x| x.into_bound_py_any(py)),
-        OwnedColumn::Double(x) => (!x[i].is_nan()).then(|| x[i].into_bound_py_any(py)),
+        OwnedColumn::Double(x) => (!is_na_real(x[i])).then(|| x[i].into_bound_py_any(py)),
         OwnedColumn::Character(x) => x.get(i).map(|x| x.into_bound_py_any(py)),
         OwnedColumn::Date(x) => whole(x[i]).map(|x| date(py, i64::from(x))),
         OwnedColumn::DateTime(x) => micros(x.cells()[i]).map(|m| {

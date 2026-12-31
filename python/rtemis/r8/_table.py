@@ -149,9 +149,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
     `r8.Ordinal` where its levels have an order, and reads as that object.
 
     `==` of two tables is one `bool`: whether both are of one type and hold equal cells.
-    Two missing cells are equal, a `NaN` included, since both read as `r8.missing`. The
-    strict equality of r8, `r8equal()` in R, and the hash of the contents tell a `NaN`
-    from another missing cell.
+    Two missing cells are equal, and so are two `nan`; `nan` and a missing cell differ.
 
     `visits[Visits.start]` reads the column as well, and a type checker then knows the
     type of its items. A column whose name is an attribute of every table, such as
@@ -677,9 +675,9 @@ class Table(_core.TableValue, metaclass=TableMeta):
             visits.deduplicate(by="patient")
 
         The rows keep their order and every column, so that `sort()` before the call
-        decides which row is the first. A missing value equals a missing value, a `NaN`
-        included. `memory_limit` is the number of bytes that the call may take,
-        and `verbosity=0` silences the messages.
+        decides which row is the first. A missing value equals a missing
+        value, and `nan` equals `nan`. `memory_limit` is the number of bytes that the call
+        may take, and `verbosity=0` silences the messages.
         """
         return _core.table_verb(
             self,
@@ -711,9 +709,10 @@ class Table(_core.TableValue, metaclass=TableMeta):
         `"spearman"`, that of their ranks, where equal numbers have the mean of their
         ranks.
 
-        A missing value in a pair, a `NaN` included, makes its correlation missing;
-        `skip_missing=True` leaves out the rows where one of the two columns has one. The correlation of fewer than two rows, or of a column whose
-        numbers are all equal, is missing. Where a column is sensitive, so are
+        A missing value in a pair makes its correlation missing; `skip_missing=True` leaves
+        out the rows where one of the two columns has one. The correlation of fewer than two
+        rows, of a column whose numbers are all equal, or of a column that holds `nan`, is
+        `nan`. Where a column is sensitive, so are
         `correlation` and `n_used`.
 
         `n_threads` is the number of threads that the work may use, `memory_limit` the
@@ -769,6 +768,23 @@ class Table(_core.TableValue, metaclass=TableMeta):
         """
         return _core.table_verb(
             self, "set_levels", column=column, levels=levels, verbosity=verbosity
+        )
+
+    def nan_to_missing(
+        self, columns: str | Sequence[str] | None = None, *, verbosity: int = 1
+    ) -> Self:
+        """The table where each `nan` of the columns `columns` is a missing value; without
+        `columns`, that of every column of doubles::
+
+            visits.nan_to_missing("ratio")
+
+        A message states the number of the cells in each column. The type of each column
+        named admits missing values. A column that the class declares without
+        `allow_missing=True` and that holds a `nan` is refused, as is a column of no numbers.
+        `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self, "nan_to_missing", columns=columns, verbosity=verbosity
         )
 
     def rename_levels(

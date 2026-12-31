@@ -104,7 +104,7 @@ pub(crate) fn without_kind(n: &Node) -> Option<Form> {
     let Node::List(items) = n else {
         return None;
     };
-    let class = match items.iter().find(|n| !n.is_missing_item())? {
+    let class = match items.iter().find(|n| !n.is_missing_or_nan())? {
         Node::Bytes(_) => "bytes".to_string(),
         Node::List(_) => "list".to_string(),
         Node::Dict(_) => "dict".to_string(),
@@ -271,7 +271,7 @@ impl<'a> PyView<'a> {
         let any = match self.at()? {
             Ref::Node(Node::Array(_)) => return self.storage(),
             Ref::Node(Node::List(v)) => {
-                if let Some(Node::Str(_)) = v.iter().find(|n| !n.is_missing_item()) {
+                if let Some(Node::Str(_)) = v.iter().find(|n| !n.is_missing_or_nan()) {
                     return Some(Storage::Atomic);
                 }
                 v.iter().any(is_float)
@@ -431,17 +431,19 @@ impl<'a> Access<'a> for PyView<'a> {
     /// Python counts positions from 0.
     const POSITION_BASE: i64 = 0;
 
-    /// `r8.missing` and a `NaN` are absent as items of a sequence ([`Access::item`]). A
-    /// member that is one of them is present: the missing value of a scalar type
+    /// `r8.missing` is absent as an item of a sequence ([`Access::item`]). A member that is
+    /// `r8.missing` is present: the missing value of a scalar type
     /// ([`Access::is_null_of`]), which another type refuses.
     fn is_absent(self) -> bool {
-        let is_item = matches!(self.0, JsonOf::Cell(..));
-        !self.is_missing_member() && (self.0.is_absent() || is_item && self.read(Node::is_nan))
+        !self.is_missing_member() && self.0.is_absent()
+    }
+
+    fn is_missing_item(self) -> bool {
+        self.is_absent() || self.read(Node::is_nan)
     }
 
     /// `r8.missing` is the missing value of a scalar type alone, and `None` is one only as an
-    /// item of a sequence. A `NaN` is one where the type is no double, which holds it with
-    /// its reason.
+    /// item of a sequence. A `NaN` is one where the type is no double.
     fn is_null_of(self, inner: &FieldType) -> bool {
         self.read(|n| match n {
             Node::Missing | Node::Float(_) => n.is_missing_of(inner),
@@ -632,9 +634,7 @@ impl<'a> Access<'a> for PyView<'a> {
             let x = self.item(i);
             f(
                 i,
-                if x.read(Node::is_nan) {
-                    Ok(Some(f64::NAN))
-                } else if x.is_absent() {
+                if x.is_absent() {
                     Ok(None)
                 } else {
                     x.double().map(Some)
@@ -656,7 +656,7 @@ impl<'a> Access<'a> for PyView<'a> {
             let x = self.item(i);
             f(
                 i,
-                if x.is_absent() {
+                if x.is_missing_item() {
                     Ok(None)
                 } else {
                     x.integer().map(Some)
@@ -696,7 +696,9 @@ impl<'a> Access<'a> for PyView<'a> {
                 Cells::Bools(_) => None,
             },
             Ref::Node(Node::List(v)) => {
-                let mut held = v.iter().filter(|n| !n.is_missing_item()).map(of);
+                let held = v.iter();
+                let held = held.filter(|n| !matches!(n, Node::None | Node::Missing));
+                let mut held = held.map(of);
                 let first = held.next()??;
                 held.all(|s| s == Some(first)).then_some(first)
             }
@@ -737,7 +739,7 @@ impl<'a> Access<'a> for PyView<'a> {
         // An item that is no label is named in Python's words.
         let own = |e: Form| {
             let at = e.suffix.strip_prefix('/').and_then(|i| i.parse().ok());
-            let is_text = |n: &Node| matches!(n, Node::Str(_)) || n.is_missing_item();
+            let is_text = |n: &Node| matches!(n, Node::Str(_)) || n.is_missing_or_nan();
             match at.map(|i| self.item(i)) {
                 Some(item) if !item.read(is_text) => item.mismatch(ValueKind::Level).at(e.suffix),
                 _ => e,

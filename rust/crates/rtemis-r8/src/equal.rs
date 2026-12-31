@@ -17,35 +17,23 @@
 
 use std::borrow::Cow;
 
-use crate::access::{Access, Read, SemiNode, State, same_dimnames, state_at};
+use crate::access::{Access, Read, SemiNode, State, is_na_real, same_dimnames, state_at};
 use crate::hash::Digests;
 use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::name::QualifiedName;
 use crate::name_index::{NameIndex, declared_at};
 use crate::rules::TypeLookup;
 
-/// Doubles equal in the canonical form.
+/// Doubles equal in the canonical form: a missing value equals only a missing value, a
+/// `NaN` a `NaN`, and `-0` `0`.
 #[inline]
 fn double_eq(a: f64, b: f64) -> bool {
-    a == b || (a.is_nan() && b.is_nan())
+    a == b || (a.is_nan() && b.is_nan() && is_na_real(a) == is_na_real(b))
 }
 
-/// Whether two columns of doubles, of the same length, are equal cell by cell:
-/// a missing cell equals only a missing cell, a `NaN` a `NaN`, and `-0` `0`.
+/// Whether two columns of doubles, of the same length, are equal cell by cell
+/// ([`double_eq()`]).
 pub(crate) fn double_cells_equal(a: &[f64], b: &[f64]) -> bool {
-    a.iter().zip(b).all(|(&p, &q)| {
-        let (na_p, na_q) = (crate::access::is_na_real(p), crate::access::is_na_real(q));
-        if na_p || na_q {
-            na_p && na_q
-        } else {
-            double_eq(p, q)
-        }
-    })
-}
-
-/// [`double_cells_equal()`], where a missing cell and a `NaN`, which is a missing value
-/// whose reason is "NaN", are equal.
-pub(crate) fn double_cells_equal_but_reasons(a: &[f64], b: &[f64]) -> bool {
     a.iter().zip(b).all(|(&p, &q)| double_eq(p, q))
 }
 
@@ -59,23 +47,6 @@ pub fn equal_access<'a, A: Access<'a>>(
     Eq {
         lookup,
         numbers: false,
-        reasons: true,
-    }
-    .named_type(ty, a, b)
-}
-
-/// [`equal_access()`], where two missing values are equal whatever their reasons: a `NaN`
-/// equals a missing value, as in the `==` of a host that reads both as one object.
-pub fn equal_access_but_reasons<'a, A: Access<'a>>(
-    ty: &QualifiedName,
-    a: A,
-    b: A,
-    lookup: &dyn TypeLookup,
-) -> bool {
-    Eq {
-        lookup,
-        numbers: false,
-        reasons: false,
     }
     .named_type(ty, a, b)
 }
@@ -93,7 +64,6 @@ pub(crate) fn rule_equal<'a, A: Access<'a>>(
     Eq {
         lookup,
         numbers: true,
-        reasons: true,
     }
     .value(ft, a, b)
 }
@@ -113,18 +83,11 @@ pub(crate) fn canonical_equal<'a, A: Access<'a>>(
     d.of(ta, a) == d.of(tb, b)
 }
 
-/// Whether `v`, a value of `ft`, is a `NaN` of a double or of an option of one.
-fn is_nan_of<'a, A: Access<'a>>(ft: &FieldType, v: A) -> bool {
-    matches!(ft.present(), FieldType::Double(_)) && v.double().is_ok_and(f64::is_nan)
-}
-
 struct Eq<'l> {
     lookup: &'l dyn TypeLookup,
     /// Whether an integer and a double of `type_semi_structured()` compare as numbers,
     /// as in a rule's `==` ([`rule_equal`]).
     numbers: bool,
-    /// Whether two missing values of different reasons, a `NaN` and another, are unequal.
-    reasons: bool,
 }
 
 /// Whether two files, or two directories, are equal. A function of its own, so that the
@@ -193,8 +156,6 @@ impl Eq<'_> {
         }
         match (state_at(a, ft), state_at(b, ft)) {
             (State::Value, State::Value) => {}
-            (State::Missing, State::Value) => return !self.reasons && is_nan_of(ft, b),
-            (State::Value, State::Missing) => return !self.reasons && is_nan_of(ft, a),
             (x, y) => return x == y,
         }
         let lookup = self.lookup;
@@ -266,11 +227,7 @@ impl Eq<'_> {
         match inner {
             FieldType::Double(_) => {
                 if let (Some(x), Some(y)) = (a.f64_slice(), b.f64_slice()) {
-                    let equal = match self.reasons {
-                        true => double_cells_equal,
-                        false => double_cells_equal_but_reasons,
-                    };
-                    return x.len() >= n && y.len() >= n && equal(&x[..n], &y[..n]);
+                    return x.len() >= n && y.len() >= n && double_cells_equal(&x[..n], &y[..n]);
                 }
                 blocks(
                     n,
@@ -279,7 +236,7 @@ impl Eq<'_> {
                     |p, q| match (p, q) {
                         (Some(p), Some(q)) => double_eq(*p, *q),
                         (None, None) => true,
-                        (Some(x), None) | (None, Some(x)) => !self.reasons && x.is_nan(),
+                        _ => false,
                     },
                 )
             }
@@ -641,7 +598,6 @@ mod tests {
             let eq = Eq {
                 lookup: &crate::rules::NoLookup,
                 numbers: false,
-                reasons: true,
             };
             assert!(eq.table(columns, false, x, x));
         });

@@ -15,6 +15,7 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::type_object::PyTypeInfo;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple, PyType, PyTzInfo};
+use rtemis_r8::access::is_na_real;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
@@ -326,8 +327,7 @@ fn made(
     Ok(x)
 }
 
-/// Those of `changes` that lose a part of what was given: a `NaN` stored as missing
-/// without its reason.
+/// Those of `changes` that lose what was given: a `NaN` stored as missing.
 pub fn losses(mut changes: Vec<Change>) -> Vec<Change> {
     changes.retain(|c| matches!(c.converted, Converted::Missing { .. }));
     changes
@@ -457,7 +457,7 @@ pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
     match x {
         Cell::Omitted | Cell::Absent => Ok(py.None().into_bound(py)),
         Cell::Missing => missing(py),
-        Cell::Double(x) if x.is_nan() => missing(py),
+        Cell::Double(x) if is_na_real(*x) => missing(py),
         Cell::Logical(x) => x.into_bound_py_any(py),
         Cell::Integer(x) | Cell::Position(x) => x.into_bound_py_any(py),
         Cell::Double(x) => x.into_bound_py_any(py),
@@ -568,9 +568,7 @@ impl Value {
 
     /// Another object is not equal to a value, by Python's own `==`.
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        crate::declare::equality(other, |o: &Bound<'_, Value>| {
-            self.0.equal_but_reasons(&o.get().0)
-        })
+        crate::declare::equality(other, |o: &Bound<'_, Value>| self.0 == o.get().0)
     }
 
     /// The value itself, which never changes.

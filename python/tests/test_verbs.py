@@ -302,6 +302,24 @@ def test_set_levels_states_the_levels_in_order(messages: list[str]) -> None:
     raised(TypeError, x.set_levels, names, ["north"])
 
 
+def test_nan_to_missing_takes_columns_or_every_column_of_doubles(
+    messages: list[str],
+) -> None:
+    x = labs().set({"bmi": [float("nan"), None, 31.0], "ratio": [0.5, np.nan, np.nan]})
+    messages.clear()
+    y = x.nan_to_missing("bmi")
+    assert list(y["bmi"]) == [r8.missing, r8.missing, 31]
+    assert repr(list(y["ratio"])) == "[0.5, nan, nan]"
+    assert messages[0].startswith("NaN became missing in 1 of 3 rows of `bmi`.")
+    assert list(y.nan_to_missing(["ratio"])["ratio"]) == [0.5, r8.missing, r8.missing]
+    messages.clear()
+    y = x.nan_to_missing(verbosity=0)
+    assert messages == []
+    assert y == x.nan_to_missing(["bmi", "ratio"])
+    assert "`id`" in raised(r8.ValidationError, x.nan_to_missing, "id")
+    raised(r8.ColumnNotFoundError, x.nan_to_missing, "bmj")
+
+
 def test_rename_levels_takes_one_name_or_lists() -> None:
     x = labs().set({"site": ["n", None, "s"]}).set_levels("site", ["n", "s"])
     y = x.rename_levels("site", "n", "north")

@@ -86,9 +86,8 @@ def test_a_number_and_a_condition_are_refused() -> None:
 def test_is_missing_tests_one_value() -> None:
     assert r8.is_missing(missing)
     x = Visits(age=[1, 2])
-    for nan in (float("nan"), np.float64("nan"), np.float32("nan")):
-        assert r8.is_missing(nan) is True
-    for other in (None, float("inf"), np.float64(1), "missing", x):
+    numbers = (nan, np.float64("nan"), np.float32("nan"), float("inf"))
+    for other in (None, *numbers, np.float64(1), "missing", x):
         assert not r8.is_missing(other)
     labels = r8.Categorical(["a"], ["a"])
     for several in ([missing], (missing,), np.array([1]), x["age"], labels):
@@ -170,8 +169,8 @@ def test_a_type_admits_the_missing_value(tmp_path: Path) -> None:
     r8.write(x, tmp_path / "x.r8d")
     assert r8.read(tmp_path / "x.r8d") == x
     assert r8.from_json(Dose, r8.to_json(x)) == x
-    doses = Doses(mg=[1.0, missing, None, float("nan")])  # ty: ignore
-    assert list(doses["mg"]) == [1, missing, missing, missing]
+    doses = Doses(mg=[1.0, missing, None, nan])  # ty: ignore
+    assert repr(list(doses["mg"])) == "[1.0, missing, missing, nan]"
     r8.write(doses, tmp_path / "doses.r8d")
     assert r8.read(tmp_path / "doses.r8d") == doses
 
@@ -184,6 +183,7 @@ class Plan(r8.Struct, namespace="missing"):
 def test_a_field_can_be_absent_and_can_be_missing(tmp_path: Path) -> None:
     states = [Plan(), Plan(mg=missing), Plan(mg=nan), Plan(mg=1.5)]
     assert states[0].mg is None and states[1].mg is missing
+    assert repr(states[2].mg) == "nan" and states[2] != states[1]
     assert Plan(mg=None) == states[0]
     assert "mg=None" in repr(states[0]) and "mg=missing" in repr(states[1])
     assert states[0] != states[1] and states[1] != states[3]
@@ -268,12 +268,11 @@ open_readings: Any = Readings
 
 
 @pytest.mark.parametrize("given", [nan, np.float64("nan")])
-def test_a_field_of_each_type_takes_nan(
+def test_a_double_holds_nan_and_another_type_stores_it_as_missing(
     given: Any, log: pytest.LogCaptureFixture
 ) -> None:
     x = Reading(crp=given, age=1, site="a", day=date(2026, 1, 1))
-    assert x.crp is missing and "crp=missing" in repr(x)
-    # A double holds the reason, so nothing is stated.
+    assert repr(x.crp) == "nan" and "crp=nan" in repr(x)
     assert log.text == ""
     x = Reading(crp=1, age=given, site=given, day=given)
     assert [x.age, x.site, x.day] == [missing] * 3
@@ -282,11 +281,16 @@ def test_a_field_of_each_type_takes_nan(
     assert "[stored_as_missing]" in text
 
 
-def test_a_field_that_admits_no_missing_value_refuses_nan() -> None:
+class Bounded(r8.Struct, namespace="missing"):
+    crp: float | r8.Missing = r8.type_double(min=0, allow_missing=True)
+
+
+def test_a_bound_and_a_type_of_another_kind_refuse_nan() -> None:
     for name in ("age", "site", "at"):
         text = refused("na_value", Visit, **{name: nan})
         assert "Received: nan" in text and "`allow_missing=True`" in text
-    assert "`allow_missing=True`" in refused("nan_value", Visit, crp=nan)
+    refused("nan_value", Bounded, crp=nan)
+    assert repr(Visit(crp=nan).crp) == "nan"
 
 
 @pytest.mark.parametrize(
@@ -320,8 +324,8 @@ def test_a_column_that_no_type_declares_takes_nan(
 ) -> None:
     x = open_readings(crp=[1, 2], age=[1, 2], n=[1, nan], none=[nan, None])
     assert log.text == ""
-    assert list(x["n"]) == [1.0, missing] and type(x["n"][0]) is float
-    assert list(x["none"]) == [missing, missing]
+    assert repr(list(x["n"])) == "[1.0, nan]"
+    assert repr(list(x["none"])) == "[nan, missing]"
     x = open_readings(crp=[1, 2], age=[1, 2], arm=["a", nan], is_in=[nan, True])
     assert list(x["arm"]) == ["a", missing] and list(x["is_in"]) == [missing, True]
     assert "`arm` and `is_in`: NaN values stored" in log.text
@@ -337,39 +341,52 @@ def test_labels_take_nan(log: pytest.LogCaptureFixture) -> None:
     )
 
 
-def test_numpy_reads_nan_and_refuses_another_missing_value() -> None:
+def test_numpy_reads_nan_and_refuses_a_missing_value() -> None:
     given = np.array([1.0, nan])
     x = open_readings(crp=given, age=[1, 2])
     read = np.asarray(x["crp"])
     assert np.shares_memory(read, np.asarray(x["crp"]))
     assert read[0] == 1 and np.isnan(read[1])
     y = open_readings(crp=[1.0, missing], age=[1, missing])
-    with pytest.raises(BufferError, match="no missing values other than NaN"):
-        np.asarray(y["crp"])
-    with pytest.raises(BufferError, match="no missing values to be read"):
-        np.asarray(y["age"])
+    for name in ("crp", "age"):
+        with pytest.raises(BufferError, match="no missing values to be read"):
+            np.asarray(y[name])
 
 
-def test_two_reasons_are_equal_and_have_two_hashes(tmp_path: Path) -> None:
+def test_nan_equals_nan_and_no_missing_value(tmp_path: Path) -> None:
     x = open_readings(crp=[1.0, nan], age=[1, 2])
     y = open_readings(crp=[1.0, missing], age=[1, 2])
-    assert x == y and x["crp"] == y["crp"]
-    assert hash(x["crp"]) == hash(y["crp"])
-    assert x["crp"] != open_readings(crp=[1.0, 2.0], age=[1, 2])["crp"]
+    assert x != y and x["crp"] != y["crp"]
+    again = open_readings(crp=[1.0, -nan], age=[1, 2])
+    assert x == again and x["crp"] == again["crp"]
+    assert hash(x["crp"]) == hash(again["crp"])
     assert _core.content_hash(x) != _core.content_hash(y)
     of: Any = {"age": 1, "site": "a", "day": date(2026, 1, 1)}
     a, b = Reading(crp=nan, **of), Reading(crp=missing, **of)
-    assert a == b and b == a and a != Reading(crp=1, **of)
+    assert a != b and a == Reading(crp=nan, **of) and a != Reading(crp=1, **of)
     assert _core.content_hash(a) != _core.content_hash(b)
-    # A file keeps the reason.
+    # A file keeps the two apart.
     r8.write(x, tmp_path / "x.r8d")
     assert _core.content_hash(r8.read(tmp_path / "x.r8d")) == _core.content_hash(x)
 
 
-def test_a_table_counts_nan_as_missing() -> None:
+class Ratios(r8.Table, namespace="missing", rules=r8.rule("ratio > 0", id="ABOVE")):
+    ratio: r8.Vec[float | r8.Missing] = r8.column(r8.type_double(allow_missing=True))
+
+
+def test_a_rule_refuses_nan_and_holds_for_a_missing_value() -> None:
+    make: Any = Ratios
+    assert make(ratio=[1.5, missing]).rows == 2
+    for given in ([1.5, nan], np.array([1.5, nan])):
+        with pytest.raises(r8.ValidationError, match="ABOVE"):
+            make(ratio=given)
+
+
+def test_a_table_counts_nan_apart_from_missing() -> None:
     x = open_readings(crp=[1.0, nan, missing, nan], age=[1, 2, 3, 4])
-    assert "3 missing" in repr(x) and "NaN" in repr(x)
-    assert x.filter("is_missing(crp)").rows == 3
-    assert x.deduplicate(by="crp").rows == 2
-    assert "is_missing()" in refused("template_value", x.filter, t"crp > {nan}")
+    assert "1 missing" in repr(x) and "NaN" in repr(x)
+    assert x.filter("is_missing(crp)").rows == 1
+    assert x.filter("is_nan(crp)").rows == 2
+    assert x.deduplicate(by="crp").rows == 3
+    assert "is_nan()" in refused("template_value", x.filter, t"crp > {nan}")
     assert "is_missing()" in refused("template_value", x.filter, t"crp > {missing}")

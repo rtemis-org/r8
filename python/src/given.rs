@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use rtemis_r8::access::{
     Access, Codes, ColumnFacts, Dense, Dimnames, Factor, HostZone, Indices, Names, Read, SemiNode,
-    Sparse, Storage, Table, Unnamed, infer_column_type,
+    Sparse, Storage, Table, Unnamed, infer_column_type, is_na_real,
 };
 use rtemis_r8::ir::{Column, EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
@@ -172,6 +172,9 @@ impl<'a> Access<'a> for Arg<'a> {
     fn is_null_of(self, inner: &FieldType) -> bool {
         !self.is_call() && read!(self, |v| v.is_null_of(inner))
     }
+    fn is_missing_item(self) -> bool {
+        !self.is_call() && read!(self, |v| v.is_missing_item())
+    }
     fn is_omitted(self) -> bool {
         !self.is_call() && read!(self, |v| v.is_omitted())
     }
@@ -255,18 +258,34 @@ impl<'a> Access<'a> for Arg<'a> {
     fn each_double_in(self, start: usize, end: usize, f: impl FnMut(usize, Read<Option<f64>>)) {
         read!(self, |v| v.each_double_in(start, end, f))
     }
-    fn each_integer_in(self, start: usize, end: usize, f: impl FnMut(usize, Read<Option<i64>>)) {
-        read!(self, |v| v.each_integer_in(start, end, f))
+    /// A `NaN` of a `Vec` of doubles is a missing integer, as one of a list is.
+    fn each_integer_in(
+        self,
+        start: usize,
+        end: usize,
+        mut f: impl FnMut(usize, Read<Option<i64>>),
+    ) {
+        match (self, self.f64_slice()) {
+            (Held(v), Some(x)) => v.each_integer_in(start, end, |i, read| {
+                f(i, if x[i].is_nan() { Ok(None) } else { read })
+            }),
+            _ => read!(self, |v| v.each_integer_in(start, end, f)),
+        }
+    }
+
+    fn count_nan_as_missing(self, ty: &FieldType, n: usize) -> usize {
+        match (self, self.f64_slice()) {
+            (Held(_), Some(x)) if !matches!(ty, FieldType::Double(_)) => {
+                x.iter().filter(|&&x| x.is_nan() && !is_na_real(x)).count()
+            }
+            _ => read!(self, |v| v.count_nan_as_missing(ty, n)),
+        }
     }
 
     /// An `int` object that a double holds is stored for one without a message, so
     /// the numbers of a list have the storage of the core only where one is a
     /// `float`: a `float` given for an integer is reported, also in a list. An
     /// array and a `Vec` state the storage of their cells.
-    fn count_nan_as_missing(self, ty: &FieldType, n: usize) -> usize {
-        read!(self, |v| v.count_nan_as_missing(ty, n))
-    }
-
     fn storage(self) -> Option<Storage> {
         match self.leaf() {
             Object(v) => v.storage_of_objects(),

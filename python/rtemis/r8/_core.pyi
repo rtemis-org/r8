@@ -153,11 +153,10 @@ class Vec[T](Sequence[T]):
     """The items of a vector field or of a column: an immutable sequence, whose
     missing items read `r8.missing`.
 
-    `==` compares two of them, where two missing items are equal, a `NaN` included; a
-    list, a tuple, an array, or a number raises `TypeError`. `np.asarray(x)` reads numbers
-    without a copy, integers in 32 bits, for arithmetic, which a `Vec` has not. A `NaN`
-    reads as `r8.missing` here and as `nan` in the array; a column with another missing
-    item raises `BufferError`."""
+    `==` compares two of them, where two missing items are equal, and two `nan`; a list,
+    a tuple, an array, or a number raises `TypeError`. `np.asarray(x)` reads numbers
+    without a copy, integers in 32 bits, for arithmetic, which a `Vec` has not. A column
+    with a missing item raises `BufferError`."""
 
     def __len__(self) -> int: ...
     @overload
@@ -304,6 +303,7 @@ class Table:
     ) -> Made: ...
     def rename(self, old: Sequence[str], new: Sequence[str]) -> Made: ...
     def set_levels(self, column: str, levels: Sequence[str] | None = None) -> Made: ...
+    def nan_to_missing(self, columns: Sequence[str] | None = None) -> Made: ...
     def rename_levels(
         self, column: str, old: Sequence[str], new: Sequence[str]
     ) -> Made: ...

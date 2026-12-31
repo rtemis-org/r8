@@ -4,20 +4,21 @@
 use std::hash::{Hash, Hasher};
 
 use super::Cell;
+use crate::access::is_na_real;
 use crate::hash::double_bits;
 use crate::table::owned::OwnedColumn;
 
 /// Whether the cells `a` and `b` are equal, item by item, as the fields of two values
-/// are ([`crate::equal::equal_access_but_reasons()`]): a missing item equals a missing
-/// one, a `NaN` included, and `-0.0` `0.0`. Items of two types are unequal, such as `1` of integers
-/// and `1.0` of doubles.
+/// are ([`crate::equal::equal_access()`]): a missing item equals a missing one, a `NaN` a
+/// `NaN`, and `-0.0` `0.0`. Items of two types are unequal, such as `1` of integers and
+/// `1.0` of doubles.
 pub fn equal_cells(a: &[Cell], b: &[Cell]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| equal(a, b))
 }
 
-/// Whether the cell is missing, for any reason.
+/// Whether the cell is missing, in any of its forms.
 fn is_missing(x: &Cell) -> bool {
-    matches!(x, Cell::Missing) || matches!(x, Cell::Double(x) if x.is_nan())
+    matches!(x, Cell::Missing) || matches!(x, Cell::Double(x) if is_na_real(*x))
 }
 
 fn equal(a: &Cell, b: &Cell) -> bool {
@@ -33,24 +34,24 @@ fn equal(a: &Cell, b: &Cell) -> bool {
         (Cell::Datetime(a), Cell::Datetime(b)) => a.micros == b.micros,
         (Cell::Text(a), Cell::Text(b)) => a == b,
         (Cell::Raw(a), Cell::Raw(b)) => a == b,
-        (Cell::Column(a), Cell::Column(b)) => a.equal_but_reasons(b),
+        (Cell::Column(a), Cell::Column(b)) => a == b,
         (Cell::List(a), Cell::List(b)) => equal_cells(a.items(), b.items()),
         (Cell::Map(a), Cell::Map(b)) => a.names() == b.names() && equal(a.values(), b.values()),
         (Cell::Dense(a), Cell::Dense(b)) => {
-            a.shape() == b.shape() && a.names() == b.names() && a.data().equal_but_reasons(b.data())
+            a.shape() == b.shape() && a.names() == b.names() && a.data() == b.data()
         }
         (Cell::Sparse(a), Cell::Sparse(b)) => {
             a.shape() == b.shape()
                 && a.offsets() == b.offsets()
                 && a.rows() == b.rows()
                 && a.names() == b.names()
-                && a.data().equal_but_reasons(b.data())
+                && a.data() == b.data()
         }
         (Cell::SemiStructured(a), Cell::SemiStructured(b)) => a.value() == b.value(),
         (Cell::File(a), Cell::File(b)) => a == b,
         (Cell::Directory(a), Cell::Directory(b)) => a == b,
-        (Cell::Table(a), Cell::Table(b)) => a.equal_but_reasons(b),
-        (Cell::Value(a), Cell::Value(b)) => a.equal_but_reasons(b),
+        (Cell::Table(a), Cell::Table(b)) => a == b,
+        (Cell::Value(a), Cell::Value(b)) => a == b,
         _ => false,
     }
 }
@@ -95,7 +96,8 @@ pub fn hash_column(x: &OwnedColumn, h: &mut impl Hasher) {
         OwnedColumn::Logical(x) => x.cells()[..].hash(h),
         OwnedColumn::Integer(x) | OwnedColumn::Date(x) => x[..].hash(h),
         OwnedColumn::Double(x) => {
-            // A missing item is a `NaN` of its own bits, and enters as every `NaN`.
+            // A missing item is a `NaN` of its own bits, and enters as every `NaN`: two
+            // unequal columns can have one hash.
             x.iter().for_each(|&x| double_bits(x).hash(h));
         }
         OwnedColumn::Character(text) => (0..text.len()).for_each(|i| text.get(i).hash(h)),
@@ -116,6 +118,9 @@ mod tests {
     use super::*;
     use crate::value::OwnedList;
 
+    /// The double that is a missing value.
+    const NA: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+
     fn hash(cells: &[Cell]) -> u64 {
         let mut h = DefaultHasher::new();
         hash_cells(cells, &mut h);
@@ -130,11 +135,7 @@ mod tests {
         let alike = [
             (Cell::double(0.0), Cell::double(-0.0)),
             (Cell::double(f64::NAN), Cell::double(-f64::NAN)),
-            (Cell::double(f64::NAN), Cell::Missing),
-            (
-                doubles(vec![f64::NAN]),
-                doubles(vec![f64::from_bits(crate::abi::NA_DOUBLE_BITS)]),
-            ),
+            (Cell::double(NA), Cell::Missing),
             (doubles(vec![0.0, 1.0]), doubles(vec![-0.0, 1.0])),
             (zone("Asia/Tokyo"), zone("Europe/Paris")),
             (
@@ -149,6 +150,8 @@ mod tests {
         let unlike = [
             (Cell::integer(1), Cell::double(1.0)),
             (Cell::Absent, Cell::Missing),
+            (Cell::double(f64::NAN), Cell::Missing),
+            (doubles(vec![f64::NAN]), doubles(vec![NA])),
             (doubles(vec![1.0]), doubles(vec![1.0, 1.0])),
             (list(vec![]), doubles(vec![])),
         ];

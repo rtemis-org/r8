@@ -73,7 +73,7 @@ def test_a_datetime_is_no_date() -> None:
 
 
 @pytest.mark.parametrize("held", [NA_REAL, NA_REAL.tolist()], ids=["array", "list"])
-def test_a_nan_of_any_bits_has_the_reason_nan(held: Any) -> None:
+def test_a_nan_of_any_bits_is_nan_and_no_missing_value(held: Any) -> None:
     d = struct(x=vec(kind="double", allow_missing=True))
     assert d.hash("p::S", {"x": held}) == d.hash("p::S", {"x": [float("nan")]})
     assert d.hash("p::S", {"x": held}) != d.hash("p::S", {"x": [None]})
@@ -384,7 +384,7 @@ def test_an_invalid_value_is_refused_with_each_of_its_problems() -> None:
 
 
 def test_a_message_names_a_place_and_a_value_as_python_writes_it() -> None:
-    d = struct(w=vec(kind="double"), b={"kind": "logical"})
+    d = struct(w=vec(kind="double", min=0), b={"kind": "logical"})
     for value, lines in (
         ({"w": [1.0, "a"], "b": True}, ["  `w`: 1 value at `w[1]` [type_mismatch]"]),
         ({"w": [1.0, float("nan")], "b": True}, ["    Received: nan"]),

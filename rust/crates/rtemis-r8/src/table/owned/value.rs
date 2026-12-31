@@ -6,7 +6,7 @@ use super::error::TableError;
 use super::{Error, OwnedView, Settings, Table, Worded};
 use crate::compiled::Snapshot;
 use crate::emit::Sensitive;
-use crate::equal::{equal_access, equal_access_but_reasons};
+use crate::equal::equal_access;
 use crate::hash::{HashOptions, SensitiveMode, content_hash};
 use crate::problem::Syntax;
 use crate::r8d::{self, FileRefused, R8dError};
@@ -27,14 +27,6 @@ impl Table {
     fn has_type_of(&self, other: &Table) -> bool {
         let (ty, of) = (self.table_type(), other.table_type());
         ty.name() == of.name() && ty.hash() == of.hash()
-    }
-
-    /// Whether the tables are equal where two missing cells are equal whatever their
-    /// reasons ([`equal_access_but_reasons()`]), so that a `NaN` equals a missing cell.
-    /// Two such tables can have two content hashes.
-    pub fn equal_but_reasons(&self, other: &Table) -> bool {
-        let (ty, [a, b]) = (self.table_type(), [self, other].map(OwnedView::new));
-        self.has_type_of(other) && equal_access_but_reasons(ty.name(), a, b, ty)
     }
 
     /// `(table, sensitive, settings) -> hash`: the content hash of the table, `sha256:<hex>`, by

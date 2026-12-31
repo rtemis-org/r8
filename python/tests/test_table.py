@@ -61,7 +61,7 @@ def test_a_column_reads_each_kind_of_cell() -> None:
         column = t.column(name)
         assert len(column) == 3
         read = list(column)
-        # The probe's table reads each missing cell, a `NaN` included, as `None`.
+        # The probe's table reads each missing cell as `None`.
         cells = [None if r8.is_missing(x) else x for x in VALUE[name]]
         assert [type(x) for x in read] == [type(x) for x in cells]
         assert repr(read) == repr(cells)
