@@ -320,7 +320,7 @@ def test_nan_to_missing_takes_columns_or_every_column_of_doubles(
     assert not isinstance(y, Labs)
     assert list(y["ratio"]) == [0.5, r8.missing, r8.missing]
     x.nan_to_missing()
-    assert "The result is a raven: its columns `age` and `crp` can hold" in messages[1]
+    assert "The result is a raven: its columns `age` and `crp` can hold" in messages[0]
     assert "`id`" in raised(r8.ValidationError, x.nan_to_missing, "id")
     raised(r8.ColumnNotFoundError, x.nan_to_missing, "bmj")
 

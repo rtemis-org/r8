@@ -401,13 +401,13 @@
         },
         "messages": [
           {
-            "code": "nan_made_missing",
-            "headline": "NaN became missing in 1 of 2 rows of `crp`.",
+            "code": "type_changed",
+            "headline": "The result is a raven: its column `crp` can hold missing values, which `tab::Labs` does not allow.",
             "suggestions": []
           },
           {
-            "code": "type_changed",
-            "headline": "The result is a raven: its column `crp` can hold missing values, which `tab::Labs` does not allow.",
+            "code": "nan_made_missing",
+            "headline": "NaN became missing in 1 of 2 rows of `crp`.",
             "suggestions": []
           }
         ]

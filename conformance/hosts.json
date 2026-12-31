@@ -184,6 +184,7 @@
             "summarize/rank:ranks-by-group": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
             "summarize/rank:ranks-of-the-table": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
             "summarize/rank:numbers-of-the-rows": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
+            "summarize/correlation:correlations-by-group": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
             "summarize/summarize:nan-in-a-group": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
             "summarize/summarize:n-unique-of-nan": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
             "summarize/summarize:nan-of-aggregates": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",

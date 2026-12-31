@@ -1437,17 +1437,19 @@ fn a_condition_that_does_not_fit_the_file_is_refused() {
 
 /// The message of a condition over a file that is read in parts counts the missing values
 /// and the `NaN` of every part.
-#[cfg(feature = "parquet")]
 #[test]
 fn a_condition_counts_missing_values_and_nan_of_every_part() {
     let dir = Dir::new("condition-nan");
-    let csv = "id,crp\n1,\n2,5\n3,NaN\n4,7\n5,-1\n6,8\n7,NaN\n8,3\n";
-    let (x, _) = read(&dir.file("x.csv", csv), None, options()).unwrap();
-    let path = grouped(&dir, "x.parquet", &x, 2);
+    let mut csv = String::from("id,crp,site\n1,,a\n2,-1,a\n");
+    csv.extend((3..400_000).map(|i| format!("{i},5,b\n")));
+    csv.push_str("400000,NaN,a\n400001,,b\n400002,-1,a\n");
+    let path = dir.file("x.csv", &csv);
+    let ty = labs_of(false, true);
+    let (x, _) = read(&path, Some(&ty), options()).unwrap();
     for text in ["nan_to_missing(crp) > 0", "nan_to_missing(sqrt(crp)) > 0"] {
         let (whole, by_filter) = x.filter(&condition(text), &Settings::default()).unwrap();
         let o = options().filter(condition(text));
-        let (y, notes) = read(&path, None, o).unwrap();
+        let (y, notes) = read(&path, Some(&ty), o).unwrap();
         assert_eq!(y, whole, "{text}");
         assert_eq!(
             notes.rows_missing,
