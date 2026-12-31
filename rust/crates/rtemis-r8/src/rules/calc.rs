@@ -2520,8 +2520,9 @@ pub enum Grouping<'g> {
     /// These groups of the rows, each with a row: the cells of a pivot
     /// ([`mod@crate::table::reshape::pivot`]).
     Given(Arc<Groups>),
-    /// No row: a summary gives each aggregate of no rows, as `r8summarize()`
-    /// of a table of no rows gives it.
+    /// No row, for a cell of a pivot that no row gives: a count and a sum are 0, and every
+    /// other aggregate is missing, a mean, a spread, and a correlation included, which are
+    /// `NaN` in a summary of a table of no rows.
     NoRows,
 }
 
@@ -2543,6 +2544,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
     let types = types.into();
     let entered = Instant::now();
     let mut timer: Option<Timer> = None;
+    let is_of_no_rows = matches!(grouping, Grouping::NoRows);
     let function = match &grouping {
         Grouping::By(_, Some(budget)) => budget.function(),
         _ if summary => "R8::summarize",
@@ -2659,7 +2661,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                         &mut done,
                     )
                 };
-                let eval = evaluated.map_err(|f| match f {
+                let mut eval = evaluated.map_err(|f| match f {
                     RowsNotEvaluated::Row(error) => {
                         if let Some(tm) = timer.as_mut() {
                             let i = tm.pending_call(at, None);
@@ -2698,6 +2700,9 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                     }
                     e => unread(e, rows),
                 })?;
+                if is_of_no_rows {
+                    eval.answers_are_missing(&calc.rows);
+                }
                 let n = if summary { eval.group_count() } else { rows };
                 // A summary of a table of no rows, without keys, is one row.
                 let n = if summary && groups.as_ref().is_some_and(|g| g.count == 0) {

@@ -407,6 +407,54 @@ fn a_pivot_states_the_cells_without_rows() {
     assert!(all.contains(expected), "{all}");
 }
 
+/// A cell of a pivot without rows is missing for an aggregate that no rows leave without an
+/// answer, which is `NaN` in a summary, and no message states it.
+#[test]
+fn a_mean_a_spread_and_a_correlation_are_missing_in_a_cell_without_rows() {
+    for (text, expected) in [
+        ("mean(a)", None),
+        ("median(a)", None),
+        ("quantile(a, 0.5)", None),
+        ("sd(a)", None),
+        ("variance(a)", None),
+        ("cor(a, c)", None),
+        ("max(a)", None),
+        ("mean(a) + 1", None),
+        ("coalesce(mean(a), 7) + sum(a)", Some(7.0)),
+        ("sum(a)", Some(0.0)),
+        ("n()", Some(0.0)),
+    ] {
+        let e = logic(text, ExprPlace::Calculation);
+        let r = Aggregate {
+            name: "r",
+            expr: &e,
+            ty: None,
+        };
+        let call = Pivot {
+            aggregates: Some(&[r]),
+            by: Some(&["b"]),
+            names_from: "g",
+            values_from: None,
+            separator: "_",
+            max_columns: 100,
+            memory_limit: MemoryLimit::Unlimited,
+            threads: 1,
+        };
+        let (made, notes) = labs().pivot(&call, None, &Settings::default()).unwrap();
+        let is_expected = |c: &OwnedColumn| {
+            (0..made.rows()).any(|i| match (c, expected) {
+                (OwnedColumn::Double(x), None) => crate::access::is_na_real(x[i]),
+                (OwnedColumn::Double(x), Some(y)) => x[i] == y,
+                (OwnedColumn::Integer(x), Some(y)) => f64::from(x[i]) == y,
+                _ => false,
+            })
+        };
+        assert!(made.columns()[1..].iter().any(is_expected), "{text}");
+        let all = messages(&notes).join("\n");
+        assert!(!all.contains("in the cell without rows"), "{text}: {all}");
+    }
+}
+
 #[test]
 fn a_calculation_outside_a_table_names_its_operation() {
     let x = ArrayValue::array(OwnedColumn::Double(vec![0.0, 1.0, 0.0].into()));

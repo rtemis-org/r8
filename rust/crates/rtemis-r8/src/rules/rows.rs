@@ -2432,6 +2432,20 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(eval)
     }
 
+    /// Makes the aggregates of `of` missing that no rows leave without an answer: a mean, a
+    /// spread, and a correlation.
+    pub(super) fn answers_are_missing(&mut self, of: &Rows) {
+        for (at, f) in aggregates_of(of) {
+            if let Found::Aggregate(
+                Op::Mean | Op::Median | Op::Quantile | Op::Sd | Op::Variance | Op::Cor,
+                ..,
+            ) = f
+            {
+                self.aggregates[at].states.fill(MISSING);
+            }
+        }
+    }
+
     /// The aggregates of `of` outside `is.na()` that keep their missing cells
     /// and whose value is missing over the table, each with the columns that
     /// it reads: the facts of the message `rule_aggregate_na`. An aggregate
