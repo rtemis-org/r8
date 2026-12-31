@@ -265,6 +265,22 @@
             "description": "c ends no lower than it starts."
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "Middle",
+        "description": "",
+        "version": 1,
+        "fields": [{"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}}, "description": ""}],
+        "rules": [{"id": "MEDIAN", "invariant": {">": [{"median": [{"val": ["x"]}]}, 0]}}, {"id": "QUANTILE", "invariant": {">": [{"quantile": [{"val": ["x"]}, 0.5]}, 0]}}]
+      },
+      {
+        "kind": "struct",
+        "name": "Tested",
+        "description": "",
+        "version": 1,
+        "fields": [{"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}}, "description": ""}],
+        "rules": [{"id": "MEAN", "invariant": {"is_nan": [{"mean": [{"val": ["x"]}]}]}}, {"id": "MEDIAN", "invariant": {"is_nan": [{"median": [{"val": ["x"]}]}]}}, {"id": "QUANTILE", "invariant": {"is_nan": [{"quantile": [{"val": ["x"]}, 0.5]}]}}, {"id": "SD", "invariant": {"is_nan": [{"sd": [{"val": ["x"]}]}]}}, {"id": "MAX", "invariant": {"is_na": [{"max": [{"val": ["x"]}]}]}}, {"id": "FIRST", "invariant": {"is_na": [{"first": [{"val": ["x"]}]}]}}, {"id": "FINITE", "invariant": {"!": [{"is_finite": [{"mean": [{"val": ["x"]}]}]}]}}]
       }
     ]
   },
@@ -650,6 +666,30 @@
           }
         ]
       }
+    },
+    {
+      "id": "median-of-a-nan",
+      "description": "The median and a quantile of numbers with a `NaN` are `NaN`, so each comparison is false.",
+      "op": "decode",
+      "type": "ns::Middle",
+      "input": {"x": [1.0, 2.0, "NaN"]},
+      "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "MEDIAN"}, {"code": "rule_violation", "path": "", "rule": "QUANTILE"}]}
+    },
+    {
+      "id": "tests-of-an-empty-vector",
+      "description": "`is_nan()` and `is_na()` ask for the answer of a calculation: the mean, the median, a quantile, and the standard deviation of no numbers are `NaN`, and the greatest and the first of none are missing.",
+      "op": "decode",
+      "type": "ns::Tested",
+      "input": {"x": []},
+      "expect": {"valid": true}
+    },
+    {
+      "id": "tests-of-numbers",
+      "description": "The same calculations of two numbers have answers.",
+      "op": "decode",
+      "type": "ns::Tested",
+      "input": {"x": [1.0, 2.0]},
+      "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "MEAN"}, {"code": "rule_violation", "path": "", "rule": "MEDIAN"}, {"code": "rule_violation", "path": "", "rule": "QUANTILE"}, {"code": "rule_violation", "path": "", "rule": "SD"}, {"code": "rule_violation", "path": "", "rule": "MAX"}, {"code": "rule_violation", "path": "", "rule": "FIRST"}, {"code": "rule_violation", "path": "", "rule": "FINITE"}]}
     }
   ]
 }

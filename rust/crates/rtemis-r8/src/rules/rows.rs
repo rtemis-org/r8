@@ -360,9 +360,9 @@ impl RowRule {
                 }
             }
         }
-        let mut compared = (compared.count > 0).then_some(compared);
-        if counts && in_operands && compared.is_none() {
-            compared = eval.compared_in_operands(&self.rows)?;
+        let mut compared = Vec::from_iter((compared.count > 0).then_some(compared));
+        if counts && in_operands {
+            compared.extend(eval.compared_in_operands(&self.rows, rows)?);
         }
         Ok(match error {
             Some(e) => Err(e),
@@ -2402,14 +2402,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             numbers_of_levels: RefCell::default(),
             changed: RefCell::default(),
         };
-        let mut found: Vec<(usize, Found<'_>)> = Vec::with_capacity(of.aggregates);
-        aggregates(&of.invariant, &mut found);
-        if let Some(w) = &of.when {
-            aggregates(w, &mut found);
-        }
-        // One within the operand of another comes before it.
-        found.sort_by_key(|(at, _)| *at);
-        for (at, f) in found {
+        for (at, f) in aggregates_of(of) {
             let started = std::time::Instant::now();
             let v = match f {
                 Found::Aggregate(op, operands, skip) => {
@@ -2449,6 +2442,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         if let Some(w) = &of.when {
             kept_missing(w, &mut found);
         }
+        // The value of one that the expression holds in several places is one value.
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|(at, _)| seen.insert(*at));
         found
             .into_iter()
             .filter(|(at, _)| {
@@ -3409,7 +3405,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 Ok(Block::Bool(out))
             }
-            Expr::IsNa(inner) => Ok(Block::Bool(match self.tested(inner, lo, hi)? {
+            Expr::IsNa(inner) => Ok(Block::Bool(match self.asked(inner, lo, hi)? {
                 Block::Bool(x) => x
                     .into_iter()
                     .map(|v| if v > NA { v } else { u8::from(v == NA) })
@@ -3448,7 +3444,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
             })),
             // A missing number is a `NaN` too, by its payload or its state.
-            Expr::IsNan(inner) => Ok(Block::Bool(match self.tested(inner, lo, hi)? {
+            Expr::IsNan(inner) => Ok(Block::Bool(match self.asked(inner, lo, hi)? {
                 Block::Number(x, states) => {
                     let nan = |x: f64| u8::from(x.is_nan() && !is_na_real(x));
                     let mut out: Vec<u8> = x.all().iter().map(|&x| nan(x)).collect();
@@ -5133,7 +5129,7 @@ fn put_cell(v: &mut Values, k: usize, b: &Block<'_, '_>, i: usize) -> Result<(),
 }
 
 /// The key of cell `i` of `b`, a cell with a value, among the distinct values
-/// of its kind: the bits of a number, with `-0` as `0`; an instant; a
+/// of its kind: the bits of a number, with `-0` as `0` and one `NaN`; an instant; a
 /// logical; or the place of a text in `texts`, which gains each new text, or
 /// the refusal of its memory.
 fn distinct_key(
@@ -5155,8 +5151,7 @@ fn distinct_key(
     } else if b.is_time() {
         b.time(i).unwrap_or(i64::MIN) as u64
     } else if b.is_number() {
-        let x = calc::number(b, i);
-        (if x == 0.0 { 0.0 } else { x }).to_bits()
+        crate::hash::double_bits(calc::number(b, i))
     } else {
         match b {
             Block::Bool(c) => u64::from(c[i]),
@@ -5279,17 +5274,26 @@ fn gathered_of(op: Op, p: f64, cells: &mut [f64]) -> f64 {
     }
 }
 
-/// The aggregates of `of` over one column, each as its operation, the
-/// column's place among `of.cells`, and `skip`, in the order in which
-/// [`Eval::with_functions`] evaluates them.
-pub(super) fn column_aggregates(of: &Rows) -> Vec<(Op, usize, bool)> {
-    let mut found: Vec<(usize, Found<'_>)> = Vec::with_capacity(of.aggregates);
+/// The aggregates and the calls of `of` with their places, in the order of their places:
+/// one within the operand of another comes before it. The compiler writes the operand of
+/// `coalesce()` and of `is_finite()` in several places of the expression, with the place
+/// of its aggregate in each: such an aggregate is one of the list.
+pub(super) fn aggregates_of(of: &Rows) -> Vec<(usize, Found<'_>)> {
+    let mut found = Vec::with_capacity(of.aggregates);
     aggregates(&of.invariant, &mut found);
     if let Some(w) = &of.when {
         aggregates(w, &mut found);
     }
     found.sort_by_key(|(at, _)| *at);
+    found.dedup_by_key(|(at, _)| *at);
     found
+}
+
+/// The aggregates of `of` over one column, each as its operation, the
+/// column's place among `of.cells`, and `skip`, in the order in which
+/// [`Eval::with_functions`] evaluates them.
+pub(super) fn column_aggregates(of: &Rows) -> Vec<(Op, usize, bool)> {
+    aggregates_of(of)
         .into_iter()
         .filter_map(|(_, f)| match f {
             Found::Aggregate(op, [Expr::Cell(k)], skip) => Some((op, *k, skip)),
@@ -5497,7 +5501,7 @@ fn cells_of(e: &Expr, out: &mut Vec<usize>) {
 }
 
 /// The aggregates and calls of `e`, with their places.
-pub(super) fn aggregates<'e>(e: &'e Expr, out: &mut Vec<(usize, Found<'e>)>) {
+fn aggregates<'e>(e: &'e Expr, out: &mut Vec<(usize, Found<'e>)>) {
     match e {
         Expr::Aggregate {
             op,

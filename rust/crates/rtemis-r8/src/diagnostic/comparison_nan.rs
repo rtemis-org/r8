@@ -63,16 +63,20 @@ impl ComparisonNan {
         (table, def, by): (A, &TableDef, &[&str]),
     ) -> Vec<ComparisonNan> {
         let of_column = |(c, name): (&Computed, &N)| {
-            let (found, first_row) = c.compared.as_ref()?;
-            let places = match found.by_group {
-                true if by.is_empty() && found.of == 1 => NanPlaces::One,
-                true => NanPlaces::Groups(first_row.and_then(|r| group_cells(table, def, by, r))),
-                false => NanPlaces::Rows,
+            let of = |(found, first_row): &(ComparedNan, Option<usize>)| {
+                let places = match found.by_group {
+                    true if by.is_empty() && found.of == 1 => NanPlaces::One,
+                    true => {
+                        NanPlaces::Groups(first_row.and_then(|r| group_cells(table, def, by, r)))
+                    }
+                    false => NanPlaces::Rows,
+                };
+                let subject = NanSubject::Column(name.as_ref().to_string());
+                ComparisonNan::new(subject, found, places)
             };
-            let subject = NanSubject::Column(name.as_ref().to_string());
-            Some(ComparisonNan::new(subject, found, places))
+            c.compared.iter().map(of).collect::<Vec<_>>()
         };
-        columns.iter().zip(names).filter_map(of_column).collect()
+        columns.iter().zip(names).flat_map(of_column).collect()
     }
 
     /// Adds the places to those of the same calculation in `all`.

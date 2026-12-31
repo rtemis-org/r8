@@ -737,6 +737,17 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         }
     }
 
+    /// The environment of the operand of `is_missing()` and `is_nan()`, which ask for the
+    /// answer of a calculation without one: `is_nan(mean(x))` of no numbers is true.
+    fn tested(&self) -> Env<'l, A> {
+        Env {
+            element: self.element.clone(),
+            outer: self.outer.clone(),
+            refuses_nan: false,
+            ..self.within()
+        }
+    }
+
     /// The element of the quantifier `depth` quantifiers out from the nearest. A rule
     /// reads the nearest one for every item, so its path holds no call.
     #[inline(always)]
@@ -1048,14 +1059,14 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             Expr::Cell(_) | Expr::Aggregate { .. } | Expr::Call { .. } => {
                 Err(Box::new(EvalError::Misplaced(Misplaced::Cell)))
             }
-            Expr::IsNa(inner) => match self.eval(inner)? {
+            Expr::IsNa(inner) => match self.tested().eval(inner)? {
                 Ok(Val::R(a, Some(ft))) if ft.is_factor() => {
                     present(Scalar::Bool(factor_is_na(a, ft)?))
                 }
                 Ok(v) => present(Scalar::Bool(missing_element(&self.scalar(v)?))),
                 Err(Absent) => present(Scalar::Bool(self.of_both(inner) != Some(State::Absent))),
             },
-            Expr::IsNan(inner) => match self.eval(inner)? {
+            Expr::IsNan(inner) => match self.tested().eval(inner)? {
                 Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
                 Err(Absent) => present(Scalar::Bool(false)),
             },
@@ -1480,7 +1491,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     _ => Reduce::new(op),
                 };
                 Some(match each_number(a, element, n, r.op, |x| r.push(x)) {
-                    Ok(true) => r.finish().map(Ok),
+                    Ok(true) => r.finish(self.refuses_nan).map(|x| match x {
+                        Scalar::Null => Err(Absent),
+                        x => Ok(x),
+                    }),
                     Ok(false) => Ok(Err(Absent)),
                     Err(e) => Err(e),
                 })
@@ -2057,9 +2071,7 @@ fn each_number<'a, A: Access<'a>>(
 
 /// `sum()`, `mean()`, `median()`, `min()`, `max()`, `sd()`, `var()`, or
 /// `quantile()` of numbers: the sum is exact, rounded once, and the mean is
-/// that sum over the count; `NaN` is the least and the greatest of numbers
-/// that hold it. All but the sum of no numbers are errors, and `sd()` and
-/// `var()` of one number.
+/// that sum over the count; each is `NaN` of numbers that hold it.
 pub(super) struct Reduce {
     op: Op,
     sum: ExactSum,
@@ -2111,22 +2123,36 @@ impl Reduce {
             _ => self.extreme = extreme(false, self.extreme, x),
         }
     }
-    pub fn finish(self) -> Result<Scalar, Failure> {
-        let no_value = |one| {
-            Box::new(EvalError::NoValue {
-                op: self.op.operator(),
-                one,
-            })
+
+    /// The value of the numbers. That of too few, such as the mean of none and the
+    /// standard deviation of one, is an error where `refuses_nan`; elsewhere it is `NaN`,
+    /// and the least and the greatest of none are missing.
+    pub fn finish(self, refuses_nan: bool) -> Result<Scalar, Failure> {
+        let fewest = match self.op {
+            Op::Sum => 0,
+            Op::Sd | Op::Variance => 2,
+            _ => 1,
         };
-        if self.n == 0 && self.op != Op::Sum {
-            return Err(no_value(false));
+        if self.n < fewest {
+            return match self.op {
+                op if refuses_nan => Err(Box::new(EvalError::NoValue {
+                    op: op.operator(),
+                    one: self.n == 1,
+                })),
+                Op::Min | Op::Max => Ok(Scalar::Null),
+                _ => Ok(Scalar::Num(f64::NAN)),
+            };
+        }
+        // The selection of a median and a quantile takes numbers that have an order.
+        if self.values.iter().any(|x| x.is_nan()) {
+            return Ok(Scalar::Num(f64::NAN));
         }
         Ok(Scalar::Num(match self.op {
             Op::Sum => self.sum.value(),
             Op::Mean => self.sum.mean(self.n),
             Op::Median => median(&mut { self.values }),
-            Op::Sd => sd(&self.values).ok_or_else(|| no_value(true))?,
-            Op::Variance => variance(&self.values).ok_or_else(|| no_value(true))?,
+            Op::Sd => sd(&self.values).unwrap_or(f64::NAN),
+            Op::Variance => variance(&self.values).unwrap_or(f64::NAN),
             Op::Quantile => quantile7(&mut { self.values }, self.p),
             _ => self.extreme,
         }))
@@ -2474,7 +2500,8 @@ pub(super) fn integer_error(x: f64) -> Option<Undefined> {
 }
 
 /// `op` of the operands `a`. An operation on numbers without a value, such as
-/// `0 / 0`, is an error where `refuses_nan`, and `NaN` elsewhere.
+/// `0 / 0`, is an error where `refuses_nan`, and `NaN` elsewhere; so is a choice of an
+/// item among none, which is missing elsewhere.
 fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
     let bool_ = |b: bool| Ok(Scalar::Bool(b));
     let undefined = |cause: Undefined| match refuses_nan {
@@ -2514,7 +2541,7 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
             for x in xs {
                 r.push(want_element(x, op)?);
             }
-            r.finish()
+            r.finish(refuses_nan)
         }
         Op::Quantile if matches!(a[0], Scalar::Array(_)) => {
             let Scalar::Array(xs) = &a[0] else {
@@ -2524,7 +2551,7 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
             for x in xs {
                 r.push(want_element(x, op)?);
             }
-            r.finish()
+            r.finish(refuses_nan)
         }
         Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile => {
             Err(operand_error(op.operator(), Takes::NumberArray, &a[0]))
@@ -2596,12 +2623,14 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
                     } else {
                         xs.last()
                     };
-                    x.cloned().ok_or_else(|| {
-                        Box::new(EvalError::NoValue {
+                    match x {
+                        Some(x) => Ok(x.clone()),
+                        None if !refuses_nan => Ok(Scalar::Null),
+                        None => Err(Box::new(EvalError::NoValue {
                             op: op.operator(),
                             one: false,
-                        })
-                    })
+                        })),
+                    }
                 }
             }
         }

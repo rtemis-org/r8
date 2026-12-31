@@ -102,7 +102,7 @@ fn a_computed_column_has_the_cells_of_its_kind() {
     let column = |kind, data, zone: Option<&str>| {
         let computed = Computed {
             nan: None,
-            compared: None,
+            compared: Vec::new(),
             kind,
             unit: None,
             data: Some(data),
@@ -157,7 +157,7 @@ fn a_computed_date_beyond_an_i32_is_refused() {
     for days in [i64::from(i32::MIN), i64::from(i32::MAX) + 1] {
         let computed = Computed {
             nan: None,
-            compared: None,
+            compared: Vec::new(),
             kind: Kind::Date,
             unit: None,
             data: Some(Data::Date(vec![None, Some(days)])),
@@ -184,7 +184,7 @@ fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
     let column = |(kind, data), ty| {
         let computed = Computed {
             nan: None,
-            compared: None,
+            compared: Vec::new(),
             kind,
             unit: None,
             data: Some(data),

@@ -2426,6 +2426,11 @@ impl Compiler<'_> {
         // value; `min()` and `max()` of several operands compare it with
         // others.
         if code == Op::Cor {
+            if skip {
+                for (x, of) in args.iter().zip(&parts).take(2) {
+                    self.note_double(x, of);
+                }
+            }
             return self.correlation(parts, &args, (written, skip), path);
         }
         if !many && code != Op::N && !has_value_of_each_row(&parts[0].0) {
@@ -2572,7 +2577,18 @@ impl Compiler<'_> {
         } else {
             let mut unit = unit_of(&parts[0].1).map(str::to_string);
             for (i, (_, t)) in parts.iter().enumerate() {
-                self.expect_number(t, &format!("{path}/{i}"), || expr(args[i]));
+                let path_i = format!("{path}/{i}");
+                if !many && matches!(t, Ty::Date | Ty::Posixct | Ty::Civil) {
+                    self.error(
+                        "rule_type",
+                        &path_i,
+                        Fault::required(Shape::Operand, expr(args[i]), "must be", "a number")
+                            .found(t)
+                            .hint(phrase![op, " takes numbers"]),
+                    );
+                } else {
+                    self.expect_number(t, &path_i, || expr(args[i]));
+                }
                 let a = Ty::Number {
                     unit: unit.clone(),
                     exact: true,

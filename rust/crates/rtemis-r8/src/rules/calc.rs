@@ -162,9 +162,10 @@ pub struct Computed {
     /// The cells of the column that are `NaN` through an operation of the expression, for
     /// the message `calculation_nan`.
     pub nan: Option<NanFound>,
-    /// Where a comparison of the expression met a `NaN`, for the message `comparison_nan`,
-    /// with the first row of the first group for places that are groups.
-    pub compared: Option<(ComparedNan, Option<usize>)>,
+    /// Where a comparison of the expression met a `NaN`, for the messages `comparison_nan`,
+    /// one for the expression and one for each of its aggregates, with the first row of the
+    /// first group for places that are groups.
+    pub compared: Vec<(ComparedNan, Option<usize>)>,
 }
 
 /// The places where an operation of an expression gives `NaN` of operands that are not.
@@ -2763,7 +2764,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                 };
                 let compared = match error {
                     None => eval.compared_with_nan(&calc.rows, n),
-                    Some(_) => Ok(None),
+                    Some(_) => Ok(Vec::new()),
                 };
                 let compared = compared.map_err(|e| unread(e, rows))?;
                 eval.set_over_groups(false);
@@ -2811,10 +2812,11 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                     guarded: super::guarded::guarded(exprs[at], found.cause).map(Box::new),
                     found,
                 });
-                let compared = compared.map(|x| {
+                let with_row = |x: ComparedNan| {
                     let first_row = first_row_of(x.first).filter(|_| x.by_group);
                     (x, first_row)
-                });
+                };
+                let compared = compared.into_iter().map(with_row).collect();
                 columns.push(Computed {
                     nan,
                     compared,
@@ -3137,7 +3139,8 @@ fn in_zone(ty: FieldType, zone: &Option<Box<str>>) -> FieldType {
     }
 }
 
-/// Adds the calls and the aggregates of `e` to `w`.
+/// Adds the calls and the aggregates of `e` to `w`, each once: the compiler writes an
+/// operand of `coalesce()` and of `is_finite()` in several places.
 fn work(e: &Expr, w: &mut ExprWork) {
     match e {
         Expr::Call {
@@ -3145,7 +3148,7 @@ fn work(e: &Expr, w: &mut ExprWork) {
             args,
             at: slot,
             ..
-        } => {
+        } if !w.call_slots.contains(slot) => {
             let at = w.calls.len();
             w.calls.push(function.clone());
             w.call_reads_aggregate.push(false);
@@ -3163,7 +3166,7 @@ fn work(e: &Expr, w: &mut ExprWork) {
             operands,
             at: slot,
             ..
-        } => {
+        } if !w.aggregate_slots.contains(slot) => {
             w.aggregates += 1;
             w.aggregate_slots.push(*slot);
             if matches!(op, Op::Sum | Op::Mean | Op::Min | Op::Max)

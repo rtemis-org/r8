@@ -50,8 +50,9 @@ pub struct Chosen {
     pub na_aggregates: Vec<AggregateNa>,
     /// The rows where the rule is missing, `None` where it is in none.
     pub missing: Option<MissingRows>,
-    /// The rows where a comparison of the rule met a `NaN`.
-    pub compared: Option<ComparedNan>,
+    /// The rows where a comparison of the rule met a `NaN`, for the rule's own comparisons
+    /// and for those of each aggregate that it reads.
+    pub compared: Vec<ComparedNan>,
 }
 
 impl Chosen {
@@ -142,20 +143,24 @@ impl RowsNote {
     }
 
     /// The note of one condition over the rows of both notes, each of another part of them:
-    /// the rows of `more` in which the condition is missing are added.
+    /// the rows of `more` in which the condition is missing are added, by each cause.
     pub fn joined(mut self, more: RowsNote) -> RowsNote {
         if let (RowsNote::Missing(m), RowsNote::Missing(more)) = (&mut self, more) {
             m.missing.count += more.missing.count;
             m.rows += more.rows;
-            let columns = &mut m.missing.columns;
-            for (name, n) in more.missing.columns {
-                match columns.iter_mut().find(|(c, _)| *c == name) {
-                    Some((_, count)) => *count += n,
-                    None => columns.push((name, n)),
-                }
-            }
+            m.missing.calculated_nan += more.missing.calculated_nan;
             let order = reads(&m.condition);
-            columns.sort_by_key(|(name, _)| order.iter().position(|c| c == name));
+            let add = |columns: &mut Vec<(String, u64)>, more: Vec<(String, u64)>| {
+                for (name, n) in more {
+                    match columns.iter_mut().find(|(c, _)| *c == name) {
+                        Some((_, count)) => *count += n,
+                        None => columns.push((name, n)),
+                    }
+                }
+                columns.sort_by_key(|(name, _)| order.iter().position(|c| c == name));
+            };
+            add(&mut m.missing.columns, more.missing.columns);
+            add(&mut m.missing.nan, more.missing.nan);
         }
         self
     }
@@ -326,7 +331,7 @@ mod tests {
             rows: vec![3],
             na_aggregates: vec![mean("a")],
             missing: missing.clone(),
-            compared: None,
+            compared: Vec::new(),
         });
         assert_eq!(rows, [3]);
         let Some(RowsNote::Aggregates(m)) = note else {
@@ -337,7 +342,7 @@ mod tests {
             rows: vec![3],
             na_aggregates: Vec::new(),
             missing,
-            compared: None,
+            compared: Vec::new(),
         });
         let Some(RowsNote::Missing(m)) = note else {
             panic!("{note:?}")

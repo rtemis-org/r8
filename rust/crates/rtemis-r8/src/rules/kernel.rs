@@ -525,11 +525,13 @@ fn integers(out: &mut [f64], a: &[i32]) -> Marks {
     }
 }
 
-/// Whether a value of `x` other than `NaN` is not whole or is outside R's
-/// integers, which the evaluation by blocks makes an error of its row.
+/// Whether a value of `x` other than R's missing double is not whole, is outside R's
+/// integers, or is `NaN`, which the evaluation by blocks makes an error of its row.
 fn not_integers(x: &[f64]) -> bool {
     x.iter().fold(false, |z, &v| {
-        z | (v.abs() > super::eval::INTEGER_MAX) | (v.is_finite() & (v.fract() != 0.0))
+        z | (v.abs() > super::eval::INTEGER_MAX)
+            | (v.is_finite() & (v.fract() != 0.0))
+            | (v.is_nan() & !is_na_real(v))
     })
 }
 

@@ -151,7 +151,7 @@ no \code{na.rm}.
 \code{median()}, \code{quantile()}, \code{sd()}, and \code{var()} are \code{NaN}, with the message
 \code{calculation_nan}, and so are \code{sd()} and \code{var()} of one cell, and \code{cor()} of fewer than
 two rows or of a column whose numbers are all equal. \code{min()}, \code{max()}, \code{first()},
-\code{last()}, and the median of no dates are missing.
+and \code{last()} are missing.
 }
 }
 

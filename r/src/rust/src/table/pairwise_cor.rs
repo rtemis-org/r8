@@ -9,7 +9,9 @@ use extendr_api::{Result, SEXP};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::correlation::Coefficient;
-use rtemis_r8::table::correlation::pairwise::{NoPairs, RESULT, pairwise, result_facts};
+use rtemis_r8::table::correlation::pairwise::{
+    NoPairs, RESULT, nan_result, pairwise, result_facts,
+};
 
 use super::{
     Held, call_threads, column_positions, columns_refusal, computed_table, keys_at, memory_refused,
@@ -112,6 +114,8 @@ fn correlated(
     if let Some(share) = budget.share() {
         crate::conversion::note_memory_share(share);
     }
+    let nan = nan_result(&pairs, &names).into_iter().collect();
+    crate::conversion::note_nan(PAIRWISE_COR.name, nan);
     let named = |of: fn(&rtemis_r8::table::correlation::pairwise::Pair) -> usize| -> Robj {
         let names: Vec<&str> = pairs.iter().map(|p| names[of(p)]).collect();
         unsafe { Robj::from_sexp(crate::value::strings(&names)) }

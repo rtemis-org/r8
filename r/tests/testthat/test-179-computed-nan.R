@@ -246,6 +246,9 @@ test_that("an expression over a table takes a NaN as missing where R does", {
   expect_identical(c(s$m, s$k), c(1, 2))
   m <- computed_nan(r8map(x, calc(mean(each("crp"), na.rm = TRUE)), by = "g"))
   expect_identical(kinds(m$crp), c("value", "NaN"))
+  pairs <- Raven(x = c(1, 2, NaN, 4), y = c(1, 2, 3, NaN))
+  s <- r8summarize(pairs, calcs(r = cor(x, y, na.rm = TRUE)))
+  expect_equal(s$r, 1)
   p <- r8pivot(
     x[c("g", "crp")],
     "g",

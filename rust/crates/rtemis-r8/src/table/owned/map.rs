@@ -119,7 +119,7 @@ impl Table {
             match Items::calculated(&e, &values, sensitive, settings) {
                 Ok((made, n)) if refused.is_empty() => {
                     left_out.extend(n.items_missing.into_iter().map(|x| (x, of.clone())));
-                    let compared = n.comparisons_nan.into_iter().next();
+                    let compared = n.comparisons_nan.into_iter();
                     notes
                         .comparisons_nan
                         .extend(compared.map(|x| ComparisonNan {

@@ -209,9 +209,132 @@ fn a_summary_states_its_groups_and_the_rows_that_it_leaves_out() {
         ),
         ("mean(c, skip_missing = true)", ""),
         ("n_distinct(a / b)", ""),
+        // The cause is that of the cell chosen, and of the rows that a correlation keeps.
+        (
+            "first(if a > 0 { missing } else { sqrt(c) }, skip_missing = true)",
+            "`r` is NaN: the square root of a negative number.",
+        ),
+        (
+            "last(if a == 0 { sqrt(c) } else { missing }, skip_missing = true)",
+            "`r` is NaN: the square root of a negative number.",
+        ),
+        ("first(if a > 0 { missing } else { sqrt(c) })", ""),
+        (
+            "cor(if a > 1 { c } else { missing }, if a == 3 { b } else { missing }, skip_missing = true)",
+            "`r` is NaN: a correlation of fewer than two rows, or of a column whose numbers are all equal.",
+        ),
     ] {
         assert_eq!(first(text), expected, "{text}");
     }
+}
+
+/// Each condition has a message of its own, with its rows, and one whose value no result
+/// reads has none.
+#[test]
+fn each_condition_that_a_result_reads_states_its_comparisons() {
+    let of = |text: &str| {
+        let line = |m: String| m.lines().next().unwrap_or_default().to_string();
+        let all = summarized(text, &[]).into_iter().map(line);
+        let all: Vec<_> = all.map(|x| x.replace(" [comparison_nan]", "")).collect();
+        all.join("\n")
+    };
+    let ratio =
+        "The calculation of `r` compared NaN in 2 of 8 rows, first in row 4: division of 0 by 0.";
+    let cell = "The calculation of `r` compared NaN in 1 of 8 rows, in row 2.";
+    for (text, expected) in [
+        (
+            "count(c > 1) + count(a / b > 1)",
+            format!("{cell}\n{ratio}"),
+        ),
+        (
+            "count(a / b > 1) + count(c > 1)",
+            format!("{ratio}\n{cell}"),
+        ),
+        (
+            "if n() > 1 { count(c > 1) } else { count(a / b > 1) }",
+            cell.into(),
+        ),
+        ("if n() > 100 { count(c > 1) } else { 0 }", String::new()),
+        (
+            "if n() > 100 { 0 } else if n() > 1 { 1 } else { count(c > 1) }",
+            String::new(),
+        ),
+        ("n() > 100 && count(c > 1) > 0", String::new()),
+        ("count(c > 1) > 0 || n() > 1", String::new()),
+        ("n() > 1 && count(c > 1) > 0", cell.into()),
+        (
+            "mean(a - (if n() > 1 { count(c > 1) } else { 0 }))",
+            cell.into(),
+        ),
+        (
+            "mean(if n() > 1 { a } else { a - count(c > 1) })",
+            String::new(),
+        ),
+        (
+            "mean(c) > 1 || count(a / b > 1) > 100",
+            format!("The calculation of `r` compared NaN.\n{ratio}"),
+        ),
+    ] {
+        assert_eq!(of(text), expected, "{text}");
+    }
+}
+
+/// `as_integer()` refuses `NaN` within a longer calculation too, and counts the same rows
+/// on each number of threads.
+#[test]
+fn as_integer_refuses_nan_in_every_calculation() {
+    for text in [
+        "as_integer(c)",
+        "as_integer(c) + 1.0",
+        "as_integer(a / b) * 2.0",
+    ] {
+        assert!(assigned(text, None).is_err(), "{text}");
+    }
+    let mut cells = vec![1.0; 200_000];
+    (cells[99_999], cells[100_000]) = (NAN, 1.5);
+    let names = Arc::new(ColumnNames::from_iter(["x"]));
+    let mut metadata = TableMetadata::builder(1);
+    metadata.push(None, Default::default());
+    let x = vec![OwnedColumn::Double(cells.into())];
+    let x = Table::new(200_000, names, x, Arc::new(metadata.finish())).unwrap();
+    let e = logic("as_integer(x) + 1.0", ExprPlace::Calculation);
+    let refused = |threads: usize| {
+        let r = Assignment {
+            column: "r",
+            values: Values::Expr(&e),
+            ty: None,
+        };
+        let settings = Settings {
+            threads,
+            ..Settings::default()
+        };
+        let why = x.assign(&[r], &[], &settings).unwrap_err();
+        why.diagnostic(&Neutral).render(&Neutral)
+    };
+    assert!(refused(1).contains("in 2 rows"), "{}", refused(1));
+    assert_eq!(refused(1), refused(2));
+}
+
+#[test]
+fn a_distinct_nan_is_one_value_whatever_its_bits() {
+    let nan = [
+        0x7ff8_0000_0000_0000,
+        0xfff8_0000_0000_0000,
+        0x7ff8_0000_0000_0012,
+    ];
+    let x = OwnedColumn::Double(nan.map(f64::from_bits).to_vec().into());
+    let names = Arc::new(ColumnNames::from_iter(["x"]));
+    let mut metadata = TableMetadata::builder(1);
+    metadata.push(None, Default::default());
+    let x = Table::new(3, names, vec![x], Arc::new(metadata.finish())).unwrap();
+    let e = logic("n_distinct(x)", ExprPlace::Calculation);
+    let r = Aggregate {
+        name: "r",
+        expr: &e,
+        ty: None,
+    };
+    let (made, _) = x.summarize(&[r], &[], &Settings::default()).unwrap();
+    assert_eq!(made.columns()[0], OwnedColumn::Integer(vec![1].into()));
 }
 
 #[test]

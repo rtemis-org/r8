@@ -1178,6 +1178,13 @@ test_that("r8pairwise_cor() gives R's correlation of each pair of columns", {
   expect_identical(is.na(every$correlation), c(FALSE, TRUE, TRUE))
   expect_identical(every$n_used, c(50L, 50L, 50L))
   expect_identical(r8pairwise_cor(x, names, n_threads = 1L), every)
+  equal <- r8to_raven(data.frame(x = c(1, 1), y = c(2, 3)))
+  m <- expect_message(
+    made <- r8pairwise_cor(equal, c("x", "y")),
+    class = "r8_info_calculation_nan"
+  )
+  expect_match(conditionMessage(m), "`correlation` is NaN", fixed = TRUE)
+  expect_true(is.nan(made$correlation))
   marked <- r8set(x, sensitive = c(a = TRUE))
   expect_identical(
     r8columns(r8pairwise_cor(marked, names))$sensitive,

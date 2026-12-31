@@ -1435,6 +1435,30 @@ fn a_condition_that_does_not_fit_the_file_is_refused() {
     }
 }
 
+/// The message of a condition over a file that is read in parts counts the missing values
+/// and the `NaN` of every part.
+#[cfg(feature = "parquet")]
+#[test]
+fn a_condition_counts_missing_values_and_nan_of_every_part() {
+    let dir = Dir::new("condition-nan");
+    let csv = "id,crp\n1,\n2,5\n3,NaN\n4,7\n5,-1\n6,8\n7,NaN\n8,3\n";
+    let (x, _) = read(&dir.file("x.csv", csv), None, options()).unwrap();
+    let path = grouped(&dir, "x.parquet", &x, 2);
+    for text in ["nan_to_missing(crp) > 0", "nan_to_missing(sqrt(crp)) > 0"] {
+        let (whole, by_filter) = x.filter(&condition(text), &Settings::default()).unwrap();
+        let o = options().filter(condition(text));
+        let (y, notes) = read(&path, None, o).unwrap();
+        assert_eq!(y, whole, "{text}");
+        assert_eq!(
+            notes.rows_missing,
+            by_filter
+                .rows_missing
+                .map(|n| n.of_read("R8::read_table", 0)),
+            "{text}"
+        );
+    }
+}
+
 /// A group that the statistics exclude stays unread, also one that holds a missing cell:
 /// the table is that of the whole read, and the count of the rows whose condition is
 /// missing covers the rows that were read.

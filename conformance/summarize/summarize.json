@@ -5,6 +5,7 @@
     "$ir": 1,
     "namespace": "ns",
     "types": [
+      {"kind": "table", "name": "Sizes", "description": "", "version": 1, "columns": [{"name": "sex", "type": {"kind": "character"}, "description": ""}, {"name": "weight", "type": {"kind": "double"}, "description": ""}, {"name": "height", "type": {"kind": "double"}, "description": ""}, {"name": "sbp", "type": {"kind": "double", "allow_missing": true}, "description": ""}]},
       {
         "kind": "table",
         "name": "Visits",
@@ -12275,6 +12276,73 @@
               3.0
             ]
           }
+        }
+      }
+    },
+    {
+      "id": "copied-aggregates-of-the-table",
+      "description": "`coalesce()` and `is_finite()` read their operand more than once: its aggregate is one value, and those before, between, and after it keep their own.",
+      "op": "summarize",
+      "type": "ns::Sizes",
+      "input": {"$length": 5, "sex": ["F", "M", "F", "M", "F"], "weight": [60.0, 80.0, 62.0, 84.0, 70.0], "height": [1.5, 2.0, 1.75, 1.5, 2.0], "sbp": [null, 120.0, 130.0, null, null]},
+      "options": {
+        "entries": [
+          {"name": "before", "expr": {"+": [{"coalesce": [{"mean": [{"na_rm": [{"val": ["sbp"]}]}]}, 0.0]}, {"max": [{"val": ["weight"]}]}]}},
+          {"name": "between", "expr": {"-": [{"+": [{"min": [{"val": ["weight"]}]}, {"coalesce": [{"mean": [{"val": ["weight"]}]}, 0.0]}]}, {"max": [{"val": ["height"]}]}]}},
+          {"name": "after", "expr": {"+": [{"max": [{"val": ["weight"]}]}, {"coalesce": [{"sum": [{"val": ["weight"]}]}, 0.0]}]}},
+          {"name": "missing", "expr": {"+": [{"coalesce": [{"mean": [{"val": ["sbp"]}]}, 0.0]}, {"median": [{"val": ["weight"]}]}]}},
+          {"name": "chain", "expr": {"+": [{"coalesce": [{"max": [{"val": ["sbp"]}]}, {"min": [{"val": ["sbp"]}]}, {"sum": [{"val": ["height"]}]}]}, {"sum": [{"val": ["weight"]}]}]}},
+          {"name": "finite", "expr": {"if": [{"is_finite": [{"mean": [{"val": ["weight"]}]}]}, {"max": [{"val": ["height"]}]}, {"min": [{"val": ["height"]}]}]}},
+          {"name": "not_finite", "expr": {"if": [{"is_finite": [{"/": [{"sum": [{"val": ["weight"]}]}, {"-": [{"n": []}, {"n": []}]}]}]}, {"mean": [{"val": ["height"]}]}, {"sum": [{"val": ["height"]}]}]}},
+          {"name": "both", "expr": {"+": [{"if": [{"is_finite": [{"min": [{"val": ["weight"]}]}]}, {"max": [{"val": ["weight"]}]}, 0.0]}, {"coalesce": [{"min": [{"val": ["weight"]}]}, 0.0]}]}}
+        ]
+      },
+      "expect": {
+        "types": {"before": "double or missing", "between": "double or missing", "after": "double or missing", "missing": "double or missing", "chain": "double or missing", "finite": "double or missing", "not_finite": "double or missing", "both": "double or missing"},
+        "columns": {
+          "before": {"kind": "double", "cells": [209.0]},
+          "between": {"kind": "double", "cells": [129.2]},
+          "after": {"kind": "double", "cells": [440.0]},
+          "missing": {"kind": "double", "cells": [70.0]},
+          "chain": {"kind": "double", "cells": [364.75]},
+          "finite": {"kind": "double", "cells": [2.0]},
+          "not_finite": {"kind": "double", "cells": [8.75]},
+          "both": {"kind": "double", "cells": [144.0]}
+        }
+      }
+    },
+    {
+      "id": "copied-aggregates-by-group",
+      "description": "The aggregates of the operands of `coalesce()` and `is_finite()`, and those beside them, in each group.",
+      "op": "summarize",
+      "type": "ns::Sizes",
+      "input": {"$length": 5, "sex": ["F", "M", "F", "M", "F"], "weight": [60.0, 80.0, 62.0, 84.0, 70.0], "height": [1.5, 2.0, 1.75, 1.5, 2.0], "sbp": [null, 120.0, 130.0, null, null]},
+      "options": {
+        "by": ["sex"],
+        "entries": [
+          {"name": "before", "expr": {"+": [{"coalesce": [{"mean": [{"na_rm": [{"val": ["sbp"]}]}]}, 0.0]}, {"max": [{"val": ["weight"]}]}]}},
+          {"name": "between", "expr": {"-": [{"+": [{"min": [{"val": ["weight"]}]}, {"coalesce": [{"mean": [{"val": ["weight"]}]}, 0.0]}]}, {"max": [{"val": ["height"]}]}]}},
+          {"name": "after", "expr": {"+": [{"max": [{"val": ["weight"]}]}, {"coalesce": [{"sum": [{"val": ["weight"]}]}, 0.0]}]}},
+          {"name": "missing", "expr": {"+": [{"coalesce": [{"mean": [{"val": ["sbp"]}]}, 0.0]}, {"median": [{"val": ["weight"]}]}]}},
+          {"name": "chain", "expr": {"+": [{"coalesce": [{"max": [{"val": ["sbp"]}]}, {"min": [{"val": ["sbp"]}]}, {"sum": [{"val": ["height"]}]}]}, {"sum": [{"val": ["weight"]}]}]}},
+          {"name": "finite", "expr": {"if": [{"is_finite": [{"mean": [{"val": ["weight"]}]}]}, {"max": [{"val": ["height"]}]}, {"min": [{"val": ["height"]}]}]}},
+          {"name": "not_finite", "expr": {"if": [{"is_finite": [{"/": [{"sum": [{"val": ["weight"]}]}, {"-": [{"n": []}, {"n": []}]}]}]}, {"mean": [{"val": ["height"]}]}, {"sum": [{"val": ["height"]}]}]}},
+          {"name": "both", "expr": {"+": [{"if": [{"is_finite": [{"min": [{"val": ["weight"]}]}]}, {"max": [{"val": ["weight"]}]}, 0.0]}, {"coalesce": [{"min": [{"val": ["weight"]}]}, 0.0]}]}}
+        ]
+      },
+      "expect": {
+        "keys": {"sex": {"cells": ["F", "M"]}},
+        "first": [0, 1],
+        "types": {"sex": "character", "before": "double or missing", "between": "double or missing", "after": "double or missing", "missing": "double or missing", "chain": "double or missing", "finite": "double or missing", "not_finite": "double or missing", "both": "double or missing"},
+        "columns": {
+          "before": {"kind": "double", "cells": [200.0, 204.0]},
+          "between": {"kind": "double", "cells": [122.0, 160.0]},
+          "after": {"kind": "double", "cells": [262.0, 248.0]},
+          "missing": {"kind": "double", "cells": [62.0, 82.0]},
+          "chain": {"kind": "double", "cells": [197.25, 167.5]},
+          "finite": {"kind": "double", "cells": [2.0, 2.0]},
+          "not_finite": {"kind": "double", "cells": [5.25, 3.5]},
+          "both": {"kind": "double", "cells": [130.0, 164.0]}
         }
       }
     }

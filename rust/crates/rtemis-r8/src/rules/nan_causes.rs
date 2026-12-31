@@ -23,11 +23,11 @@ use super::eval::Scalar;
 use super::parallel::STATES;
 use super::rows::{
     BLOCK, Block, Eval, Found, INFINITE_STATE, MISSING, NAN_STATE, OnNan, RowError,
-    RowsNotEvaluated, Values, aggregates, is_nan_value, logical_of_state, state_of_cause,
+    RowsNotEvaluated, Values, aggregates_of, is_nan_value, logical_of_state, state_of_cause,
     values_of,
 };
 use crate::access::{Access, is_na_real};
-use crate::memory::{try_collect, try_zeros};
+use crate::memory::{try_collect, try_vec, try_zeros};
 
 /// Whether an operation of `e` can give `NaN` of operands that are not, in a value of `e`.
 pub(super) fn can_be_nan(e: &Expr) -> bool {
@@ -131,6 +131,20 @@ fn cells_of_args(args: &[CallArg]) -> Vec<&Expr> {
     cells.collect()
 }
 
+/// The state of a row that an aggregate with `skip_missing` leaves out, above every other.
+const LEFT_OUT: u8 = u8::MAX;
+
+/// What the cells hold that an aggregate reads of a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Held {
+    /// Finite numbers, or cells of another kind.
+    Finite,
+    /// An infinite number.
+    Infinite,
+    /// A missing cell or a `NaN`.
+    Nothing,
+}
+
 /// Where a comparison with `NaN` decides a value: it is false, and one by `!=` true.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComparedNan {
@@ -200,8 +214,22 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         made
     }
 
-    /// The cells of `e`, the operand of `is_missing()` or `is_nan()`, which read a `NaN` as
-    /// a value where causes are traced.
+    /// The cells of `e`, the operand of `is_missing()` or `is_nan()`, which ask for the
+    /// answer of a calculation without one: it is `NaN` in a rule too.
+    pub(super) fn asked<'e>(
+        &'e self,
+        e: &'e Expr,
+        lo: usize,
+        hi: usize,
+    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
+        match self.on_nan.get() {
+            OnNan::Refuses => self.with_mode(OnNan::Computes, || self.block(e, lo, hi)),
+            _ => self.tested(e, lo, hi),
+        }
+    }
+
+    /// The cells of `e`, the operand of `nan_to_missing()`, which read a `NaN` as a value
+    /// where causes are traced.
     pub(super) fn tested<'e>(
         &'e self,
         e: &'e Expr,
@@ -263,15 +291,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 
     /// Where a comparison with `NaN` decides the values of `of`, the rows or groups `0..n`:
-    /// the first of the places of the expression itself, or else of the rows of an operand of
-    /// its first aggregate or call with one. `None` where no comparison met a `NaN`.
+    /// the places of the expression itself, and the rows of each of its aggregates and calls
+    /// whose operands hold such a comparison. Empty where no comparison met a `NaN`.
     pub(super) fn compared_with_nan(
         &self,
         of: &Rows,
         n: usize,
-    ) -> Result<Option<ComparedNan>, RowsNotEvaluated> {
+    ) -> Result<Vec<ComparedNan>, RowsNotEvaluated> {
         if !self.compares_nan.load(Ordering::Relaxed) {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let mut places = ComparedNan {
             by_group: self.over_groups.get(),
@@ -280,24 +308,48 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         self.with_mode(OnNan::Compares, || {
             self.add_compared(&[&of.invariant], 0..n, &mut places)
         })?;
+        let mut found = self.compared_in_operands(of, n)?;
         if places.count > 0 {
-            return Ok(Some(places));
+            found.insert(0, places);
         }
+        Ok(found)
+    }
+
+    /// [`Eval::compared_with_nan()`] of the operands of the aggregates and the calls alone,
+    /// of those whose value the rows or groups `0..n` read.
+    pub(super) fn compared_in_operands(
+        &self,
+        of: &Rows,
+        n: usize,
+    ) -> Result<Vec<ComparedNan>, RowsNotEvaluated> {
+        let mut is_read = vec![false; of.aggregates];
+        self.with_mode(OnNan::Computes, || {
+            for lo in (0..n).step_by(BLOCK) {
+                let hi = (lo + BLOCK).min(n);
+                self.add_read(&of.invariant, lo, &vec![true; hi - lo], &mut is_read)?;
+            }
+            Ok::<(), RowsNotEvaluated>(())
+        })?;
         let over_groups = self.over_groups.replace(false);
-        let made = self.compared_in_operands(of);
+        let made = self.compared_in_those_read(of, is_read);
         self.over_groups.set(over_groups);
         made
     }
 
-    /// [`Eval::compared_with_nan()`] of the operands of the aggregates and the calls alone.
-    pub(super) fn compared_in_operands(
+    /// [`Eval::compared_in_operands()`] of the aggregates and the calls that `is_read` marks
+    /// by their places, and of those that their operands read.
+    fn compared_in_those_read(
         &self,
         of: &Rows,
-    ) -> Result<Option<ComparedNan>, RowsNotEvaluated> {
+        mut is_read: Vec<bool>,
+    ) -> Result<Vec<ComparedNan>, RowsNotEvaluated> {
         let mut found = Vec::new();
-        aggregates(&of.invariant, &mut found);
-        for (_, f) in found {
-            let operands = match f {
+        // An aggregate within the operand of another has a place before it.
+        for (at, f) in aggregates_of(of).into_iter().rev() {
+            if !is_read[at] {
+                continue;
+            }
+            let operands: Vec<&Expr> = match f {
                 Found::Aggregate(_, operands, _) => operands.iter().collect(),
                 Found::Call(_, args, _) => cells_of_args(args),
             };
@@ -306,10 +358,80 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 self.add_compared(&operands, 0..self.rows, &mut places)
             })?;
             if places.count > 0 {
-                return Ok(Some(places));
+                found.push(places);
             }
+            self.with_mode(OnNan::Computes, || {
+                for lo in (0..self.rows).step_by(BLOCK) {
+                    let reads = vec![true; BLOCK.min(self.rows - lo)];
+                    for x in &operands {
+                        self.add_read(x, lo, &reads, &mut is_read)?;
+                    }
+                }
+                Ok::<(), RowsNotEvaluated>(())
+            })?;
         }
-        Ok(None)
+        found.reverse();
+        Ok(found)
+    }
+
+    /// Marks in `is_read`, by its place, each aggregate and call of `e` whose value one of
+    /// the rows or groups from `lo` reads, of which `reads` marks those that read `e`: a
+    /// branch that is not taken reads none, nor an operand of `&&` and `||` that another one
+    /// decides.
+    fn add_read(
+        &self,
+        e: &Expr,
+        lo: usize,
+        reads: &[bool],
+        is_read: &mut [bool],
+    ) -> Result<(), RowsNotEvaluated> {
+        if !reads.contains(&true) {
+            return Ok(());
+        }
+        let n = reads.len();
+        let answers = |x: &Expr| self.block(x, lo, lo + n)?.logicals(n);
+        let with = |reads: &[bool], keeps: &dyn Fn(usize) -> bool| -> Vec<bool> {
+            let of = reads.iter().enumerate();
+            of.map(|(i, &r)| r && keeps(i)).collect()
+        };
+        match e {
+            Expr::Aggregate { at, .. } | Expr::Call { at, .. } => is_read[*at] = true,
+            Expr::If(parts) => {
+                let mut left = reads.to_vec();
+                for pair in parts.chunks(2) {
+                    let [condition, value] = pair else {
+                        return self.add_read(&pair[0], lo, &left, is_read);
+                    };
+                    self.add_read(condition, lo, &left, is_read)?;
+                    let answers = answers(condition)?;
+                    let taken = with(&left, &|i| answers[i] == 1);
+                    self.add_read(value, lo, &taken, is_read)?;
+                    left = with(&left, &|i| answers[i] == 0);
+                }
+            }
+            Expr::And(parts) | Expr::Or(parts) => {
+                let decides = u8::from(matches!(e, Expr::Or(_)));
+                let all = parts.iter().map(answers);
+                let all: Vec<Vec<u8>> = all.collect::<Result<_, _>>()?;
+                for (k, x) in parts.iter().enumerate() {
+                    let is_open = |i: usize| {
+                        let others = all.iter().enumerate().filter(|(j, _)| *j != k);
+                        others.into_iter().all(|(_, a)| a[i] != decides)
+                    };
+                    self.add_read(x, lo, &with(reads, &is_open), is_read)?;
+                }
+            }
+            Expr::Op(_, xs) => {
+                for x in xs {
+                    self.add_read(x, lo, reads, is_read)?;
+                }
+            }
+            Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => {
+                self.add_read(x, lo, reads, is_read)?;
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     /// Adds to `places` the rows of `rows` in which a comparison with `NaN` decides the value
@@ -381,14 +503,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 
     /// For each row of the table, the cause of a `NaN` in a cell of `operands` as a state,
-    /// `MISSING` for a `NaN` that the table holds, and 0 for a row without one. `other` gets
-    /// each row in which a cell is no finite number, with whether it is infinite.
+    /// `MISSING` for a `NaN` that the table holds, 0 for a row without one, and [`LEFT_OUT`]
+    /// for a row with a missing cell where `skip`; and whether the cells of the row are
+    /// finite numbers, infinite ones, or none.
     fn states_of_rows(
         &self,
         operands: &[&Expr],
-        mut other: impl FnMut(usize, bool),
-    ) -> Result<Vec<u8>, RowsNotEvaluated> {
+        skip: bool,
+    ) -> Result<(Vec<u8>, Vec<Held>), RowsNotEvaluated> {
         let mut states: Vec<u8> = try_zeros(self.rows, STATES)?;
+        let mut held: Vec<Held> = try_vec(self.rows, Held::Finite, STATES)?;
         let over_groups = self.over_groups.replace(false);
         let made = self.with_mode(OnNan::Traces, || {
             for e in operands {
@@ -396,13 +520,21 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     crate::progress::tick_block();
                     let hi = (lo + BLOCK).min(self.rows);
                     let b = self.block(e, lo, hi)?;
-                    for (i, state) in states[lo..hi].iter_mut().enumerate() {
+                    let rows = states[lo..hi].iter_mut().zip(&mut held[lo..hi]);
+                    for (i, (state, held)) in rows.enumerate() {
                         let s = calc::cell_state(&b, i);
-                        if s != 0 || b.is_number() && !calc::number(&b, i).is_finite() {
-                            other(lo + i, s == 0 && calc::number(&b, i).is_infinite());
-                        }
+                        *held = (*held).max(match s {
+                            0 if !b.is_number() => Held::Finite,
+                            0 => match calc::number(&b, i) {
+                                x if x.is_infinite() => Held::Infinite,
+                                x if x.is_nan() => Held::Nothing,
+                                _ => Held::Finite,
+                            },
+                            _ => Held::Nothing,
+                        });
                         *state = (*state).max(match s {
                             s if s > MISSING => s,
+                            MISSING if skip => LEFT_OUT,
                             _ => u8::from(is_nan_value(&b, i)) * MISSING,
                         });
                     }
@@ -411,19 +543,20 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Ok(())
         });
         self.over_groups.set(over_groups);
-        made.map(|()| states)
+        made.map(|()| (states, held))
     }
 
     /// For each group, the cause of a `NaN` that the aggregate or the call `e` at the place
     /// `at` reads, as a state, and 0 for a group without one: that of the first row, or for
-    /// `first()` and `last()` of the row that gives the value.
+    /// `first()` and `last()` of the row that gives the value. A row that the aggregate
+    /// leaves out for a missing cell gives no cause.
     fn causes_of(&self, e: &Expr, at: usize) -> Result<Arc<Vec<u8>>, RowsNotEvaluated> {
         if let Some(known) = self.causes.borrow().get(&at) {
             return Ok(known.clone());
         }
-        let op = match e {
-            Expr::Aggregate { op, .. } => Some(*op),
-            _ => None,
+        let (op, skip) = match e {
+            Expr::Aggregate { op, skip, .. } => (Some(*op), *skip),
+            _ => (None, false),
         };
         let group = |row: usize| self.groups.as_ref().map_or(0, |g| g.ids[row] as usize);
         // The numbers of each group, and whether one is infinite.
@@ -432,16 +565,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             None => vec![self.rows],
         };
         let mut is_infinite: Vec<bool> = try_zeros(self.group_count(), STATES)?;
-        let rows = self.states_of_rows(&cells_given(e), |row, infinite| {
-            is_infinite[group(row)] |= infinite;
-            // A row of a correlation can lack both of its numbers.
-            let n = &mut numbers[group(row)];
-            *n = n.saturating_sub(usize::from(!infinite));
-        })?;
+        let (rows, held) = self.states_of_rows(&cells_given(e), skip)?;
         let mut causes: Vec<u8> = try_zeros(self.group_count(), STATES)?;
         let mut is_met: Vec<bool> = try_zeros(self.group_count(), STATES)?;
-        for (row, &s) in rows.iter().enumerate() {
+        for (row, (&s, held)) in rows.iter().zip(held).enumerate() {
             let k = group(row);
+            numbers[k] -= usize::from(held == Held::Nothing);
+            if s == LEFT_OUT {
+                continue;
+            }
+            is_infinite[k] |= held == Held::Infinite;
             match op {
                 Some(Op::First) if is_met[k] => {}
                 Some(Op::First | Op::Last) => causes[k] = s,

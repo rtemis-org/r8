@@ -1065,7 +1065,7 @@ each_call <- function(s) {
 #'   `median()`, `quantile()`, `sd()`, and `var()` are `NaN`, with the message
 #'   `calculation_nan`, and so are `sd()` and `var()` of one cell, and `cor()` of fewer than
 #'   two rows or of a column whose numbers are all equal. `min()`, `max()`, `first()`,
-#'   `last()`, and the median of no dates are missing.
+#'   and `last()` are missing.
 #'
 #' @section Typed functions:
 #' A call of a name that is no function of the dialect calls a typed function of

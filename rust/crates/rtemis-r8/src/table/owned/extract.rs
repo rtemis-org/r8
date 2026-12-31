@@ -201,15 +201,16 @@ impl Table {
             why => TableError::NotChosen(Box::new(why)),
         })?;
         let function = ExtractCall::Filter.function();
-        let compared = chosen.compared.as_ref().map(|found| {
+        let compared = chosen.compared.iter().map(|found| {
             let condition = NanSubject::Calculation(rule.clone());
             ComparisonNan::new(condition, found, NanPlaces::Rows)
         });
+        let compared = compared.collect();
         let (rows, rows_missing) =
             chosen.into_parts(function, rule, ChosenFor::Result, self.rows() as u64);
         let notes = Notes {
             rows_missing,
-            comparisons_nan: compared.into_iter().collect(),
+            comparisons_nan: compared,
             ..Notes::default()
         };
         Ok((rows, notes))

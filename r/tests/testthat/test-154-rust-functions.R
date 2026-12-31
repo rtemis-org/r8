@@ -472,7 +472,7 @@ test_that("a value whose Rust code gives a field another storage than its type i
   )
 })
 
-test_that("a value that Rust code makes with a number that its type refuses is refused", {
+test_that("a double that Rust code makes holds NaN, and a number that its type refuses is refused", {
   skip_unless_packages()
   lib <- install_test_packages()
   out <- said(
@@ -497,10 +497,10 @@ test_that("a value that Rust code makes with a number that its type refuses is r
   expect_said(
     out,
     finite = "^0.5 0.5 1.0 0.5$",
-    nan = "^error: .*value",
+    nan = "^<pkgr::Reading>.*value: NaN",
     infinity = "^<pkgr::Reading>.*value: Inf",
-    `nan of ten` = "^error: .*`j`",
-    `nan in a vector` = "^error: .*values",
+    `nan of ten` = "^<pkgr::Readings>.*j: NaN",
+    `nan in a vector` = "^Signal quotient",
     unmarked = "^1$",
     integer = "^error: .*`n`",
     integers = "^error: .*index",
@@ -508,6 +508,6 @@ test_that("a value that Rust code makes with a number that its type refuses is r
     `no part` = "^TRUE$",
     `nan of an option` = "^<pkgr::Marks>.*part: NaN",
     nested = "^0.5$",
-    `nan nested` = "^error: .*value"
+    `nan nested` = "^<pkgr::Station>.*value: NaN"
   )
 })
