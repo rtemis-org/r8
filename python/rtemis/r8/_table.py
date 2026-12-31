@@ -772,16 +772,17 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     def nan_to_missing(
         self, columns: str | Sequence[str] | None = None, *, verbosity: int = 1
-    ) -> Self:
+    ) -> Table:
         """The table where each `nan` of the columns `columns` is a missing value; without
         `columns`, that of every column of doubles::
 
             visits.nan_to_missing("ratio")
 
         A message states the number of the cells in each column. The type of each column
-        named admits missing values. A column that the class declares without
-        `allow_missing=True` and that holds a `nan` is refused, as is a column of no numbers.
-        `verbosity=0` silences the messages.
+        changed admits missing values, also where it holds no `nan`. Where the class declares
+        one of them without `allow_missing=True`, the result is of the type `R8::Raven`, and
+        a message names the column. A column of no numbers is refused. `verbosity=0` silences
+        the messages.
         """
         return _core.table_verb(
             self, "nan_to_missing", columns=columns, verbosity=verbosity

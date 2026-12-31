@@ -3811,8 +3811,10 @@ r8rename <- function(
 #' `r8set(x, calcs(crp = nan_to_missing(crp)))`.
 #'
 #' @section Tables of a declared type:
-#' The result has the type of `x`. A column that the type declares without
-#' `allow_missing = TRUE` is refused where it holds a `NaN` (`value_problems`).
+#' The result has the type of `x` where the type declares each of the columns with
+#' `allow_missing = TRUE`. Where it declares one of them without, the result is a raven,
+#' also where the column holds no `NaN`, and a message names the column
+#' (`type_changed`).
 #'
 #' @inheritSection r8filter Names of columns
 #'
@@ -3823,9 +3825,9 @@ r8rename <- function(
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param verbosity Integer [0, Inf): 0 writes no message. 1 and above write the number of
-#'   the cells changed in each column.
+#'   the cells changed in each column, and the change of the table's type.
 #'
-#' @return A table of the type of `x`.
+#' @return A table of the type of `x`, or a raven (Tables of a declared type).
 #'
 #' @seealso [r8filter()] and [calc()], whose expressions take `NaN` as R does.
 #'

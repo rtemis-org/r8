@@ -17,10 +17,10 @@ every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message. 1 and above write the number of
-the cells changed in each column.}
+the cells changed in each column, and the change of the table's type.}
 }
 \value{
-A table of the type of \code{x}.
+A table of the type of \code{x}, or a raven (Tables of a declared type).
 }
 \description{
 \code{r8nan_to_missing(x, columns)} gives a new table: \code{x} with \code{NA} for each \code{NaN} of the
@@ -43,8 +43,10 @@ In an expression over a table, \code{nan_to_missing(crp)} gives the same for one
 }
 \section{Tables of a declared type}{
 
-The result has the type of \code{x}. A column that the type declares without
-\code{allow_missing = TRUE} is refused where it holds a \code{NaN} (\code{value_problems}).
+The result has the type of \code{x} where the type declares each of the columns with
+\code{allow_missing = TRUE}. Where it declares one of them without, the result is a raven,
+also where the column holds no \code{NaN}, and a message names the column
+(\code{type_changed}).
 }
 
 \section{Names of columns}{
