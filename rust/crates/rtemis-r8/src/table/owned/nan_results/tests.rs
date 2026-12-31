@@ -315,6 +315,71 @@ fn as_integer_refuses_nan_in_every_calculation() {
     assert_eq!(refused(1), refused(2));
 }
 
+/// Where a missing cell, a `NaN`, and a number that is not whole stand among the others
+/// changes neither the refusal nor its count, on any number of threads.
+#[test]
+fn as_integer_refuses_the_same_rows_wherever_they_stand() {
+    let odd = [f64::from_bits(crate::abi::NA_DOUBLE_BITS), NAN, 1.5];
+    let orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let refused = |text: &str, cells: Vec<f64>, threads: usize| {
+        let rows = cells.len();
+        let names = Arc::new(ColumnNames::from_iter(["x"]));
+        let mut metadata = TableMetadata::builder(1);
+        metadata.push(None, Default::default());
+        let x = vec![OwnedColumn::Double(cells.into())];
+        let x = Table::new(rows, names, x, Arc::new(metadata.finish())).unwrap();
+        let e = logic(text, ExprPlace::Calculation);
+        let r = Assignment {
+            column: "r",
+            values: Values::Expr(&e),
+            ty: None,
+        };
+        let settings = Settings {
+            threads,
+            ..Settings::default()
+        };
+        let why = x.assign(&[r], &[], &settings).err()?;
+        Some(why.diagnostic(&Neutral).render(&Neutral))
+    };
+    for rows in [4_096, 4_097, 200_000] {
+        for order in orders {
+            for text in [
+                "as_integer(x)",
+                "as_double(as_integer(x))",
+                "-as_integer(x)",
+            ] {
+                for left_out in [None, Some(2)] {
+                    let mut cells = vec![1.0; rows];
+                    let places = [0, rows / 2 + 1, rows - 1];
+                    let put = |k: &usize| (Some(*k) != left_out).then(|| odd[*k]);
+                    for (at, x) in places.into_iter().zip(order.iter().map(put)) {
+                        cells[at] = x.unwrap_or(1.0);
+                    }
+                    let one = refused(text, cells.clone(), 1);
+                    let what = format!("{text}, {rows} rows, {order:?}, without {left_out:?}");
+                    let said = one.as_deref().unwrap_or("no refusal");
+                    let count = if left_out.is_none() {
+                        "in 2 rows"
+                    } else {
+                        "in 1 row."
+                    };
+                    assert!(said.contains(count), "{what}: {said}");
+                    for threads in [2, 4] {
+                        assert_eq!(refused(text, cells.clone(), threads), one, "{what}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_distinct_nan_is_one_value_whatever_its_bits() {
     let nan = [

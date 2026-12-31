@@ -195,6 +195,9 @@ impl<'a> Kernel<'a> {
                 Dst::Out => &mut *out,
             };
             let check = checked && dst == Dst::Out;
+            // The checked step writes a missing value over a `NaN`, so the values that
+            // `as_integer` refuses are found in its operand, before the step writes.
+            let mut leaves = false;
             marks = match *step {
                 Step::Two(op, a, b, _) => {
                     let (a, b) = (
@@ -203,14 +206,18 @@ impl<'a> Kernel<'a> {
                     );
                     two(op, target, a, b, check)
                 }
-                Step::One(op, a, _) => one(op, target, self.input(regs, a, dst, lo, n), check),
+                Step::One(op, a, _) => {
+                    let a = self.input(regs, a, dst, lo, n);
+                    leaves = op == One::Integer
+                        && match a {
+                            In::Many(x) => not_integers(&x[..n]),
+                            In::One(x) => not_integers(&[x]),
+                            In::Same => not_integers(target),
+                        };
+                    one(op, target, a, check)
+                }
                 Step::Integers(i, _) => integers(target, &self.integers[i][lo..lo + n]),
             };
-            let leaves = matches!(step, Step::One(One::Integer, _, _))
-                && match dst {
-                    Dst::Reg(_) => not_integers(&held[..n]),
-                    Dst::Out => not_integers(out),
-                };
             if let Dst::Reg(r) = dst {
                 regs[r] = held;
             }
