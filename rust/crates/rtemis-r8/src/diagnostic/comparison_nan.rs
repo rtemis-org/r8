@@ -65,6 +65,7 @@ impl ComparisonNan {
         let of_column = |(c, name): (&Computed, &N)| {
             let (found, first_row) = c.compared.as_ref()?;
             let places = match found.by_group {
+                true if by.is_empty() && found.of == 1 => NanPlaces::One,
                 true => NanPlaces::Groups(first_row.and_then(|r| group_cells(table, def, by, r))),
                 false => NanPlaces::Rows,
             };

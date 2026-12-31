@@ -112,18 +112,22 @@ fn numbers_near_the_limits_of_a_double_have_the_correlation_of_their_multiples()
 }
 
 #[test]
-fn a_correlation_that_does_not_exist_is_missing() {
+fn a_correlation_that_does_not_exist_is_nan() {
     use Coefficient::{Pearson, Spearman};
     for coefficient in [Pearson, Spearman] {
-        let missing = |x: &[f64], y: &[f64]| of(x, y, coefficient, false).value.is_none();
-        assert!(missing(&[], &[]));
-        assert!(missing(&[1.0], &[2.0]));
+        let none = |x: &[f64], y: &[f64]| {
+            let found = of(x, y, coefficient, false);
+            found.value.unwrap().is_nan() && found.cause == Some(Undefined::NoCorrelation)
+        };
+        assert!(none(&[], &[]));
+        assert!(none(&[1.0], &[2.0]));
         // 0.1 added 3 times and divided by 3 is another double than 0.1.
-        assert!(missing(&[0.1; 3], &[1.0, 2.0, 3.0]));
-        assert!(missing(&[1.0, 2.0, 3.0], &[0.0, -0.0, 0.0]));
+        assert!(none(&[0.1; 3], &[1.0, 2.0, 3.0]));
+        assert!(none(&[1.0, 2.0, 3.0], &[0.0, -0.0, 0.0]));
     }
     let infinite = of(&[1.0, f64::INFINITY, 2.0], &[1.0, 2.0, 3.0], Pearson, false);
     assert!(infinite.value.unwrap().is_nan());
+    assert_eq!(infinite.cause, Some(Undefined::InfiniteValues));
     // Ranks take an infinite number as the greatest.
     let ranked = of(
         &[1.0, f64::INFINITY, 2.0],
@@ -147,11 +151,12 @@ fn a_missing_cell_leaves_its_row_out_where_the_call_skips_it() {
             of(&x, &y, coefficient, false),
             Correlation {
                 value: None,
-                rows: 6
+                rows: 6,
+                cause: None
             }
         );
         let nan = of(&y, &y, coefficient, false);
-        assert!(nan.value.unwrap().is_nan());
+        assert!(nan.value.unwrap().is_nan() && nan.cause.is_none());
         // The `NaN` stays among the rows without a missing cell.
         let nan = of(&x, &y, coefficient, true);
         assert!(nan.value.unwrap().is_nan());
@@ -161,13 +166,8 @@ fn a_missing_cell_leaves_its_row_out_where_the_call_skips_it() {
         assert_eq!(of(&x, &y, coefficient, true), whole);
         assert_eq!(whole.rows, 4);
         let none = of(&[NA, 1.0], &[1.0, NA], coefficient, true);
-        assert_eq!(
-            none,
-            Correlation {
-                value: None,
-                rows: 0
-            }
-        );
+        assert!(none.value.unwrap().is_nan() && none.rows == 0);
+        assert_eq!(none.cause, Some(Undefined::NoCorrelation));
     }
 }
 
@@ -178,7 +178,7 @@ fn by_copies(x: &[f64], y: &[f64], coefficient: Coefficient) -> Option<f64> {
         .collect();
     let (x, y): (Vec<f64>, Vec<f64>) = kept.into_iter().unzip();
     let whole = |x: &[f64]| Deviations::of(x, coefficient, 1).unwrap();
-    whole(&x).with(&whole(&y))
+    Some(whole(&x).with(&whole(&y)))
 }
 
 /// `x` with a missing cell in some rows.
@@ -318,7 +318,8 @@ fn an_infinity_and_a_gap_among_many_rows_have_the_answers_of_a_few() {
             of(&x),
             Correlation {
                 value: None,
-                rows: 700
+                rows: 700,
+                cause: None
             }
         );
     }

@@ -34,6 +34,12 @@ pub enum Undefined {
     NegativePower,
     /// A calculation with infinite values that has no result, such as `Inf - Inf`.
     InfiniteValues,
+    /// A mean, a median, or a quantile of no numbers.
+    NoNumbers,
+    /// A standard deviation or a variance of fewer than two numbers.
+    TooFewNumbers,
+    /// A correlation of fewer than two rows, or of a column whose numbers are all equal.
+    NoCorrelation,
     /// An integer outside `-2147483647..=2147483647`, from `as_integer` or
     /// from a sum, difference, or product of integers.
     IntegerOverflow,
@@ -70,6 +76,9 @@ impl Undefined {
             Undefined::IntegerDivisionByZero => "integer_division_by_zero",
             Undefined::NegativePower => "negative_power",
             Undefined::InfiniteValues => "infinite_values",
+            Undefined::NoNumbers => "no_numbers",
+            Undefined::TooFewNumbers => "too_few_numbers",
+            Undefined::NoCorrelation => "no_correlation",
             Undefined::IntegerOverflow => "integer_overflow",
             Undefined::NotWhole => "not_whole",
             Undefined::NotNumber => "not_number",
@@ -94,6 +103,9 @@ impl Undefined {
             Undefined::IntegerDivisionByZero,
             Undefined::NegativePower,
             Undefined::InfiniteValues,
+            Undefined::NoNumbers,
+            Undefined::TooFewNumbers,
+            Undefined::NoCorrelation,
             Undefined::IntegerOverflow,
             Undefined::NotWhole,
             Undefined::NotNumber,
@@ -121,6 +133,11 @@ impl Undefined {
             Undefined::IntegerDivisionByZero => "the division of an integer by 0",
             Undefined::NegativePower => "a negative number to a fractional power",
             Undefined::InfiniteValues => "a calculation with an infinite value that has no result",
+            Undefined::NoNumbers => "there are no numbers to summarize",
+            Undefined::TooFewNumbers => "the spread of fewer than two numbers",
+            Undefined::NoCorrelation => {
+                "a correlation of fewer than two rows, or of a column whose numbers are all equal"
+            }
             Undefined::IntegerOverflow => {
                 "an integer outside the range from -2,147,483,647 to 2,147,483,647"
             }

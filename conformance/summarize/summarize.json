@@ -977,7 +977,7 @@
     },
     {
       "id": "summary-of-no-rows",
-      "description": "A table of no rows without keys gives one row: `n()` and `sum()` are 0, a mean is missing; with keys, no row.",
+      "description": "A table of no rows without keys gives one row: `n()` and `sum()` are 0, a mean is `NaN`; with keys, no row.",
       "op": "summarize",
       "type": "ns::Visits",
       "input": {
@@ -1047,11 +1047,14 @@
           "weight_mean": {
             "kind": "double",
             "cells": [
-              null
+              "NaN"
             ],
             "unit": "kg"
           }
-        }
+        },
+        "nan": [
+          "`weight_mean` is NaN: there are no numbers to summarize."
+        ]
       }
     },
     {
@@ -2986,7 +2989,7 @@
               0.1680977757153541,
               0.16111293748554248,
               0.27036435751250343,
-              null
+              "NaN"
             ]
           },
           "height_cv": {
@@ -2995,7 +2998,7 @@
               0.09116056881941462,
               0.32635697593225266,
               0.10878565864408424,
-              null
+              "NaN"
             ]
           }
         },
@@ -3037,6 +3040,10 @@
             ],
             "left_out": []
           }
+        ],
+        "nan": [
+          "`weight_cv` is NaN in 1 of 4 groups, in the group `ward` = a missing value: the spread of fewer than two numbers.",
+          "`height_cv` is NaN in 1 of 4 groups, in the group `ward` = a missing value: the spread of fewer than two numbers."
         ]
       }
     },
@@ -7743,7 +7750,7 @@
     },
     {
       "id": "spread-position-and-counts-by-a-factor",
-      "description": "`sd`, `var`, `quantile` (R's type 7), `n_distinct`, `na_count`, `first`, and `last` by group: `sd` and `var` of one value are missing; `n_distinct` counts the missing cells as one value, and `na_rm` leaves them out; without `na_rm`, a missing first or last cell is the value; `first` and `last` keep the operand's kind and unit.",
+      "description": "`sd`, `var`, `quantile` (R's type 7), `n_distinct`, `na_count`, `first`, and `last` by group: `sd` and `var` of one value are `NaN`; `n_distinct` counts the missing cells as one value, and `na_rm` leaves them out; without `na_rm`, a missing first or last cell is the value; `first` and `last` keep the operand's kind and unit.",
       "op": "summarize",
       "type": "ns::Visits",
       "input": {
@@ -8044,7 +8051,7 @@
               10.0,
               12.727922061357855,
               18.384776310850235,
-              null
+              "NaN"
             ],
             "unit": "kg"
           },
@@ -8054,7 +8061,7 @@
               100.0,
               162.0,
               338.0,
-              null
+              "NaN"
             ]
           },
           "age_q90": {
@@ -8170,7 +8177,11 @@
               "M"
             ]
           }
-        }
+        },
+        "nan": [
+          "`weight_sd` is NaN in 1 of 4 groups, in the group `ward` = a missing value: the spread of fewer than two numbers.",
+          "`weight_var` is NaN in 1 of 4 groups, in the group `ward` = a missing value: the spread of fewer than two numbers."
+        ]
       }
     },
     {
@@ -8431,7 +8442,7 @@
     },
     {
       "id": "spread-position-and-counts-of-no-rows",
-      "description": "Of no rows: `sd`, `quantile`, `first`, and `last` are missing, of the operand's kind, and `n_distinct` and `na_count` are 0.",
+      "description": "Of no rows: `sd` and `quantile` are `NaN`, `first` and `last` are missing, of the operand's kind, and `n_distinct` and `na_count` are 0.",
       "op": "summarize",
       "type": "ns::Visits",
       "input": {
@@ -8534,14 +8545,14 @@
           "weight_sd": {
             "kind": "double",
             "cells": [
-              null
+              "NaN"
             ],
             "unit": "kg"
           },
           "age_q90": {
             "kind": "double",
             "cells": [
-              null
+              "NaN"
             ],
             "unit": "year"
           },
@@ -8569,7 +8580,11 @@
               null
             ]
           }
-        }
+        },
+        "nan": [
+          "`weight_sd` is NaN: the spread of fewer than two numbers.",
+          "`age_q90` is NaN: there are no numbers to summarize."
+        ]
       }
     },
     {

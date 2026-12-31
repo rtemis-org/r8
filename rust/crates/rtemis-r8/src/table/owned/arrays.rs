@@ -115,7 +115,7 @@ impl ArrayValue {
     /// the result is `NaN` or missing ([`Notes::nan_results`]).
     ///
     /// An operation that gives a number, a text, or a date goes item by item; a summary
-    /// gives one value, which for an empty array is missing, and 0 for `sum()`; `map()` gives
+    /// gives one value, which for an empty array is 0 for `sum()`, `NaN` for `mean()`, and missing for `max()`; `map()` gives
     /// a value for each item, `range()` the smallest and the largest item, which are missing
     /// where an item is, unless `skip_missing` leaves it out, and `filter()` the items for
     /// which its condition is true; `any()` and `all()` test every item, and are missing

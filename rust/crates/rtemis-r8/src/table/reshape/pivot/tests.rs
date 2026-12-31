@@ -513,13 +513,13 @@ fn aggregates_reduce_the_rows_of_each_cell_and_a_cell_without_rows_takes_the_agg
     );
     // Every cell has rows: no cell takes the aggregates of no rows.
     assert!(none(&p).is_none());
-    // The aggregates of no rows: 0 for `n()`, missing for `mean()`.
+    // The aggregates of no rows: 0 for `n()`, `NaN` for `mean()`.
     let mut q = p.clone();
     q.absent[0] = true;
     let of_none = none(&q).expect("a cell takes it");
     assert_eq!(of_none.columns[0].data, Some(Data::Integer(vec![Some(0)])));
     match &of_none.columns[1].data {
-        Some(Data::Double(x)) => assert!(x.len() == 1 && crate::access::is_na_real(x[0])),
+        Some(Data::Double(x)) => assert!(x.len() == 1 && x[0].to_bits() == f64::NAN.to_bits()),
         other => panic!("{other:?}"),
     }
     // By `id`: the cell of patient 3 and `hba1c` has no row.
@@ -698,7 +698,7 @@ fn a_stated_type_of_a_count_or_a_sum_holds_where_a_cell_has_no_row() {
     let said = p.types.record(&RSyntax).unwrap();
     assert_eq!(
         said.headline,
-        "1 new column stores the optional form of its source's type: a cell that no row gives takes its entry's aggregate of no rows, missing for an entry other than a count or a sum."
+        "1 new column stores the optional form of its source's type: a cell that no row gives can be missing."
     );
 }
 

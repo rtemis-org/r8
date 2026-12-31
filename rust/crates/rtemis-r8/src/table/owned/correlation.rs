@@ -12,7 +12,9 @@ use crate::metadata::TableMetadata;
 use crate::rules::key_cells::key_columns;
 #[cfg(doc)]
 use crate::table::correlation::MOST_COLUMNS;
-use crate::table::correlation::pairwise::{NoPairs, PAIRS, Pair, RESULT, pairwise, result_facts};
+use crate::table::correlation::pairwise::{
+    NoPairs, PAIRS, Pair, RESULT, nan_result, pairwise, result_facts,
+};
 use crate::table::correlation::{Coefficient, ColumnsRefusal, average_ranks, rank_bytes};
 use crate::table::keys::{MISSING_KEY, double_key, integer_key, level_key};
 
@@ -56,7 +58,7 @@ impl Table {
     /// A missing cell makes a correlation missing, and otherwise a `NaN` makes it `NaN`;
     /// with `skip_missing`, each pair leaves out the rows where one of its columns has
     /// either. The correlation of fewer than two rows, or of a column whose numbers are
-    /// all equal, does not exist and is missing. An infinite number makes it `NaN` by
+    /// all equal, does not exist and is `NaN`, with a note. An infinite number makes it `NaN` by
     /// Pearson, and has a rank by Spearman.
     ///
     /// Where a column of `columns` is sensitive, so are `correlation` and `n_used`.
@@ -121,6 +123,7 @@ impl Table {
         );
         let notes = Notes {
             memory_share: budget.share(),
+            nan_results: nan_result(&found, columns).into_iter().collect(),
             ..Notes::default()
         };
         Ok((made, notes))

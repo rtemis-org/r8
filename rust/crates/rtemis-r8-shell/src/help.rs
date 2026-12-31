@@ -288,7 +288,7 @@ const HELP: [About; 35] = [
             "pairwise_cor(labs, [age, crp])",
             "labs |> pairwise_cor([age, crp])",
         ],
-        "A table with the names of the two columns, `column_x` and `column_y`, their `correlation`, from -1 to 1, and `n_used`, the number of rows that it reads. Where a column has a missing value, the correlation is missing unless `skip_missing` is `true`. A column whose numbers are all equal has no correlation, which is missing.",
+        "A table with the names of the two columns, `column_x` and `column_y`, their `correlation`, from -1 to 1, and `n_used`, the number of rows that it reads. Where a column has a missing value, the correlation is missing unless `skip_missing` is `true`. A column whose numbers are all equal has no correlation, which is NaN, and a message says so.",
     )
     .more(
         "By the ranks, and without the rows where a value is missing:",

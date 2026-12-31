@@ -1408,7 +1408,7 @@ each 1 age_mean double 55
             );
         }
         let one = "labs |> filter(id == \"p01\") |> summarize({v: sd(crp)}) |> inspect()";
-        assert!(printed(one).is_ok_and(|t| t.trim_end().ends_with("missing")));
+        assert!(printed(one).is_ok_and(|t| t.trim_end().ends_with("NaN")));
         for refused in [
             "floor_div(1, 0)",
             "as_integer(1.5)",

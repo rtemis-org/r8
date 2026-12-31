@@ -7,6 +7,7 @@ use super::{
     rank_bytes,
 };
 use crate::access::{Access, ColumnFacts};
+use crate::diagnostic::calculation_nan::{CalculationNan, NanPlaces, NanSubject};
 use crate::memory::{Budget, MemoryRefusal, bytes, try_collect, try_with_capacity};
 use crate::metadata::ColumnKind;
 use crate::progress;
@@ -58,10 +59,30 @@ pub struct Pair {
 }
 
 impl Pair {
-    /// The correlation as a cell, R's missing double where it does not exist.
+    /// The correlation as a cell, R's missing double where a cell is missing.
     pub fn value(&self) -> f64 {
         self.of.value.unwrap_or(MISSING)
     }
+}
+
+/// `(pairs, columns) -> result`: where the correlation of a pair of `columns` is `NaN` and
+/// none of its cells is.
+pub fn nan_result(pairs: &[Pair], columns: &[&str]) -> Option<CalculationNan> {
+    let mut found = (pairs.iter().enumerate()).filter_map(|(i, p)| Some((i, p, p.of.cause?)));
+    let (first, pair, cause) = found.next()?;
+    let name = |at: usize| columns[at].to_string();
+    Some(CalculationNan {
+        subject: NanSubject::Column(RESULT[2].to_string()),
+        places: NanPlaces::Pairs(name(pair.x), name(pair.y)),
+        count: 1 + found.count() as u64,
+        of: pairs.len() as u64,
+        first: first as u64,
+        cause,
+        guarded: None,
+        infinite: Vec::new(),
+        path: String::new(),
+        bound: None,
+    })
 }
 
 /// Why columns have no correlations.

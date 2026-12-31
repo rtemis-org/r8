@@ -26,10 +26,18 @@ const LEAST: f64 = f64::from_bits((1_023 - 400) << 52);
 
 /// The rows where the cells of both columns are numbers, and the extremes of each
 /// column over them.
+#[derive(Clone, Copy)]
 pub(super) struct Both {
     pub rows: usize,
     most: [f64; 2],
     least: [f64; 2],
+}
+
+impl Both {
+    /// Whether no cell is infinite.
+    pub fn is_finite(&self) -> bool {
+        self.rows == 0 || self.most.iter().chain(&self.least).all(|x| x.is_finite())
+    }
 }
 
 /// Gives `f` the cells of the two columns in parts of [`LaneSums::PART`] rows of lanes. The
@@ -114,20 +122,20 @@ fn sums<const K: usize>(
 }
 
 /// `(x, y, both) -> correlation`: the correlation of the rows of `both`, bit for bit that of
-/// their deviations, which [`super::Deviations`] holds; the inner `None` where it does not
-/// exist. The outer `None` leaves it to them: of few rows, of magnitudes whose products
+/// their deviations, which [`super::Deviations`] holds; `NaN` where it does not
+/// exist. `None` leaves it to them: of few rows, of magnitudes whose products
 /// could leave the normal doubles, an infinity among them, or of a sum whose last bit the
 /// bound on its error leaves open.
 ///
 /// The deviations are multiplied by no second power of 2: one changes no bit of a
 /// normal product, and leaves the quotient as it is.
-pub(super) fn pearson(x: &[f64], y: &[f64], both: &Both) -> Option<Option<f64>> {
+pub(super) fn pearson(x: &[f64], y: &[f64], both: &Both) -> Option<f64> {
     let largest = [0, 1].map(|k| both.most[k].abs().max(both.least[k].abs()));
     if both.rows < FEWEST || !largest.iter().all(|m| m.is_finite()) {
         return None;
     }
     if (0..2).any(|k| both.most[k] == both.least[k]) {
-        return Some(None);
+        return Some(f64::NAN);
     }
     let within = |m: &f64| (MAGNITUDES.0..MAGNITUDES.1).contains(m);
     if !largest.iter().all(within) {
@@ -154,5 +162,5 @@ pub(super) fn pearson(x: &[f64], y: &[f64], both: &Both) -> Option<Option<f64>> 
         let (a, b) = (x * by[0] - mean[0], y * by[1] - mean[1]);
         [a * a, b * b, a * b]
     });
-    Some(Some((xy? / (xx? * yy?).sqrt()).clamp(-1.0, 1.0)))
+    Some((xy? / (xx? * yy?).sqrt()).clamp(-1.0, 1.0))
 }

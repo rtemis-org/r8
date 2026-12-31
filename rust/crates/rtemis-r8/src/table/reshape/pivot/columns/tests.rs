@@ -234,7 +234,7 @@ fn an_aggregates_cell_without_rows_takes_its_aggregate_of_no_rows_in_its_storage
         Col::Doubles((0..cells).map(|c| c as f64 / 2.0).collect()),
     ];
     let na = missing();
-    // `n()` of no rows is 0, `mean()` of no rows missing: the storages of
+    // `n()` of no rows is 0, `max()` of no rows missing: the storages of
     // their aggregates over the cells.
     let no_rows = [Col::Integers(vec![0]), Col::Doubles(vec![na.double])];
     let (news, _) = gathered(&p, &x, &over, &no_rows, None);

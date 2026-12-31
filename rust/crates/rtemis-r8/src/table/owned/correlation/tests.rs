@@ -2,6 +2,7 @@
 
 use crate::access::{ColumnFacts, is_na_real};
 use crate::memory::MemoryLimit;
+use crate::problem::Neutral;
 use crate::table::correlation::{Coefficient, MOST_COLUMNS};
 use crate::table::owned::chart_tests::{NONE, doubles, factor, first_line, integers, table, texts};
 use crate::table::owned::{
@@ -69,13 +70,20 @@ fn labs() -> Table {
 #[test]
 fn each_pair_of_columns_has_a_row() {
     let named = |a: &str, b: &str, of, n| (a.to_string(), b.to_string(), of, n);
+    let expected = [
+        named("crp", "age", Some(1.0), 4),
+        named("crp", "one", Some(f64::NAN), 4),
+        named("age", "one", Some(f64::NAN), 4),
+    ];
+    let found = pairs(&labs(), &["crp", "age", "one"], Pearson, false);
+    assert_eq!(format!("{found:?}"), format!("{expected:?}"));
+    let settings = Settings::default();
+    let (_, notes) =
+        (labs().pairwise_cor(&["crp", "age", "one"], Pearson, false, &settings)).unwrap();
     assert_eq!(
-        pairs(&labs(), &["crp", "age", "one"], Pearson, false),
-        [
-            named("crp", "age", Some(1.0), 4),
-            named("crp", "one", None, 4),
-            named("age", "one", None, 4),
-        ]
+        notes.nan_results[0].record(&Neutral).headline,
+        "`correlation` is NaN in 2 of 3 pairs, first in the pair of `crp` and `one`: \
+         a correlation of fewer than two rows, or of a column whose numbers are all equal."
     );
     let two = labs().pairwise_cor(&["age", "one"], Pearson, false, &Settings::default());
     let (two, _) = two.unwrap();

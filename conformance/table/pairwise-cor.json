@@ -136,8 +136,8 @@
             ],
             "correlation": [
               1.0,
-              null,
-              null
+              "NaN",
+              "NaN"
             ],
             "n_used": [
               4,
@@ -169,7 +169,7 @@
               "n_used"
             ]
           },
-          "hash": "sha256:d4768d08e30d6022f3b43cc0733f1ab851c78e1d13ea2eb06e74464d9cb490d8"
+          "hash": "sha256:dcdc222e43b420542fbfcd2c1cd69dbc67a6fec059a740aae9acccf15feaed08"
         }
       }
     },
@@ -555,7 +555,7 @@
     },
     {
       "id": "one-row-left",
-      "description": "One row has no correlation.",
+      "description": "The correlation of one row is `NaN`.",
       "op": "pairwise_cor",
       "type": "tab::Lab",
       "input": {
@@ -610,7 +610,7 @@
               "wbc"
             ],
             "correlation": [
-              null
+              "NaN"
             ],
             "n_used": [
               1
@@ -640,7 +640,7 @@
               "n_used"
             ]
           },
-          "hash": "sha256:04106550af9a2a9f4a5b7461cf21ac84794a6a9314c3bcd95ab9ae9d383a1847"
+          "hash": "sha256:8d33aed4fb3247a31c8669e70f92d084aa9a2a964f92c5a313dfdf9171558ddb"
         }
       }
     },

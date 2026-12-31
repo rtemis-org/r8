@@ -35,6 +35,8 @@ pub enum NanPlaces {
     One,
     /// The cells of a pivot that no row gives.
     CellsWithoutRows,
+    /// The pairs of columns; the names of the first pair with a `NaN`.
+    Pairs(String, String),
 }
 
 impl NanPlaces {
@@ -44,6 +46,7 @@ impl NanPlaces {
             NanPlaces::Groups(_) => ("group", "groups"),
             NanPlaces::Items => ("item", "items"),
             NanPlaces::CellsWithoutRows => ("cell without rows", "cells without rows"),
+            NanPlaces::Pairs(..) => ("pair", "pairs"),
             NanPlaces::Rows | NanPlaces::One => ("row", "rows"),
         };
         match self {
@@ -57,6 +60,9 @@ impl NanPlaces {
     pub(super) fn first(&self, first: u64, count: u64, s: &dyn Syntax) -> String {
         let row = || group_digits(first + 1);
         let place = match self {
+            NanPlaces::Pairs(x, y) => {
+                format!("the pair of {} and {}", s.name(x), s.name(y))
+            }
             NanPlaces::Rows => format!("row {}", row()),
             NanPlaces::Items => format!("item {}", row()),
             NanPlaces::Groups(Some(keys)) => format!("the group {}", group_text(keys, s)),

@@ -11,6 +11,7 @@ use crate::memory::{MemoryRefusal, bytes, try_collect, try_vec};
 use crate::problem::{Neutral, Syntax};
 use crate::table::keys::{RANKS, average_ranks, double_key};
 
+use super::Undefined;
 use super::exact::{ExactSum, PairSums};
 
 /// The part of a call's memory that holds the deviations of the columns.
@@ -48,11 +49,13 @@ impl Coefficient {
 /// A correlation, and the rows that it reads.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Correlation {
-    /// The correlation, from -1 to 1; `None` where it does not exist: of fewer than two
-    /// rows, of a column whose numbers are all equal, or of a missing cell.
+    /// The correlation, from -1 to 1; `NaN` where it does not exist: of fewer than two
+    /// rows, or of a column whose numbers are all equal; `None` where a cell is missing.
     pub value: Option<f64>,
     /// The rows read: every row, or those where neither cell is missing.
     pub rows: usize,
+    /// Why the correlation of cells that are no `NaN` is one.
+    pub cause: Option<Undefined>,
 }
 
 impl Correlation {
@@ -62,6 +65,20 @@ impl Correlation {
         Correlation {
             value: (!is_missing).then_some(f64::NAN),
             rows,
+            cause: None,
+        }
+    }
+
+    /// The correlation `value` of the rows `both`, whose cells are numbers.
+    fn of(value: f64, both: impl FnOnce() -> passes::Both, rows: usize) -> Correlation {
+        let cause = || match both().is_finite() {
+            true => Undefined::NoCorrelation,
+            false => Undefined::InfiniteValues,
+        };
+        Correlation {
+            value: Some(value),
+            rows,
+            cause: value.is_nan().then(cause),
         }
     }
 }
@@ -80,10 +97,9 @@ enum Deviations {
     /// The deviations from the mean, times a power of 2 that keeps their squares finite,
     /// and the sum of their squares.
     Of(Vec<f64>, f64),
-    /// The numbers are all equal, or fewer than two.
+    /// The numbers are all equal or fewer than two, or one is infinite, so that the mean is
+    /// no number.
     None,
-    /// A number is infinite, so the mean is no number.
-    Infinite,
 }
 
 impl<'a> Correlated<'a> {
@@ -146,8 +162,8 @@ pub fn correlation(
     threads: usize,
 ) -> Result<Correlation, MemoryRefusal> {
     if let (Some(a), Some(b)) = (&x.whole, &y.whole) {
-        let (value, rows) = (a.with(b), x.cells.len());
-        return Ok(Correlation { value, rows });
+        let both = || passes::both(&x.cells, &y.cells);
+        return Ok(Correlation::of(a.with(b), both, x.cells.len()));
     }
     if !skip_missing {
         let is_missing = x.has_missing || y.has_missing;
@@ -210,7 +226,7 @@ fn of_numbers(
             pearson(&x, &y, &passes::both(&x, &y))?
         }
     };
-    Ok(Correlation { value, rows })
+    Ok(Correlation::of(value, || *both, rows))
 }
 
 /// The cells of the `rows` rows where both columns hold a number.
@@ -228,7 +244,7 @@ fn kept(x: &[f64], y: &[f64], rows: usize) -> Result<[Vec<f64>; 2], MemoryRefusa
 
 /// The Pearson correlation of the rows of `both`: by the passes over the cells, or, where
 /// they leave it, by the deviations of the rows' cells.
-fn pearson(x: &[f64], y: &[f64], both: &passes::Both) -> Result<Option<f64>, MemoryRefusal> {
+fn pearson(x: &[f64], y: &[f64], both: &passes::Both) -> Result<f64, MemoryRefusal> {
     match passes::pearson(x, y, both) {
         Some(value) => Ok(value),
         None if both.rows == x.len() => by_deviations(x, y),
@@ -240,7 +256,7 @@ fn pearson(x: &[f64], y: &[f64], both: &passes::Both) -> Result<Option<f64>, Mem
 }
 
 /// The Pearson correlation of two columns of numbers by their deviations.
-fn by_deviations(x: &[f64], y: &[f64]) -> Result<Option<f64>, MemoryRefusal> {
+fn by_deviations(x: &[f64], y: &[f64]) -> Result<f64, MemoryRefusal> {
     Ok(Deviations::of_numbers(x)?.with(&Deviations::of_numbers(y)?))
 }
 
@@ -263,17 +279,12 @@ impl Deviations {
     fn of_numbers(x: &[f64]) -> Result<Deviations, MemoryRefusal> {
         // Equal numbers are found by comparison: their rounded mean can differ from them.
         if x.len() < 2 || x.iter().all(|&v| v == x[0]) {
-            return Ok(
-                match x.first().is_some_and(|v| v.is_infinite()) && x.len() > 1 {
-                    true => Deviations::Infinite,
-                    false => Deviations::None,
-                },
-            );
+            return Ok(Deviations::None);
         }
         let largest = |x: &[f64]| x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         let most = largest(x);
         if most.is_infinite() {
-            return Ok(Deviations::Infinite);
+            return Ok(Deviations::None);
         }
         let by = to_one(most);
         let mean = sum(x.len(), |i| x[i] * by) / x.len() as f64;
@@ -285,14 +296,13 @@ impl Deviations {
     }
 
     /// The correlation of two columns by their deviations over the same rows.
-    fn with(&self, other: &Deviations) -> Option<f64> {
+    fn with(&self, other: &Deviations) -> f64 {
         match (self, other) {
-            (Deviations::None, _) | (_, Deviations::None) => None,
-            (Deviations::Infinite, _) | (_, Deviations::Infinite) => Some(f64::NAN),
             (Deviations::Of(a, aa), Deviations::Of(b, bb)) => {
                 let products = sum(a.len(), |i| a[i] * b[i]);
-                Some((products / (aa * bb).sqrt()).clamp(-1.0, 1.0))
+                (products / (aa * bb).sqrt()).clamp(-1.0, 1.0)
             }
+            _ => f64::NAN,
         }
     }
 }

@@ -93,7 +93,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 21] = [
+pub(super) const CAUSES: [Option<Undefined>; 24] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -115,6 +115,9 @@ pub(super) const CAUSES: [Option<Undefined>; 21] = [
     Some(Undefined::IntegerDivisionByZero),
     Some(Undefined::InfiniteValues),
     None,
+    Some(Undefined::NoNumbers),
+    Some(Undefined::TooFewNumbers),
+    Some(Undefined::NoCorrelation),
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -170,7 +173,7 @@ pub(super) fn cause_of_state(s: u8) -> Undefined {
 }
 
 /// The state of a cell whose error is `cause`.
-fn state_of_cause(cause: Undefined) -> u8 {
+pub(super) fn state_of_cause(cause: Undefined) -> u8 {
     let at = CAUSES.iter().position(|s| *s == Some(cause));
     at.expect("each cause has a state") as u8
 }
@@ -1234,7 +1237,7 @@ impl<'e, 'a> Block<'e, 'a> {
         self.instant().is_some()
     }
 
-    fn is_number(&self) -> bool {
+    pub(super) fn is_number(&self) -> bool {
         matches!(self, Block::Number(..) | Block::One(Scalar::Num(_)))
     }
 }
@@ -2197,7 +2200,7 @@ pub(super) struct Eval<'a, A> {
     pub(super) compares_nan: AtomicBool,
     /// By the place of an aggregate or a call, the cause of a `NaN` in its operands, for
     /// each group, as a state ([`super::nan_causes`]).
-    pub(super) causes: RefCell<HashMap<usize, Arc<[u8]>>>,
+    pub(super) causes: RefCell<HashMap<usize, Arc<Vec<u8>>>>,
     /// The threads that the aggregates of a column may run on.
     threads: usize,
     /// By the address of a comparison with literals, what it is for each level
@@ -3086,7 +3089,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     for (k, mean) in beyond {
                         v[k] = mean;
                     }
-                    missing_where_none(&mut v, &mut states);
                 }
                 v
             }
@@ -3124,22 +3126,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     }
                     Ok(out)
                 });
-                let mut v: Vec<f64> = parallel::joined(parts, g)?;
-                for k in 0..g {
-                    if states[k] == 0 && !nan[k] && is_na_real(v[k]) {
-                        states[k] = MISSING;
-                    }
-                }
-                missing_where_none(&mut v, &mut states);
-                v
+                parallel::joined(parts, g)?
             }
         };
         // A group with a missing cell is missing, and one without, with a
-        // `NaN`, is `NaN`.
+        // `NaN` or of too few numbers, is `NaN`.
         for k in 0..g {
             if states[k] != 0 {
                 values[k] = NA_NUMBER;
-            } else if nan[k] {
+            } else if nan[k] || values[k].is_nan() {
                 values[k] = f64::NAN;
             }
         }
@@ -3620,7 +3615,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// `cor()` of the operands `x`, `y`, and the name of a coefficient other than
     /// Pearson's, over the rows of each group or of the table ([`correlation_of()`]). A
     /// correlation that does not exist, of fewer than two rows or of equal numbers, is
-    /// missing.
+    /// `NaN`.
     fn correlation(&self, operands: &[Expr], skip: bool) -> Result<Aggregated, RowsNotEvaluated> {
         let g = self.group_count();
         let mut states: Vec<u8> = try_zeros(g, STATES)?;
@@ -3839,30 +3834,19 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     }
                 }
                 if op == Op::Mean && marked {
-                    for (k, (value, state)) in values.iter_mut().zip(&mut states).enumerate() {
+                    for (k, value) in values.iter_mut().enumerate() {
                         let size = sizes.map_or(self.rows, |s| s[k] as usize);
-                        let n = part.count(k, size);
-                        if n == 0 && *state == 0 && !part.nan(k) {
-                            *state = MISSING;
-                        }
-                        *value /= n as f64;
+                        *value /= part.count(k, size) as f64;
                     }
                 } else if op == Op::Mean {
-                    // Each group counts its rows, and one of none is
-                    // missing.
+                    // Each group counts its rows, and one of none is `NaN`.
                     match sizes {
                         Some(sizes) => {
-                            for ((value, state), &n) in
-                                values.iter_mut().zip(&mut states).zip(sizes)
-                            {
+                            for (value, &n) in values.iter_mut().zip(sizes) {
                                 *value /= n as f64;
-                                *state = u8::from(n == 0) * MISSING;
                             }
                         }
-                        None => {
-                            values[0] /= self.rows as f64;
-                            states[0] = u8::from(self.rows == 0) * MISSING;
-                        }
+                        None => values[0] /= self.rows as f64,
                     }
                 }
                 for (k, mean) in beyond {
@@ -3882,8 +3866,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
         };
         // A group with a missing cell is missing, and one without, with a
-        // `NaN` or a sum without a real value, such as `Inf` and `-Inf`, is
-        // `NaN`.
+        // `NaN`, a sum without a real value, such as `Inf` and `-Inf`, or a
+        // mean of no numbers, is `NaN`.
         if marked {
             for k in 0..g {
                 if states[k] != 0 {
@@ -5219,7 +5203,7 @@ impl CallValues {
 /// The value and the state of a group whose cells are those of `x` at `rows`,
 /// for `gathered_of()`, gathered in `cells`: missing, with the state
 /// `MISSING`, where a cell is missing, unless `skip` leaves it out, and otherwise
-/// `NaN` where a cell is a `NaN`.
+/// `NaN` where a cell is a `NaN` or the numbers are too few.
 fn gathered_value(
     op: Op,
     p: f64,
@@ -5246,20 +5230,19 @@ fn gathered_value(
     if nan {
         return Ok((f64::NAN, 0));
     }
-    let v = gathered_of(op, p, cells);
-    Ok((v, if is_na_real(v) { MISSING } else { 0 }))
+    Ok((gathered_of(op, p, cells), 0))
 }
 
 /// The median, the quantile at `p`, the standard deviation, or the variance
-/// of `cells`, which it may reorder: missing where `cells` is empty, and for
+/// of `cells`, which it may reorder: `NaN` where `cells` is empty, and for
 /// the deviation and the variance, where it holds one cell.
 fn gathered_of(op: Op, p: f64, cells: &mut [f64]) -> f64 {
     if cells.is_empty() {
-        return NA_NUMBER;
+        return f64::NAN;
     }
     match op {
-        Op::Sd => sd(cells).unwrap_or(NA_NUMBER),
-        Op::Variance => variance(cells).unwrap_or(NA_NUMBER),
+        Op::Sd => sd(cells).unwrap_or(f64::NAN),
+        Op::Variance => variance(cells).unwrap_or(f64::NAN),
         Op::Quantile => quantile7(cells, p),
         _ => median(cells),
     }

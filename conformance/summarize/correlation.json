@@ -61,7 +61,7 @@
   "cases": [
     {
       "id": "correlations-by-group",
-      "description": "`cor` of two columns by group: Pearson's coefficient without a third operand and Spearman's with `\"spearman\"`, whose equal cells have the mean of their ranks. It is missing for one row, for a column of equal cells, and where a cell is missing, `NaN` where none is missing and one is `NaN`, and Pearson's is `NaN` of an infinite cell; `na_rm` leaves out each row where either cell is missing. It has no unit.",
+      "description": "`cor` of two columns by group: Pearson's coefficient without a third operand and Spearman's with `\"spearman\"`, whose equal cells have the mean of their ranks. It is missing where a cell is missing, `NaN` where none is missing and one is `NaN`, for one row, and for a column of equal cells, and Pearson's is `NaN` of an infinite cell; `na_rm` leaves out each row where either cell is missing. It has no unit.",
       "op": "summarize",
       "type": "ns::Labs",
       "input": {
@@ -401,13 +401,13 @@
             "cells": [
               null,
               0.9513698557924044,
-              null,
+              "NaN",
               "NaN",
               1.0,
               null,
               "NaN",
               0.0,
-              null,
+              "NaN",
               null,
               0.502518907629606
             ]
@@ -417,13 +417,13 @@
             "cells": [
               null,
               1.0,
-              null,
+              "NaN",
               1.0,
               1.0,
               null,
               "NaN",
               0.0,
-              null,
+              "NaN",
               null,
               0.5
             ]
@@ -433,14 +433,14 @@
             "cells": [
               "NaN",
               0.9513698557924044,
-              null,
+              "NaN",
               "NaN",
               1.0,
               -0.5447047794019222,
               "NaN",
               0.0,
-              null,
-              null,
+              "NaN",
+              "NaN",
               0.502518907629606
             ]
           },
@@ -449,18 +449,24 @@
             "cells": [
               "NaN",
               1.0,
-              null,
+              "NaN",
               1.0,
               1.0,
               -0.5,
               "NaN",
               0.0,
-              null,
-              null,
+              "NaN",
+              "NaN",
               0.5
             ]
           }
-        }
+        },
+        "nan": [
+          "`pearson` is NaN in 3 of 11 groups, first in the group `site` = \"equal\": a correlation of fewer than two rows, or of a column whose numbers are all equal.",
+          "`spearman` is NaN in 2 of 11 groups, first in the group `site` = \"equal\": a correlation of fewer than two rows, or of a column whose numbers are all equal.",
+          "`pearson_present` is NaN in 4 of 11 groups, first in the group `site` = \"equal\": a correlation of fewer than two rows, or of a column whose numbers are all equal.",
+          "`spearman_present` is NaN in 3 of 11 groups, first in the group `site` = \"equal\": a correlation of fewer than two rows, or of a column whose numbers are all equal."
+        ]
       }
     },
     {
@@ -772,7 +778,7 @@
     },
     {
       "id": "correlation-of-no-rows",
-      "description": "The correlation of no rows is missing.",
+      "description": "The correlation of no rows is `NaN`.",
       "op": "summarize",
       "type": "ns::Labs",
       "input": {
@@ -835,16 +841,20 @@
           "r": {
             "kind": "double",
             "cells": [
-              null
+              "NaN"
             ]
           },
           "s": {
             "kind": "double",
             "cells": [
-              null
+              "NaN"
             ]
           }
-        }
+        },
+        "nan": [
+          "`r` is NaN: a correlation of fewer than two rows, or of a column whose numbers are all equal.",
+          "`s` is NaN: a correlation of fewer than two rows, or of a column whose numbers are all equal."
+        ]
       }
     },
     {

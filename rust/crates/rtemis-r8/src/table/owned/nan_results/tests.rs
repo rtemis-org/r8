@@ -168,6 +168,32 @@ fn a_summary_states_its_groups_and_the_rows_that_it_leaves_out() {
             "`r` is NaN: division of 0 by 0.",
         ),
         ("last(sqrt(c))", ""),
+        (
+            "mean(if a > 9 { a } else { missing }, skip_missing = true)",
+            "`r` is NaN: there are no numbers to summarize.",
+        ),
+        (
+            "sd(if a > 9 { a } else { missing }, skip_missing = true)",
+            "`r` is NaN: the spread of fewer than two numbers.",
+        ),
+        ("mean(if a > 9 { a } else { missing })", ""),
+        (
+            "max(if a > 9 { a } else { missing }, skip_missing = true)",
+            "",
+        ),
+        ("mean(c) > 1", "The calculation of `r` compared NaN."),
+        (
+            "cor(a, a * 0)",
+            "`r` is NaN: a correlation of fewer than two rows, or of a column whose numbers are all equal.",
+        ),
+        (
+            "cor(a, 1 / b)",
+            "`r` is NaN: a calculation with an infinite value that has no result.",
+        ),
+        (
+            "sd(1 / b)",
+            "`r` is NaN: a calculation with an infinite value that has no result.",
+        ),
         ("max(a / b)", "`r` is NaN: division of 0 by 0."),
         (
             "max(a / b, skip_missing = true)",

@@ -23,17 +23,18 @@ use super::eval::Scalar;
 use super::parallel::STATES;
 use super::rows::{
     BLOCK, Block, Eval, Found, INFINITE_STATE, MISSING, NAN_STATE, OnNan, RowError,
-    RowsNotEvaluated, Values, aggregates, is_nan_value, logical_of_state, values_of,
+    RowsNotEvaluated, Values, aggregates, is_nan_value, logical_of_state, state_of_cause,
+    values_of,
 };
 use crate::access::{Access, is_na_real};
-use crate::memory::try_zeros;
+use crate::memory::{try_collect, try_zeros};
 
 /// Whether an operation of `e` can give `NaN` of operands that are not, in a value of `e`.
 pub(super) fn can_be_nan(e: &Expr) -> bool {
     has(e, &|op, n| {
         has_fault(op)
             || matches!(op, Op::Add | Op::Sub | Op::Mul) && n > 1
-            || takes_infinite_cells(op)
+            || of_numbers(op).is_some()
     })
 }
 
@@ -99,12 +100,16 @@ fn has_fault(op: Op) -> bool {
     )
 }
 
-/// Whether the aggregate `op` can be `NaN` over infinite cells.
-fn takes_infinite_cells(op: Op) -> bool {
-    matches!(
-        op,
-        Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile
-    )
+/// The fewest numbers of which the aggregate `op` has a result, and why it is `NaN` of
+/// fewer; `None` for an operation that is `NaN` only where an operand is.
+fn of_numbers(op: Op) -> Option<(usize, Undefined)> {
+    Some(match op {
+        Op::Sum => (0, Undefined::NoNumbers),
+        Op::Mean | Op::Median | Op::Quantile => (1, Undefined::NoNumbers),
+        Op::Sd | Op::Variance => (2, Undefined::TooFewNumbers),
+        Op::Cor => (2, Undefined::NoCorrelation),
+        _ => return None,
+    })
 }
 
 /// The operands of an aggregate, or the calculations whose cells a call takes.
@@ -375,8 +380,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 
     /// For each row of the table, the cause of a `NaN` in a cell of `operands` as a state,
-    /// `MISSING` for a `NaN` that the table holds, and 0 for a row without one.
-    fn states_of_rows(&self, operands: &[&Expr]) -> Result<Vec<u8>, RowsNotEvaluated> {
+    /// `MISSING` for a `NaN` that the table holds, and 0 for a row without one. `other` gets
+    /// each row in which a cell is no finite number, with whether it is infinite.
+    fn states_of_rows(
+        &self,
+        operands: &[&Expr],
+        mut other: impl FnMut(usize, bool),
+    ) -> Result<Vec<u8>, RowsNotEvaluated> {
         let mut states: Vec<u8> = try_zeros(self.rows, STATES)?;
         let over_groups = self.over_groups.replace(false);
         let made = self.with_mode(OnNan::Traces, || {
@@ -386,7 +396,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     let hi = (lo + BLOCK).min(self.rows);
                     let b = self.block(e, lo, hi)?;
                     for (i, state) in states[lo..hi].iter_mut().enumerate() {
-                        *state = (*state).max(match calc::cell_state(&b, i) {
+                        let s = calc::cell_state(&b, i);
+                        if s != 0 || b.is_number() && !calc::number(&b, i).is_finite() {
+                            other(lo + i, s == 0 && calc::number(&b, i).is_infinite());
+                        }
+                        *state = (*state).max(match s {
                             s if s > MISSING => s,
                             _ => u8::from(is_nan_value(&b, i)) * MISSING,
                         });
@@ -402,7 +416,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// For each group, the cause of a `NaN` that the aggregate or the call `e` at the place
     /// `at` reads, as a state, and 0 for a group without one: that of the first row, or for
     /// `first()` and `last()` of the row that gives the value.
-    fn causes_of(&self, e: &Expr, at: usize) -> Result<Arc<[u8]>, RowsNotEvaluated> {
+    fn causes_of(&self, e: &Expr, at: usize) -> Result<Arc<Vec<u8>>, RowsNotEvaluated> {
         if let Some(known) = self.causes.borrow().get(&at) {
             return Ok(known.clone());
         }
@@ -410,11 +424,23 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Expr::Aggregate { op, .. } => Some(*op),
             _ => None,
         };
-        let rows = self.states_of_rows(&cells_given(e))?;
+        let group = |row: usize| self.groups.as_ref().map_or(0, |g| g.ids[row] as usize);
+        // The numbers of each group, and whether one is infinite.
+        let mut numbers: Vec<usize> = match self.groups.as_deref() {
+            Some(g) => try_collect(g.sizes(), STATES)?,
+            None => vec![self.rows],
+        };
+        let mut is_infinite: Vec<bool> = try_zeros(self.group_count(), STATES)?;
+        let rows = self.states_of_rows(&cells_given(e), |row, infinite| {
+            is_infinite[group(row)] |= infinite;
+            // A row of a correlation can lack both of its numbers.
+            let n = &mut numbers[group(row)];
+            *n = n.saturating_sub(usize::from(!infinite));
+        })?;
         let mut causes: Vec<u8> = try_zeros(self.group_count(), STATES)?;
         let mut is_met: Vec<bool> = try_zeros(self.group_count(), STATES)?;
         for (row, &s) in rows.iter().enumerate() {
-            let k = self.groups.as_ref().map_or(0, |g| g.ids[row] as usize);
+            let k = group(row);
             match op {
                 Some(Op::First) if is_met[k] => {}
                 Some(Op::First | Op::Last) => causes[k] = s,
@@ -423,16 +449,19 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
             is_met[k] = true;
         }
-        // A `NaN` of cells that are none follows from infinite ones.
-        let of_infinite = op.is_some_and(takes_infinite_cells);
-        for s in &mut causes {
-            *s = match *s {
-                0 if of_infinite => INFINITE_STATE,
-                s if s <= MISSING => 0,
-                s => s,
+        // A `NaN` of cells that are none follows from their number, or from infinite ones.
+        let of_numbers = op.and_then(of_numbers);
+        for (k, s) in causes.iter_mut().enumerate() {
+            *s = match (*s, of_numbers) {
+                (0, Some((fewest, cause))) if numbers[k] < fewest || !is_infinite[k] => {
+                    state_of_cause(cause)
+                }
+                (0, Some(_)) => INFINITE_STATE,
+                (s, _) if s <= MISSING => 0,
+                (s, _) => s,
             };
         }
-        let causes: Arc<[u8]> = causes.into();
+        let causes = Arc::new(causes);
         self.causes.borrow_mut().insert(at, causes.clone());
         Ok(causes)
     }
@@ -448,7 +477,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
         let of = &self.aggregates[at];
         let lacks = |k: usize| match &of.values {
-            Values::Numbers(x) if of.states[k] == 0 => x[k].is_nan(),
+            Values::Numbers(x) => of.states[k] == 0 && x[k].is_nan(),
             _ => of.states[k] == MISSING,
         };
         let by_row = matches!(
@@ -463,8 +492,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             None => 0,
             Some(g) => g.ids[row] as usize,
         };
-        let places: Vec<usize> = (lo..hi).map(place).collect();
-        let mut states: Vec<u8> = places.iter().map(|&k| of.states[k]).collect();
+        let places: Vec<usize> = try_collect((lo..hi).map(place), STATES)?;
+        let mut states = try_collect(places.iter().map(|&k| of.states[k]), STATES)?;
         if places.iter().any(|&k| lacks(k)) {
             let mut mark = |cause: &dyn Fn(usize) -> u8| {
                 for (i, s) in states

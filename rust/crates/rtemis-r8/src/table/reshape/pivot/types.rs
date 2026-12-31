@@ -3,9 +3,9 @@
 //! that a call without `by` takes (`pivot_by_default`).
 //!
 //! A cell that no row gives is missing where the call gives no `fill`, or,
-//! with aggregates, takes the entry's aggregate of no rows, which is missing
-//! for every entry but `n()`, `count()`, `sum()`, `n_distinct()`, and
-//! `na_count()`. A new column that holds such a cell stores the optional form
+//! with aggregates, takes the entry's aggregate of no rows: 0 for a count
+//! or a sum, `NaN` for a mean, a spread, or a correlation, and missing for
+//! `max()` and `first()`. A new column that holds such a cell stores the optional form
 //! of the type of its value column, or of its entry where the entry states a
 //! type that admits no missing cell. The message lists those columns, by
 //! value column or entry, with the two types. It is of the severity `info`
@@ -90,7 +90,7 @@ impl PivotTypes {
                 "their source's"
             },
             if self.aggregates {
-                "takes its entry's aggregate of no rows, missing for an entry other than a count or a sum"
+                "can be missing"
             } else {
                 "is missing"
             },
