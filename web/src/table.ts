@@ -158,8 +158,8 @@ export class Table {
 
   /**
    * The rows in the order of the columns `by`, the first foremost, ascending, and descending in
-   * those that `descending` names. Rows of equal keys keep their order, and missing cells are
-   * last in both directions.
+   * those that `descending` names. Rows of equal keys keep their order, and in both
+   * directions `NaN` follows the numbers, and missing cells are last.
    *
    * The result holds the positions of the rows, 4 bytes for each, and shares every column. Its
    * `page()` reads the cells of the page alone, and its `arrays()` copies each column asked for
@@ -171,7 +171,8 @@ export class Table {
 
   /**
    * The first of the rows that are equal in the columns `by`, or in every column without `by`,
-   * in the order of the table. A missing cell equals another. The result shares the columns.
+   * in the order of the table. A missing cell equals another, and a `NaN` another
+   * `NaN`. The result shares the columns.
    */
   deduplicate({ by }: { by?: string[] } = {}): Promise<Table> {
     return this.#asks.make("deduplicate", { by }, this);
@@ -179,10 +180,10 @@ export class Table {
 
   /**
    * The correlation of each pair of the columns of numbers `columns`, a row for each pair:
-   * `column_x`, `column_y`, `correlation`, which is missing where it is undefined, and `n_used`,
+   * `column_x`, `column_y`, `correlation`, which is `NaN` where it is undefined, and `n_used`,
    * the number of rows that it reads. Spearman's coefficient gives equal values the mean of
    * their ranks. A missing cell makes a correlation missing, and a `NaN` makes it `NaN`; with
-   * `skipMissing`, a pair leaves out the rows where one of its cells is either.
+   * `skipMissing`, a pair leaves out the rows where one of its cells is missing.
    */
   pairwiseCor(
     columns: string[],
@@ -367,7 +368,8 @@ export class Table {
    * The long form of the table: a row for each of the columns `columns` of each row, with the
    * column's name in the factor `namesTo` and its cell in the column `valuesTo`, `value` by
    * default. The other columns repeat. `labels` takes the place of the names, one for each
-   * column, and `dropMissing` leaves out the rows whose value is missing.
+   * column, and `dropMissing` leaves out the rows whose value is missing, and
+   * keeps those of `NaN`.
    */
   unpivot(
     columns: string[],

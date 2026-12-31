@@ -266,7 +266,7 @@ const HELP: [About; 36] = [
             "sort(labs, [site, crp], descending = crp)",
             "labs |> sort([site, crp], descending = crp)",
         ],
-        "A table with the same columns and rows, in the new order. Rows with equal values keep their order, and those with a missing value come last.",
+        "A table with the same columns and rows, in the new order. Rows with equal values keep their order, and in both directions NaN comes after the numbers, and a missing value last.",
     ),
     about(
         "summarize",
@@ -275,7 +275,7 @@ const HELP: [About; 36] = [
             "summarize(labs, {n: n(), mean_age: mean(age)}, by = site)",
             "labs |> summarize({n: n(), mean_age: mean(age)}, by = site)",
         ],
-        "A table with one row for each group: the columns of `by`, then the calculations. The rows are sorted by the groups, a missing one last. Without `by` it has one row.",
+        "A table with one row for each group: the columns of `by`, then the calculations. The rows are sorted by the groups, NaN after the numbers and a missing one last. Without `by` it has one row.",
     )
     .more(
         "Without names, `mean(age)` gives the column `age_mean`, and `n()` gives `n`:",
@@ -288,7 +288,7 @@ const HELP: [About; 36] = [
         "deduplicate",
         "keeps the first of the rows that are equal",
         ["deduplicate(labs, by = id)", "labs |> deduplicate(by = id)"],
-        "A table with the same columns and the rows that are kept, in their order. Rows are equal where every column, or every one that `by` names, has the same value. Missing values are equal to each other.",
+        "A table with the same columns and the rows that are kept, in their order. Rows are equal where every column, or every one that `by` names, has the same value. Missing values are equal to each other, and so are NaN.",
     )
     .more(
         "The highest value of each patient, by an order first:",
@@ -317,7 +317,7 @@ const HELP: [About; 36] = [
             "join(labs, sites, by = site)",
             "labs |> join(sites, by = site)",
         ],
-        "A table with the columns of `x`, then those of `y`. The keys, the columns of `by`, stand once. With `how = \"left\"` it has every row of `x` in its order, and `missing` where `y` has no match.",
+        "A table with the columns of `x`, then those of `y`. The keys, the columns of `by`, stand once. With `how = \"left\"` it has every row of `x` in its order, and `missing` where `y` has no match. A key that is missing or NaN matches none.",
     ),
     about(
         "inspect",
