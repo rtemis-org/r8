@@ -9,6 +9,8 @@ use super::host::gathered;
 use super::results::{checked, table};
 use super::{ColumnNames, Error, OwnedColumn, OwnedView, Table, TableError, Worded};
 use crate::access::{column_type, is_sensitive};
+use crate::diagnostic::calculation_nan::{NanPlaces, NanSubject};
+use crate::diagnostic::comparison_nan::ComparisonNan;
 use crate::diagnostic::tables::{IndexRefusal, Part};
 use crate::diagnostic::{Object, Received};
 use crate::index::{IndexFault, positions_found};
@@ -123,6 +125,7 @@ impl Table {
         let (made, notes) = self.rows_of(rows, ExtractCall::Filter, settings)?;
         let notes = Notes {
             rows_missing: chosen.rows_missing,
+            comparisons_nan: chosen.comparisons_nan,
             ..notes
         };
         Ok((made, notes))
@@ -183,10 +186,15 @@ impl Table {
             why => TableError::NotChosen(Box::new(why)),
         })?;
         let function = ExtractCall::Filter.function();
+        let compared = chosen.compared.as_ref().map(|found| {
+            let condition = NanSubject::Calculation(rule.clone());
+            ComparisonNan::new(condition, found, NanPlaces::Rows)
+        });
         let (rows, rows_missing) =
             chosen.into_parts(function, rule, ChosenFor::Result, self.rows() as u64);
         let notes = Notes {
             rows_missing,
+            comparisons_nan: compared.into_iter().collect(),
             ..Notes::default()
         };
         Ok((rows, notes))

@@ -229,7 +229,7 @@ fn a_calculation_that_gives_nan_calls_a_function_once() {
     let (out, seen) = run(&[json!({"+": [of, root]})], &[], false);
     let out = out.unwrap();
     assert_eq!(seen, ["ns::wmean(x, w, shift)"]);
-    let [nan] = &out.columns[0].nan[..] else {
+    let Some(nan) = &out.columns[0].nan else {
         panic!("{:?}", out.columns[0])
     };
     assert_eq!((nan.found.row, nan.found.count, nan.of), (0, 3, 5));

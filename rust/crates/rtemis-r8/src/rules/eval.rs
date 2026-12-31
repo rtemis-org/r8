@@ -1207,14 +1207,6 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     .into_iter()
                     .map(|v| self.scalar(v))
                     .collect::<Result<Vec<Scalar>, Failure>>()?;
-                // `NaN` is missing, to an operator whose result is no number.
-                if matches!(
-                    op,
-                    Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In | Op::Cat
-                ) && scalars.iter().any(is_nan)
-                {
-                    return Ok(Err(Absent));
-                }
                 apply(*op, &scalars, self.refuses_nan).map(|v| Ok(Val::V(v)))
             }
         }
@@ -1222,7 +1214,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
 
     /// Whether no item of the vector `c` is in the set `set`, read in blocks as
     /// `subset()` reads them: the condition of `disjoint(c, set)`, whose
-    /// violation the quantifier's own walk names. A missing item and `NaN` decide
+    /// violation the quantifier's own walk names. A missing item decides
     /// nothing in a rule of a value. `None` where the walk decides: a short or
     /// computed vector, a set that reads the element or is no array, an item
     /// that does not read, and a guarantee's item without an answer.
@@ -1243,7 +1235,8 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         each_item(a, element, n, self.lookup, |x| {
             match x {
                 Scalar::Null => decided = !self.of_guarantee && absent_at(a.item(at), element),
-                x if is_nan(&x) => decided = !self.of_guarantee,
+                // No item of a set equals `NaN`.
+                x if is_nan(&x) => {}
                 x => apart = !set.contains(&x),
             }
             at += 1;
@@ -1295,10 +1288,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             && let Some(set) = self.sets.items(y, || self.array(y))
         {
             let needle = value!(self, self.eval(x));
-            if is_nan(&needle) {
-                return Ok(Err(Absent));
-            }
-            return present(Scalar::Bool(set.contains(&needle)));
+            return present(Scalar::Bool(!is_nan(&needle) && set.contains(&needle)));
         }
         let (a, b) = (self.operand(x)?, self.operand(y)?);
         let (Ok(a), Ok(b)) = (a, b) else {
@@ -1322,14 +1312,6 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         }
         let [a, b] = vals;
         let scalars = [self.scalar(a)?, self.scalar(b)?];
-        // `NaN` is missing, to an operator whose result is no number.
-        if matches!(
-            op,
-            Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In | Op::Cat
-        ) && scalars.iter().any(is_nan)
-        {
-            return Ok(Err(Absent));
-        }
         apply(op, &scalars, self.refuses_nan).map(|v| Ok(Val::V(v)))
     }
 
@@ -1453,7 +1435,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     Err(e) => return Some(Err(e)),
                 };
                 if is_nan(&needle) {
-                    return Some(Ok(Err(Absent)));
+                    return Some(Ok(Ok(Scalar::Bool(false))));
                 }
                 let n = a.vec(element).ok()?;
                 Some(contains(a, element, n, &needle, lookup).map(|found| Ok(Scalar::Bool(found))))
@@ -1469,7 +1451,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 let set = Items::new(Cow::Owned(set), n);
                 let mut all = true;
                 let read = each_item(a, element, n, lookup, |x| {
-                    all = set.contains(&x);
+                    all = !is_nan(&x) && set.contains(&x);
                     all
                 });
                 Some(read.map(|()| Ok(Scalar::Bool(all))))
@@ -2499,6 +2481,8 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
         _ => Ok(Scalar::Num(v)),
     };
     match op {
+        // A comparison with `NaN` is false, and `!=` is true.
+        Op::Eq | Op::Ne if a.iter().any(is_nan) => bool_(op == Op::Ne),
         Op::Eq => bool_(scalar_eq(&a[0], &a[1])),
         Op::Ne => bool_(!scalar_eq(&a[0], &a[1])),
         Op::Lt | Op::Le | Op::Gt | Op::Ge => {
@@ -2763,7 +2747,9 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
             }))
         }
         Op::In => match (&a[0], &a[1]) {
-            (needle, Scalar::Array(hay)) => bool_(hay.iter().any(|i| scalar_eq(i, needle))),
+            (needle, Scalar::Array(hay)) => {
+                bool_(!is_nan(needle) && hay.iter().any(|i| scalar_eq(i, needle)))
+            }
             (_, other) => Err(operand_error(Operator::In, Takes::Searchable, other)),
         },
         Op::Cat => {

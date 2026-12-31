@@ -134,7 +134,7 @@ operators! {
     Log = "log",
     /// `exp`.
     Exp = "exp",
-    /// `is_na`: the value is missing, or is `NaN`.
+    /// `is_na`: the value is missing; false of `NaN`.
     IsNa = "is_na",
     /// `is_nan`: the number is `NaN`; false of a missing value.
     IsNan = "is_nan",

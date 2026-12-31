@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use super::assign::{not_computed, without_calls};
 use super::host::{OwnedColumns, gathered, unpivoted};
-use super::nan_results::{explained, nan_results};
+use super::nan_results::{comparisons_nan, explained, nan_results};
 use super::results::table;
 use super::{Error, Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
 use crate::diagnostic::calculation_nan::{CalculationNan, NanPlaces};
@@ -93,12 +93,14 @@ impl Table {
             columns.collect::<Result<Vec<_>, _>>()
         };
         let (mut over, mut none, mut nan) = (Vec::new(), Vec::new(), Vec::new());
+        let mut compared = Vec::new();
         if call.aggregates.is_some() {
             let (own, functions) = (&mut OwnColumns, &NoFunctions);
             let made = aggregate(view, def, &pivoted, call, docs, functions, own);
             let made = made.map_err(|why| refused(why, &cell_of, false))?.columns;
             let groups = NanPlaces::Groups(None);
             nan = nan_results(&made, &computed, (x, &cell_of), &groups);
+            compared = comparisons_nan(&made, &computed, (x, &cell_of));
             over = stored(made, false).map_err(|why| explained(why, &nan))?;
             let made = aggregate_of_no_rows(view, def, &pivoted, call, docs, functions);
             if let Some(made) = made.map_err(|why| refused(why, &cell_of, true))? {
@@ -143,6 +145,7 @@ impl Table {
             pivot_types: Some(pivoted.types).filter(|t| !t.is_empty()),
             memory_share: whole.share().or(pivoted.memory),
             nan_results: nan,
+            comparisons_nan: compared,
             ..Notes::default()
         };
         Ok((made, notes))

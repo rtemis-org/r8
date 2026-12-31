@@ -1860,7 +1860,7 @@
         "$length": 2,
         "x": [
           1.5,
-          "NaN"
+          null
         ],
         "$columns": {
           "x": {
@@ -1885,7 +1885,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:7ccdfc68c265b4abede793144d25dc82ec79eed4ee19c7c30f670a77d14afc07"
+        "hash": "sha256:3163594cc65c8321a7ff208492fbd5650c32829913817235dcae06c729ac02c7"
       }
     },
     {
@@ -1897,7 +1897,7 @@
         "$length": 2,
         "x": [
           1.5,
-          "NaN"
+          null
         ],
         "$columns": {
           "x": {
@@ -1922,7 +1922,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:997889ba167a90ea054b32f426fbbfde3a9434a4fb40123cae76f5988c8299ce"
+        "hash": "sha256:54e2f41cc1779777b8d039aef83548b4120e71a40b4d7a7940827c229c11e515"
       }
     },
     {
@@ -1934,7 +1934,7 @@
         "$length": 2,
         "x": [
           1.5,
-          "NaN"
+          null
         ],
         "$columns": {
           "x": {
@@ -1961,7 +1961,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:6074ebec44661b42d1eaff5d60350a0c1d313c4c69eeab3cf0fa34d0446d9a39"
+        "hash": "sha256:73c41a6e371dc51b10fc9e07eaa35444604d2d03f3e3d8173d9f25aefda910c5"
       }
     },
     {
@@ -1973,7 +1973,7 @@
         "$length": 2,
         "x": [
           1.5,
-          "NaN"
+          null
         ],
         "$columns": {
           "x": {
@@ -2000,7 +2000,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"x\":{\"allow_missing\":true,\"kind\":\"double\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"val\":[\"x\"]},{\"$integer\":10}]}}],\"x\":[1.5,\"NaN\"]}"
+        "json": "{\"$columns\":{\"x\":{\"allow_missing\":true,\"kind\":\"double\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"val\":[\"x\"]},{\"$integer\":10}]}}],\"x\":[1.5,null]}"
       }
     },
     {
@@ -2012,7 +2012,7 @@
         "$length": 2,
         "x": [
           1.5,
-          "NaN"
+          null
         ],
         "$columns": {
           "x": {
@@ -2037,7 +2037,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:7ccdfc68c265b4abede793144d25dc82ec79eed4ee19c7c30f670a77d14afc07"
+        "hash": "sha256:3163594cc65c8321a7ff208492fbd5650c32829913817235dcae06c729ac02c7"
       }
     },
     {
@@ -2049,7 +2049,7 @@
         "$length": 2,
         "x": [
           1.5,
-          "NaN"
+          null
         ],
         "$columns": {
           "x": {
@@ -2074,7 +2074,7 @@
         ]
       },
       "expect": {
-        "hash": "sha256:7ccdfc68c265b4abede793144d25dc82ec79eed4ee19c7c30f670a77d14afc07"
+        "hash": "sha256:3163594cc65c8321a7ff208492fbd5650c32829913817235dcae06c729ac02c7"
       }
     },
     {
@@ -2086,7 +2086,7 @@
         "$length": 2,
         "x": [
           1.5,
-          "NaN"
+          null
         ],
         "$columns": {
           "x": {
@@ -2111,7 +2111,7 @@
         ]
       },
       "expect": {
-        "json": "{\"$columns\":{\"x\":{\"allow_missing\":true,\"kind\":\"double\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"val\":[\"x\"]},10]}}],\"x\":[1.5,\"NaN\"]}"
+        "json": "{\"$columns\":{\"x\":{\"allow_missing\":true,\"kind\":\"double\"}},\"$length\":2,\"$rules\":[{\"id\":\"SMALL\",\"invariant\":{\"<\":[{\"val\":[\"x\"]},10]}}],\"x\":[1.5,null]}"
       }
     }
   ]

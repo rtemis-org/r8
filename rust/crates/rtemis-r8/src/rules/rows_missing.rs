@@ -7,7 +7,6 @@ use crate::ir::build::is_constant;
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Notation, Syntax, listed_names, or_list};
-use crate::rules::rows::RowError;
 use crate::rules::text::{shown_in, text_with};
 use crate::rules::{ExprPlace, NoSession, parse};
 
@@ -59,10 +58,6 @@ pub enum ChosenFor {
 ///   Suggestion: keep them with the condition `bill_len > 40 || is.na(bill_len)`;
 ///               leave them out without this message with the condition `bill_len > 40 && !is.na(bill_len)`
 /// ```
-///
-/// Where an operation of the condition gives `NaN` in some of them, the message states the
-/// cause: "The condition is missing in 2 of 8 rows, which were left out: division of 0 by 0,
-/// first in row 4."
 #[derive(Debug, Clone, PartialEq)]
 pub struct RowsMissing {
     /// The qualified name of the function, `R8::filter`, or the host's name of an
@@ -78,9 +73,6 @@ pub struct RowsMissing {
     pub written: Option<String>,
     /// The rows where it is missing.
     pub missing: MissingRows,
-    /// The rows of these where an operation of the condition gives `NaN`, with the cause in
-    /// the first.
-    pub nan: Option<RowError>,
     /// The rows of the table, or those that a read of a file took the condition over.
     pub rows: u64,
     /// The rows of the file that a read skipped, whose missing values it does not know; 0
@@ -133,32 +125,8 @@ impl RowsMissing {
         let counted = format!("{} of {of}", group_digits(*count));
         let was = if one { "was" } else { "were" };
         let mut lines = Vec::new();
-        // The cause of the rows where an operation gives `NaN`, and the first of them.
-        let nan = self.nan.as_ref().map(|e| {
-            let first = if e.count == 1 { "" } else { "first " };
-            let row = group_digits(e.row as u64 + 1);
-            (
-                e.count as u64,
-                format!("{}, {first}in row {row}", e.cause.text()),
-            )
-        });
-        let headline = match &nan {
-            None => format!("{counted} {was} {happened} {because}."),
-            Some((n, cause)) => {
-                let end = match n == count {
-                    true => format!(": {cause}"),
-                    false => {
-                        lines.push(format!(
-                            "  It is NaN in {} of them: {cause}",
-                            group_digits(*n)
-                        ));
-                        String::new()
-                    }
-                };
-                format!("The condition is missing in {counted}, which {was} {happened}{end}.")
-            }
-        };
-        if columns.len() > 1 || nan.is_some() {
+        let headline = format!("{counted} {was} {happened} {because}.");
+        if columns.len() > 1 {
             let line = |(c, n): &(String, u64)| {
                 format!("  {} is missing in {} of them", s.name(c), group_digits(*n))
             };
@@ -364,7 +332,6 @@ mod tests {
                 count,
                 columns: columns.iter().map(|(c, n)| (c.to_string(), *n)).collect(),
             },
-            nan: None,
             rows: 1344,
             skipped: 0,
         }

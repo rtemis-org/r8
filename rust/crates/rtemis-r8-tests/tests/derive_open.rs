@@ -202,6 +202,11 @@ fn a_holder_refuses_at_construction_what_a_document_refuses() {
             gauge(0.0, 1.0, -1.0),
             "`/width` must be at least 0; found -1.",
         ),
+        // A comparison with `NaN` is false.
+        (
+            gauge(f64::NAN, 1.0, 2.0),
+            "the value breaks the rule `ordered`",
+        ),
     ] {
         for m in made(&g) {
             assert_eq!(m, Err(refused.to_string()));
@@ -222,8 +227,11 @@ fn a_holder_gives_a_value_of_a_known_type() {
     assert_eq!(own.downcast::<Range>().unwrap(), Some(window.base));
     let shifted = held.with_range(Range { lo: 3.0, hi: 4.0 });
     assert_eq!(shifted.downcast::<Window>().unwrap().unwrap().lo(), &3.0);
-    let backward = Range { lo: 2.0, hi: 1.0 };
-    assert!(SubtypeOf::<Range>::new(&backward).is_err());
+    let nan = Range {
+        lo: f64::NAN,
+        hi: 1.0,
+    };
+    assert!(SubtypeOf::<Range>::new(&nan).is_err());
 }
 
 #[test]

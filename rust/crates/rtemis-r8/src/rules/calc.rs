@@ -30,6 +30,7 @@ pub use super::each::{
 use super::eval::Scalar;
 use super::extremes::ExtremeBatch;
 use super::kernel::Kernel;
+use super::nan_causes::ComparedNan;
 use super::rows::{
     Block, Eval, Groups, Held, MISSING, NA_NUMBER, Named, Placed, RowError, RowsNotEvaluated,
     typed_column,
@@ -158,29 +159,19 @@ pub struct Computed {
     /// Whether the expression reads a sensitive column, whatever it computes of it: a mean
     /// of the column is sensitive, and `n()`, which reads no column, is not.
     pub sensitive: bool,
-    /// Where an operation of the expression gives `NaN`, for the message `calculation_nan`:
-    /// the cells of the column that it reaches, and the rows that an aggregate leaves out.
-    pub nan: Vec<NanFound>,
-}
-
-/// What an operation that gives `NaN` does to a computed column.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NanEffect {
-    /// Cells of the column are `NaN`.
-    Nan,
-    /// Cells of the column are missing, as a comparison with `NaN` is.
-    Missing,
-    /// An aggregate that skips missing cells leaves rows out.
-    LeftOut,
+    /// The cells of the column that are `NaN` through an operation of the expression, for
+    /// the message `calculation_nan`.
+    pub nan: Option<NanFound>,
+    /// Where a comparison of the expression met a `NaN`, for the message `comparison_nan`,
+    /// with the first row of the first group for places that are groups.
+    pub compared: Option<(ComparedNan, Option<usize>)>,
 }
 
 /// The places where an operation of an expression gives `NaN` of operands that are not.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NanFound {
-    /// What follows from it.
-    pub effect: NanEffect,
     /// The first place, from 0, the number of places, and the cause in the first: rows, or
-    /// the groups of a summary for an effect on its cells.
+    /// the groups of a summary.
     pub found: RowError,
     /// The number of rows, or of groups.
     pub of: usize,
@@ -2761,12 +2752,20 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                             let b = eval.block(e, lo, hi).map_err(|e| unread(e, rows))?;
                             append(&mut data, &b, lo, hi - lo, &mut error);
                         }
-                        if error.is_none() {
-                            nan = eval.nan_in(e, &data).map_err(|e| unread(e, rows))?;
+                        if error.is_none()
+                            && let Data::Double(cells) = &data
+                        {
+                            nan = (eval.nan_in_doubles(e, cells, true))
+                                .map_err(|e| unread(e, rows))?;
                         }
                         Some(data)
                     }
                 };
+                let compared = match error {
+                    None => eval.compared_with_nan(&calc.rows, n),
+                    Some(_) => Ok(None),
+                };
+                let compared = compared.map_err(|e| unread(e, rows))?;
                 eval.set_over_groups(false);
                 if let Some(tm) = timer.as_mut()
                     && work.rows
@@ -2793,29 +2792,32 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                         guarded: None,
                     });
                 }
-                let left_out = eval
-                    .left_out_as_nan(&calc.rows)
-                    .map_err(|e| unread(e, rows))?;
-                let left_out = left_out.map(|found| (NanEffect::LeftOut, found));
-                let nan = nan.into_iter().chain(left_out).map(|(effect, found)| {
-                    let by_group = summary && effect != NanEffect::LeftOut;
-                    let of_group = groups.as_ref().filter(|_| by_group);
-                    let first_row = of_group.and_then(|g| g.first.get(found.row));
-                    let shows_cells = found.cause == Undefined::InfiniteValues && !by_group;
-                    NanFound {
-                        infinite: match shows_cells && !reads_sensitive(calc) {
-                            true => eval.infinite_cells(&calc.rows, found.row),
-                            false => Vec::new(),
-                        },
-                        effect,
-                        of: if by_group { n } else { rows },
-                        first_row: first_row.map(|&r| r as usize),
-                        guarded: super::guarded::guarded(exprs[at], found.cause).map(Box::new),
-                        found,
-                    }
+                let first_row_of = |place: usize| {
+                    let of_group = groups.as_ref().filter(|_| summary);
+                    of_group
+                        .and_then(|g| g.first.get(place))
+                        .map(|&r| r as usize)
+                };
+                let nan = nan.map(|found| NanFound {
+                    infinite: match found.cause == Undefined::InfiniteValues
+                        && !summary
+                        && !reads_sensitive(calc)
+                    {
+                        true => eval.infinite_cells(&calc.rows, found.row),
+                        false => Vec::new(),
+                    },
+                    of: if summary { n } else { rows },
+                    first_row: first_row_of(found.row),
+                    guarded: super::guarded::guarded(exprs[at], found.cause).map(Box::new),
+                    found,
+                });
+                let compared = compared.map(|x| {
+                    let first_row = first_row_of(x.first).filter(|_| x.by_group);
+                    (x, first_row)
                 });
                 columns.push(Computed {
-                    nan: nan.collect(),
+                    nan,
+                    compared,
                     kind,
                     unit,
                     data,

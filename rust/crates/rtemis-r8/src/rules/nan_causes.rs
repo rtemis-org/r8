@@ -1,24 +1,29 @@
 //! Where an operation of a computed column gives `NaN` of operands that are not, and why.
 //!
 //! An evaluation computes its blocks without a record of causes. Only a block whose result
-//! holds a `NaN`, or a missing cell that can come of one, is evaluated a second time, over
+//! holds a `NaN` is evaluated a second time, over
 //! the values of the aggregates and of the calls that the evaluation holds, so that no
 //! function runs twice. In this evaluation ([`OnNan::Traces`]) the cause of a `NaN` is the
 //! state of its cell: `if` drops that of a branch that a row does not take, `&&` and `||`
 //! that of an operand which another one decides, and `is_nan()` and `is_missing()` read
-//! `NaN` as a value.
+//! `NaN` as a value, as a comparison does.
+//!
+//! A comparison with `NaN` is false, and one by `!=` true. An evaluation that met one is
+//! evaluated a second time as well ([`OnNan::Compares`]), in which the answer of the
+//! comparison is a state, so that the places are those whose value it decides.
 
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use super::calc::{self, Data, NanEffect};
-use super::compile::{ArgValue, Expr, Op, Rows};
+use super::Undefined;
+use super::calc;
+use super::compile::{ArgValue, CallArg, Expr, Op, Rows};
 use super::eval::Scalar;
 use super::parallel::STATES;
 use super::rows::{
-    BLOCK, Block, Eval, Found, INFINITE_STATE, MISSING, OnNan, RowError, RowsNotEvaluated, Values,
-    aggregates, is_nan_value, values_of,
+    BLOCK, Block, Eval, Found, INFINITE_STATE, MISSING, NAN_STATE, OnNan, RowError,
+    RowsNotEvaluated, Values, aggregates, is_nan_value, logical_of_state, values_of,
 };
 use crate::access::{Access, is_na_real};
 use crate::memory::try_zeros;
@@ -32,24 +37,9 @@ pub(super) fn can_be_nan(e: &Expr) -> bool {
     })
 }
 
-/// Whether `e` can be missing where a division, a root, a logarithm, or a power in it gives
-/// `NaN`, as a comparison is. A sum of infinite values is left out: a missing cell is
-/// frequent, and each comparison of a sum would be read again for it.
-pub(super) fn is_missing_by_nan(e: &Expr) -> bool {
-    let of_nan = |xs: &[Expr]| xs.iter().any(|x| has(x, &|op, _| has_fault(op)));
-    match e {
-        Expr::Op(op, xs) => (!is_of_numbers(*op) && of_nan(xs)) || xs.iter().any(is_missing_by_nan),
-        Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) => xs.iter().any(is_missing_by_nan),
-        Expr::Aggregate { op, operands, .. } => {
-            (!is_of_numbers(*op) && of_nan(operands)) || operands.iter().any(is_missing_by_nan)
-        }
-        _ => false,
-    }
-}
-
 /// Whether one of `operands`, those of a comparison, holds an operation on the result of
 /// another, and whether the result of every operation in them is `NaN` where an operand is
-/// `NaN`, so that the comparison is missing there.
+/// `NaN`, so that the comparison meets it.
 pub(super) fn passes_nan_on(operands: &[Expr]) -> (bool, bool) {
     fn passes(e: &Expr) -> bool {
         match e {
@@ -78,18 +68,6 @@ pub(super) fn passes_nan_on(operands: &[Expr]) -> (bool, bool) {
         operands.iter().all(is_op) || operands.iter().any(is_nested),
         is_calculated && operands.iter().all(passes),
     )
-}
-
-/// Whether comparisons whose operands pass a `NaN` on are the only operations of `e` that a
-/// `NaN` makes missing.
-fn is_by_comparison(e: &Expr) -> bool {
-    match e {
-        _ if !is_missing_by_nan(e) => true,
-        Expr::Op(Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, xs) => passes_nan_on(xs).1,
-        Expr::Op(op, xs) => *op == Op::Not && xs.iter().all(is_by_comparison),
-        Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) => xs.iter().all(is_by_comparison),
-        _ => false,
-    }
 }
 
 /// Whether `test` holds for an operation of `e`, with the number of its operands, whose
@@ -129,43 +107,68 @@ fn takes_infinite_cells(op: Op) -> bool {
     )
 }
 
-/// Whether `op` of a `NaN` is `NaN`, and no missing value.
-fn is_of_numbers(op: Op) -> bool {
-    has_fault(op)
-        || takes_infinite_cells(op)
-        || matches!(
-            op,
-            Op::Add
-                | Op::Sub
-                | Op::Mul
-                | Op::Min
-                | Op::Max
-                | Op::Abs
-                | Op::Sign
-                | Op::Floor
-                | Op::Ceiling
-                | Op::Trunc
-                | Op::Round
-                | Op::Exp
-                | Op::AsDouble
-                | Op::First
-                | Op::Last
-                | Op::Rank
-                | Op::Cor
-        )
-}
-
 /// The operands of an aggregate, or the calculations whose cells a call takes.
 fn cells_given(e: &Expr) -> Vec<&Expr> {
     match e {
         Expr::Aggregate { operands, .. } => operands.iter().collect(),
-        Expr::Call { args, .. } => (args.iter())
-            .filter_map(|a| match &a.value {
-                ArgValue::Cells { expr, .. } => Some(expr),
-                _ => None,
-            })
-            .collect(),
+        Expr::Call { args, .. } => cells_of_args(args),
         _ => Vec::new(),
+    }
+}
+
+/// The calculations among the arguments of a call.
+fn cells_of_args(args: &[CallArg]) -> Vec<&Expr> {
+    let cells = args.iter().filter_map(|a| match &a.value {
+        ArgValue::Cells { expr, .. } => Some(expr),
+        _ => None,
+    });
+    cells.collect()
+}
+
+/// Where a comparison with `NaN` decides a value: it is false, and one by `!=` true.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComparedNan {
+    /// Whether the places are groups of rows, and not rows.
+    pub by_group: bool,
+    /// The first place, from 0.
+    pub first: usize,
+    /// The number of these places.
+    pub count: usize,
+    /// The number of places read.
+    pub of: usize,
+    /// Why the first is `NaN`; `None` for a `NaN` that the table holds.
+    pub cause: Option<Undefined>,
+}
+
+impl ComparedNan {
+    /// No place of `of` rows.
+    pub(super) fn of(of: usize) -> ComparedNan {
+        ComparedNan {
+            by_group: false,
+            first: 0,
+            count: 0,
+            of,
+            cause: None,
+        }
+    }
+
+    fn add(&mut self, place: usize, cause: Option<Undefined>) {
+        if self.count == 0 {
+            (self.first, self.cause) = (place, cause);
+        }
+        self.count += 1;
+    }
+
+    /// The places of one condition over the rows of both, each of another part of them.
+    pub fn joined(self, more: ComparedNan) -> ComparedNan {
+        let first = if self.count > 0 { &self } else { &more };
+        ComparedNan {
+            first: first.first,
+            cause: first.cause,
+            by_group: self.by_group,
+            count: self.count + more.count,
+            of: self.of + more.of,
+        }
     }
 }
 
@@ -183,15 +186,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         of.cells.iter().enumerate().filter_map(cell).collect()
     }
 
-    /// Whether a missing cell of `e`, whose blocks are evaluated, can come of a `NaN`. The
-    /// comparisons of an evaluation tell it where they alone turn a `NaN` into a missing
-    /// value, so that missing cells of a column cost no second evaluation.
-    pub(super) fn lacks_by_nan(&self, e: &Expr) -> bool {
-        is_missing_by_nan(e) && (self.lacks_by_nan.load(Ordering::Relaxed) || !is_by_comparison(e))
-    }
-
     /// What `f` gives where operations on numbers do `on_nan`.
-    fn with_mode<T>(&self, on_nan: OnNan, f: impl FnOnce() -> T) -> T {
+    pub(super) fn with_mode<T>(&self, on_nan: OnNan, f: impl FnOnce() -> T) -> T {
         let before = self.on_nan.replace(on_nan);
         let made = f();
         self.on_nan.set(before);
@@ -243,95 +239,139 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         })
     }
 
-    /// Where an operation of `e` gives `NaN` in the column `cells` of its values, with what
-    /// the first of these cells is; `has_nan` states whether one is `NaN`.
+    /// Where an operation of `e` gives `NaN` in the column `cells` of its values;
+    /// `has_nan` states whether one is `NaN`.
     pub(super) fn nan_in_doubles(
         &self,
         e: &Expr,
         cells: &[f64],
         has_nan: bool,
-    ) -> Result<Option<(NanEffect, RowError)>, RowsNotEvaluated> {
-        let missing_by_nan = self.lacks_by_nan(e);
-        if !(has_nan && can_be_nan(e) || missing_by_nan) {
+    ) -> Result<Option<RowError>, RowsNotEvaluated> {
+        if !(has_nan && can_be_nan(e)) {
             return Ok(None);
         }
         let mut found = None;
-        let lacks = |i: usize| cells[i].is_nan() && (missing_by_nan || !is_na_real(cells[i]));
+        let lacks = |i: usize| cells[i].is_nan() && !is_na_real(cells[i]);
         self.nan_among(e, 0..cells.len(), lacks, &mut found)?;
-        Ok(found.map(|found| match is_na_real(cells[found.row]) {
-            true => (NanEffect::Missing, found),
-            false => (NanEffect::Nan, found),
-        }))
+        Ok(found)
     }
 
-    /// [`Eval::nan_among()`] over the missing cells of a column. A pass over the cells of a
-    /// block, which the compiler vectorizes, finds the blocks that hold one.
-    fn nan_among_missing<T>(
+    /// Where a comparison with `NaN` decides the values of `of`, the rows or groups `0..n`:
+    /// the first of the places of the expression itself, or else of the rows of an operand of
+    /// its first aggregate or call with one. `None` where no comparison met a `NaN`.
+    pub(super) fn compared_with_nan(
         &self,
-        e: &Expr,
-        cells: &[Option<T>],
-        found: &mut Option<RowError>,
+        of: &Rows,
+        n: usize,
+    ) -> Result<Option<ComparedNan>, RowsNotEvaluated> {
+        if !self.compares_nan.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let mut places = ComparedNan {
+            by_group: self.over_groups.get(),
+            ..ComparedNan::of(n)
+        };
+        self.with_mode(OnNan::Compares, || {
+            self.add_compared(&[&of.invariant], 0..n, &mut places)
+        })?;
+        if places.count > 0 {
+            return Ok(Some(places));
+        }
+        let over_groups = self.over_groups.replace(false);
+        let made = self.compared_in_operands(of);
+        self.over_groups.set(over_groups);
+        made
+    }
+
+    /// [`Eval::compared_with_nan()`] of the operands of the aggregates and the calls alone.
+    pub(super) fn compared_in_operands(
+        &self,
+        of: &Rows,
+    ) -> Result<Option<ComparedNan>, RowsNotEvaluated> {
+        let mut found = Vec::new();
+        aggregates(&of.invariant, &mut found);
+        for (_, f) in found {
+            let operands = match f {
+                Found::Aggregate(_, operands, _) => operands.iter().collect(),
+                Found::Call(_, args, _) => cells_of_args(args),
+            };
+            let mut places = ComparedNan::of(self.rows);
+            self.with_mode(OnNan::Compares, || {
+                self.add_compared(&operands, 0..self.rows, &mut places)
+            })?;
+            if places.count > 0 {
+                return Ok(Some(places));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Adds to `places` the rows of `rows` in which a comparison with `NaN` decides the value
+    /// of one of `of`. The evaluation has the mode [`OnNan::Compares`].
+    fn add_compared(
+        &self,
+        of: &[&Expr],
+        rows: Range<usize>,
+        places: &mut ComparedNan,
     ) -> Result<(), RowsNotEvaluated> {
-        for (k, block) in cells.chunks(BLOCK).enumerate() {
-            if block.iter().fold(false, |any, x| any | x.is_none()) {
-                let lo = k * BLOCK;
-                let lacks = |i: usize| cells[i].is_none();
-                self.nan_among(e, lo..lo + block.len(), lacks, found)?;
+        for lo in rows.clone().step_by(BLOCK) {
+            crate::progress::tick_block();
+            let hi = (lo + BLOCK).min(rows.end);
+            let blocks = of.iter().map(|e| self.block(e, lo, hi));
+            let blocks = blocks.collect::<Result<Vec<_>, _>>()?;
+            for i in 0..hi - lo {
+                let state = blocks.iter().map(|b| calc::cell_state(b, i)).max();
+                if let Some(s) = state.filter(|s| *s > MISSING) {
+                    places.add(lo + i, super::rows::CAUSES[s as usize]);
+                }
             }
         }
         Ok(())
     }
 
-    /// [`Eval::nan_in_doubles()`] in a column of any kind.
-    pub(super) fn nan_in(
+    /// [`Eval::compared_with_nan()`] of the condition `of` over the rows from `lo` whose
+    /// values are read, for a call that chooses rows.
+    pub(super) fn add_condition(
         &self,
-        e: &Expr,
-        data: &Data,
-    ) -> Result<Option<(NanEffect, RowError)>, RowsNotEvaluated> {
-        if let Data::Double(cells) = data {
-            return self.nan_in_doubles(e, cells, true);
-        }
-        if !self.lacks_by_nan(e) {
-            return Ok(None);
-        }
-        let mut found = None;
-        match data {
-            Data::Double(_) => unreachable!("returned above"),
-            Data::Logical(x) => self.nan_among_missing(e, x, &mut found),
-            Data::Integer(x) => self.nan_among_missing(e, x, &mut found),
-            Data::Character(x) => self.nan_among_missing(e, x, &mut found),
-            Data::Date(x) | Data::DateTime(x) | Data::Civil(x) => {
-                self.nan_among_missing(e, x, &mut found)
-            }
-        }?;
-        Ok(found.map(|found| (NanEffect::Missing, found)))
+        of: &Rows,
+        rows: Range<usize>,
+        places: &mut ComparedNan,
+    ) -> Result<(), RowsNotEvaluated> {
+        self.with_mode(OnNan::Compares, || {
+            self.add_compared(&[&of.invariant], rows, places)
+        })
     }
 
-    /// The rows that an aggregate of `of` leaves out, since an operation of its operand gives
-    /// `NaN` in them: those of the first aggregate with such a row.
-    pub(super) fn left_out_as_nan(&self, of: &Rows) -> Result<Option<RowError>, RowsNotEvaluated> {
-        if self.skipping.is_empty() {
-            return Ok(None);
+    /// The answers `made` of a comparison of `operands` in the rows from `lo`, which met a
+    /// `NaN` at the places `met`. Where the evaluation finds such comparisons
+    /// ([`OnNan::Compares`]), an answer there is the state of the cause of its `NaN`.
+    pub(super) fn answers_with_nan(
+        &self,
+        mut made: Vec<u8>,
+        met: &[u32],
+        operands: &[Expr],
+        (lo, hi): (usize, usize),
+    ) -> Result<Vec<u8>, RowsNotEvaluated> {
+        if met.is_empty() {
+            return Ok(made);
         }
-        let mut found = Vec::new();
-        aggregates(&of.invariant, &mut found);
-        for (at, f) in found {
-            let Found::Aggregate(_, operands, _) = f else {
-                continue;
-            };
-            if !self.skipping.contains(&at) {
-                continue;
-            }
-            let states = self.states_of_rows(&operands.iter().collect::<Vec<_>>())?;
-            let mut left_out = None;
-            for (row, &s) in states.iter().enumerate().filter(|(_, s)| **s > MISSING) {
-                calc::note_error(&mut left_out, row, s);
-            }
-            if left_out.is_some() {
-                return Ok(left_out);
-            }
+        if self.on_nan.get() != OnNan::Compares {
+            self.compares_nan.store(true, Ordering::Relaxed);
+            return Ok(made);
         }
-        Ok(None)
+        let causes: Vec<Block<'_, '_>> = self.with_mode(OnNan::Traces, || {
+            let numbers = operands.iter().filter(|x| !matches!(x, Expr::Lit(_)));
+            numbers
+                .map(|x| self.block(x, lo, hi))
+                .collect::<Result<_, _>>()
+        })?;
+        for &i in met {
+            let i = i as usize;
+            let state = causes.iter().map(|b| calc::cell_state(b, i)).max();
+            let state = state.filter(|s| *s > MISSING).unwrap_or(NAN_STATE);
+            made[i] = logical_of_state(state);
+        }
+        Ok(made)
     }
 
     /// For each row of the table, the cause of a `NaN` in a cell of `operands` as a state,

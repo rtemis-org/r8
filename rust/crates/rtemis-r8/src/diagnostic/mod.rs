@@ -73,6 +73,7 @@ pub mod bind;
 pub mod calculation_nan;
 pub mod call;
 pub mod catalog;
+pub mod comparison_nan;
 pub mod conversions;
 pub mod dispatch;
 pub mod exits;

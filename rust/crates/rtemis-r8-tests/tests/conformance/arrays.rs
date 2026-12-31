@@ -61,8 +61,8 @@ pub fn run(case: &Value) -> Option<String> {
     if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
         return Some(format!("{left_out} items left out"));
     }
-    let nan = made.as_ref().map_or(&[][..], |x| &x.1.nan_results);
-    if let Some(differs) = super::nan_differs(nan, expect) {
+    let differs = |x: &(_, rtemis_r8::table::owned::Notes)| super::nan_differs(&x.1, expect);
+    if let Some(differs) = made.as_ref().ok().and_then(differs) {
         return Some(differs);
     }
     match (made, shape) {
@@ -142,7 +142,7 @@ pub fn run_map_columns(case: &Value) -> Option<String> {
     if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
         return Some(format!("{left_out} cells left out"));
     }
-    if let Some(differs) = super::nan_differs(&notes.nan_results, expect) {
+    if let Some(differs) = super::nan_differs(&notes, expect) {
         return Some(differs);
     }
     let Some(want) = expect["columns"].as_object() else {

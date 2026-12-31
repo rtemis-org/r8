@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use rtemis_r8::diagnostic::comparison_nan::ComparisonNan;
 use rtemis_r8::rules::{self, CellBounds, RowsNote};
 
 use super::*;
@@ -19,6 +20,8 @@ pub struct KeptRows {
     skipped: u64,
     /// The missing values of the condition, over the rows whose cells were read.
     rows_missing: Option<RowsNote>,
+    /// Where the condition compares `NaN`, over the same rows.
+    comparison_nan: Option<ComparisonNan>,
 }
 
 impl KeptRows {
@@ -59,6 +62,7 @@ impl KeptRows {
     /// Adds the messages of a read of the file `label` to `notes`.
     pub(super) fn add_to(&self, notes: &mut Notes, label: &str, is_described: bool) {
         notes.rows_missing = self.rows_missing();
+        notes.comparisons_nan.extend(self.comparison_nan.clone());
         if let Some(said) = self.rows_read(label, is_described) {
             notes.worded.push(Worded::new(move |_| said.clone()));
         }
@@ -352,7 +356,8 @@ impl<F: FileCells> Reads<'_, F> {
         Ok(KeptRows {
             kept: RowsKept::at(groups.as_ref(), of_file, &rows),
             skipped: of_file - table.rows() as u64,
-            rows_missing: notes.rows_missing.map(|note| note.map_rows(at)),
+            rows_missing: notes.rows_missing,
+            comparison_nan: (notes.comparisons_nan.into_iter().next()).map(|n| n.map_rows(at)),
         })
     }
 
@@ -388,6 +393,7 @@ impl<F: FileCells> Reads<'_, F> {
     ) -> Option<(KeptRows, Result<ColumnsRead, ReadError>)> {
         let Condition { rule, settings, .. } = condition;
         let mut rows_missing: Option<RowsNote> = None;
+        let mut comparison_nan: Option<ComparisonNan> = None;
         // The kinds of the columns over which the condition is known to read its row alone.
         let mut by_row: Vec<ColumnKind> = Vec::new();
         let mut before = 0;
@@ -403,8 +409,14 @@ impl<F: FileCells> Reads<'_, F> {
             let from = before;
             before += table.rows() as u64;
             if let Some(more) = notes.rows_missing {
-                let more = more.map_rows(|k| from + k);
                 rows_missing = Some(match rows_missing.take() {
+                    Some(before) => before.joined(more),
+                    None => more,
+                });
+            }
+            if let Some(more) = notes.comparisons_nan.into_iter().next() {
+                let more = more.map_rows(|k| from + k);
+                comparison_nan = Some(match comparison_nan.take() {
                     Some(before) => before.joined(more),
                     None => more,
                 });
@@ -416,6 +428,7 @@ impl<F: FileCells> Reads<'_, F> {
         read.map(|(kept, read)| {
             let rows = KeptRows {
                 rows_missing: rows_missing.map(|note| note.over(kept.of_file())),
+                comparison_nan: comparison_nan.map(|n| n.over(kept.of_file())),
                 kept,
                 skipped: 0,
             };

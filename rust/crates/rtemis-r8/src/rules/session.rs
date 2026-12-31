@@ -103,7 +103,7 @@ pub(crate) fn enter(
             };
             let fault = not_constant(names, found);
             let fault = match is_nan {
-                true => fault.hint(phrase!["test for NaN with ", Part::Token("is_nan()")]),
+                true => fault.hint(phrase!["test for NaN with ", Part::Op(Operator::IsNan)]),
                 false => fault,
             };
             return Err(refusal(NOT_CONSTANT, at, fault));

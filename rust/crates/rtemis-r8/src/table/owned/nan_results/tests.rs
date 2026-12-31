@@ -58,7 +58,10 @@ fn set(text: &str) -> String {
     let all = messages(&notes);
     assert!(all.len() < 2, "{text}: {all:?}");
     let first = all.first().and_then(|m| m.lines().next());
-    first.unwrap_or_default().replace(" [calculation_nan]", "")
+    first
+        .unwrap_or_default()
+        .replace(" [calculation_nan]", "")
+        .replace(" [comparison_nan]", "")
 }
 
 fn summarized(text: &str, by: &[&str]) -> Vec<String> {
@@ -105,7 +108,7 @@ fn a_column_states_where_an_operation_gives_nan_and_why() {
         ),
         (
             "a / b > 1",
-            "`r` is missing in 2 of 8 rows, where its calculation is NaN: division of 0 by 0, first in row 4.",
+            "The calculation of `r` compared NaN in 2 of 8 rows, first in row 4: division of 0 by 0.",
         ),
         (
             "rank(sqrt(c))",
@@ -122,7 +125,6 @@ fn a_column_states_where_an_operation_gives_nan_and_why() {
 fn a_calculation_that_guards_its_fault_gives_no_message() {
     for text in [
         "c + 1",
-        "c > 1",
         "a / (b * 0 + 1)",
         "if a == 0 && b == 0 { missing } else { a / b }",
         "if is_nan(a / b) { 0.0 } else { a / b }",
@@ -133,10 +135,16 @@ fn a_calculation_that_guards_its_fault_gives_no_message() {
     ] {
         assert_eq!(set(text), "", "{text}");
     }
-    // An operand that decides in some rows alone leaves the others.
-    let expected = "`r` is missing in 1 of 8 rows, where its calculation is NaN: division of 0 by 0, in row 6.";
+    // An operand that decides in some rows alone leaves the others; row 2 holds a `NaN`.
+    let expected = "The calculation of `r` compared NaN in 2 of 8 rows, first in row 2.";
     assert_eq!(set("c == -1 || a / b > 1"), expected);
+    // `a / b > 1` is false in row 2, and decides it.
+    let expected =
+        "The calculation of `r` compared NaN in 1 of 8 rows, in row 6: division of 0 by 0.";
     assert_eq!(set("c != -1 && a / b > 1"), expected);
+    // A comparison with a `NaN` of the table is as false as any other.
+    let expected = "The calculation of `r` compared NaN in 1 of 8 rows, in row 2.";
+    assert_eq!(set("c > 1"), expected);
 }
 
 #[test]
@@ -147,7 +155,8 @@ fn a_summary_states_its_groups_and_the_rows_that_it_leaves_out() {
     let first = |text: &str| {
         let all = summarized(text, &[]);
         let line = all.first().and_then(|m| m.lines().next());
-        line.unwrap_or_default().replace(" [calculation_nan]", "")
+        let line = line.unwrap_or_default().replace(" [calculation_nan]", "");
+        line.replace(" [comparison_nan]", "")
     };
     for (text, expected) in [
         (
@@ -166,7 +175,7 @@ fn a_summary_states_its_groups_and_the_rows_that_it_leaves_out() {
         ),
         (
             "count(a / b > 1, skip_missing = true)",
-            "`r` leaves out 2 of 8 rows, where the calculation is NaN: division of 0 by 0, first in row 4.",
+            "The calculation of `r` compared NaN in 2 of 8 rows, first in row 4: division of 0 by 0.",
         ),
         (
             "max(if b == 0 { missing } else { a / b }, skip_missing = true)",
@@ -192,7 +201,7 @@ fn a_column_with_a_bound_refuses_the_calculation() {
     assert_eq!(d.code, "expression_no_value");
     assert_eq!(
         d.headline,
-        "`r` must be within the bounds of its type in every row, and it is NaN in 2 of 8 rows, first in row 4: division of 0 by 0."
+        "`r` must be at least 0 in every row, and it is NaN in 2 of 8 rows, first in row 4: division of 0 by 0."
     );
     // A column without a bound takes the NaN, and the message states it.
     let (made, notes) = assigned("a / b", Some(&double)).unwrap();
@@ -207,23 +216,22 @@ fn a_column_with_a_bound_refuses_the_calculation() {
 }
 
 #[test]
-fn a_filter_states_the_cause_of_the_rows_that_it_leaves_out() {
+fn a_filter_states_where_its_condition_compares_nan() {
     let of = |text: &str| {
         let e = logic(text, ExprPlace::Filter);
         messages(&labs().filter(&e, &Settings::default()).unwrap().1).join("\n")
     };
-    let all = of("a / b > 1");
-    let expected = "The condition is missing in 2 of 8 rows, which were left out: division of 0 by 0, first in row 4.";
-    assert!(all.starts_with(expected), "{all}");
-    assert!(
-        all.contains("keep them with the condition `a / b > 1 || is_missing(a / b > 1)`"),
-        "{all}"
+    let detail = "A comparison with NaN is false, and `!=` is true";
+    assert_eq!(
+        of("a / b > 1"),
+        format!(
+            "`a / b > 1` compared NaN in 2 of 8 rows, first in row 4: division of 0 by 0. [comparison_nan]\n  {detail}\n  \
+             Suggestion: to find these rows, use the condition `is_nan(a / b)`"
+        )
     );
-    let some = of("sqrt(c) > 1");
-    let expected = "The condition is missing in 3 of 8 rows, which were left out. [rule_rows_missing]\n  \
-                    It is NaN in 2 of them: the square root of a negative number, first in row 4";
-    assert!(some.starts_with(expected), "{some}");
-    assert!(of("c > 1").starts_with("1 of 8 rows was left out because `c` is missing in it."));
+    let expected = "`sqrt(c) > 1` compared NaN in 3 of 8 rows, first in row 2. [comparison_nan]";
+    assert!(of("sqrt(c) > 1").starts_with(expected));
+    assert!(!of("is_nan(c) || c > 1").contains("comparison_nan"));
 }
 
 #[test]

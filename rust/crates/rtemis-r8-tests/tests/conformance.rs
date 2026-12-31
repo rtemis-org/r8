@@ -2854,14 +2854,11 @@ fn without(name: &str, expect: &Value) -> Value {
 
 /// What differs from the case's `expect.nan`, the headlines of the messages
 /// `calculation_nan`, none where it is absent, in `found`.
-fn nan_differs(
-    found: &[rtemis_r8::diagnostic::calculation_nan::CalculationNan],
-    expect: &Value,
-) -> Option<String> {
-    let headline = |n: &rtemis_r8::diagnostic::calculation_nan::CalculationNan| {
-        n.record(&rtemis_r8::problem::Neutral).headline
-    };
-    let got: Vec<String> = found.iter().map(headline).collect();
+fn nan_differs(notes: &rtemis_r8::table::owned::Notes, expect: &Value) -> Option<String> {
+    let s = &rtemis_r8::problem::Neutral;
+    let results = notes.nan_results.iter().map(|n| n.record(s).headline);
+    let compared = notes.comparisons_nan.iter().map(|n| n.record(s).headline);
+    let got: Vec<String> = results.chain(compared).collect();
     let want = expect["nan"].as_array().into_iter().flatten();
     (!want.eq(&got)).then(|| format!("the messages on NaN {got:?}, expected {}", expect["nan"]))
 }

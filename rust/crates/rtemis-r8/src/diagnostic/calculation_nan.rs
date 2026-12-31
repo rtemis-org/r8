@@ -3,12 +3,12 @@
 
 use super::{Diagnostic, Kind, MISSING_VALUES, Severity, Suggestion};
 use crate::access::Access;
-use crate::ir::{Logic, TableDef};
+use crate::ir::{Logic, Operator, TableDef};
 use crate::message::{group_digits, in_backticks, pluralize};
-use crate::problem::{Segment, Syntax, and_list};
-use crate::rules::calc::{Computed, NanEffect, NanFound};
+use crate::problem::{Problem, Segment, Syntax, and_list};
+use crate::rules::calc::Computed;
 use crate::rules::key_cells::{group_cells, group_text};
-use crate::rules::text::text_in;
+use crate::rules::text::{operator_in, text_in};
 use crate::rules::{Shown, Undefined};
 use crate::validate::ValueError;
 
@@ -37,6 +37,38 @@ pub enum NanPlaces {
     CellsWithoutRows,
 }
 
+impl NanPlaces {
+    /// `2 of 8 rows`.
+    pub(super) fn counted(&self, count: u64, of: u64) -> String {
+        let (one, many) = match self {
+            NanPlaces::Groups(_) => ("group", "groups"),
+            NanPlaces::Items => ("item", "items"),
+            NanPlaces::CellsWithoutRows => ("cell without rows", "cells without rows"),
+            NanPlaces::Rows | NanPlaces::One => ("row", "rows"),
+        };
+        match self {
+            NanPlaces::CellsWithoutRows if count == 1 => format!("the {one}"),
+            NanPlaces::CellsWithoutRows => format!("the {}", pluralize(count, one, many)),
+            _ => format!("{} of {}", group_digits(count), pluralize(of, one, many)),
+        }
+    }
+
+    /// `, first in row 4`, and `, in row 4` for one place.
+    pub(super) fn first(&self, first: u64, count: u64, s: &dyn Syntax) -> String {
+        let row = || group_digits(first + 1);
+        let place = match self {
+            NanPlaces::Rows => format!("row {}", row()),
+            NanPlaces::Items => format!("item {}", row()),
+            NanPlaces::Groups(Some(keys)) => format!("the group {}", group_text(keys, s)),
+            NanPlaces::Groups(None) | NanPlaces::One | NanPlaces::CellsWithoutRows => {
+                return String::new();
+            }
+        };
+        let first = if count == 1 { "" } else { "first " };
+        format!(", {first}in {place}")
+    }
+}
+
 /// The message `calculation_nan`: where an operation of a calculation gives `NaN` of values
 /// that are not, and why.
 ///
@@ -48,8 +80,6 @@ pub enum NanPlaces {
 pub struct CalculationNan {
     /// What the calculation gives.
     pub subject: NanSubject,
-    /// What follows from the `NaN`.
-    pub effect: NanEffect,
     /// The places.
     pub places: NanPlaces,
     /// The number of places with a `NaN`, at least one.
@@ -69,6 +99,8 @@ pub struct CalculationNan {
     /// The place of the calculation within the one that its user wrote, `/mean/0`; empty
     /// for the whole.
     pub path: String,
+    /// The bound of the column's type, which refuses the `NaN` ([`CalculationNan::refusal()`]).
+    pub bound: Option<Problem>,
 }
 
 impl CalculationNan {
@@ -77,8 +109,7 @@ impl CalculationNan {
 
     /// `(columns, names, (table, declaration, keys), places) -> results`: where the
     /// calculations that give `columns`, named `names`, give `NaN`: in `places`, of which
-    /// groups are those of the rows of `table` by `by`, or in the rows that an aggregate
-    /// leaves out.
+    /// groups are those of the rows of `table` by `by`.
     pub fn of_columns<'a, A: Access<'a>, N: AsRef<str>>(
         columns: &[Computed],
         names: &[N],
@@ -87,16 +118,14 @@ impl CalculationNan {
     ) -> Vec<CalculationNan> {
         let of_column = |(c, name): (&Computed, &N)| {
             let name = name.as_ref().to_string();
-            let result = move |n: &NanFound| CalculationNan {
-                subject: NanSubject::Column(name.clone()),
-                effect: n.effect,
-                places: match (n.effect, places) {
-                    (NanEffect::LeftOut, _) => NanPlaces::Rows,
-                    (_, NanPlaces::Groups(_)) => {
+            c.nan.as_ref().map(|n| CalculationNan {
+                subject: NanSubject::Column(name),
+                places: match places {
+                    NanPlaces::Groups(_) => {
                         let row = n.first_row.unwrap_or(n.found.row);
                         NanPlaces::Groups(group_cells(table, def, by, row))
                     }
-                    (_, places) => places.clone(),
+                    places => places.clone(),
                 },
                 count: n.found.count as u64,
                 of: n.of as u64,
@@ -105,41 +134,35 @@ impl CalculationNan {
                 guarded: n.guarded.as_deref().cloned(),
                 infinite: n.infinite.clone(),
                 path: String::new(),
-            };
-            c.nan.iter().map(result).collect::<Vec<_>>()
+                bound: None,
+            })
         };
-        columns.iter().zip(names).flat_map(of_column).collect()
+        columns.iter().zip(names).filter_map(of_column).collect()
     }
 
     /// Of `all`, the one that states why the column of `error`, the first problem of the
     /// columns of a call, holds a `NaN` that its type refuses.
-    pub fn of_problem<'n>(
+    pub fn of_problem(
         error: Option<&ValueError>,
-        all: &'n [CalculationNan],
-    ) -> Option<&'n CalculationNan> {
+        all: &[CalculationNan],
+    ) -> Option<CalculationNan> {
         let error = error.filter(|e| e.code == "nan_value")?;
         let Some(Segment::Column(name)) = error.segments.first() else {
             return None;
         };
-        let is_of = |n: &&CalculationNan| {
-            n.effect == NanEffect::Nan && matches!(&n.subject, NanSubject::Column(c) if c == name)
-        };
-        all.iter().find(is_of)
+        let is_of = |n: &&CalculationNan| matches!(&n.subject, NanSubject::Column(c) if c == name);
+        all.iter().find(is_of).map(|n| CalculationNan {
+            bound: error.problem.clone(),
+            ..n.clone()
+        })
     }
 
     /// Adds the places to those of the same calculation in `all`.
     pub(crate) fn added_to(self, all: &mut Vec<CalculationNan>) {
-        let is_same = |x: &&mut CalculationNan| {
-            (&x.path, x.effect, &x.subject) == (&self.path, self.effect, &self.subject)
-        };
+        let is_same =
+            |x: &&mut CalculationNan| (&x.path, &x.subject) == (&self.path, &self.subject);
         match all.iter_mut().find(is_same) {
-            Some(x) => {
-                x.count += self.count;
-                x.of = match x.effect {
-                    NanEffect::LeftOut => x.of + self.of,
-                    _ => x.of,
-                };
-            }
+            Some(x) => x.count += self.count,
             None => all.push(self),
         }
     }
@@ -163,78 +186,28 @@ impl CalculationNan {
         }
     }
 
-    /// `2 of 8 rows`.
-    fn counted(&self) -> String {
-        let (one, many) = match self.places {
-            NanPlaces::Groups(_) => ("group", "groups"),
-            NanPlaces::Items => ("item", "items"),
-            NanPlaces::CellsWithoutRows => ("cell without rows", "cells without rows"),
-            NanPlaces::Rows | NanPlaces::One => ("row", "rows"),
-        };
-        match self.places {
-            NanPlaces::CellsWithoutRows if self.count == 1 => format!("the {one}"),
-            NanPlaces::CellsWithoutRows => format!("the {}", pluralize(self.count, one, many)),
-            _ => {
-                let count = group_digits(self.count);
-                format!("{count} of {}", pluralize(self.of, one, many))
-            }
-        }
-    }
-
-    /// `, first in row 4`, and `, in row 4` for one place.
     fn first(&self, s: &dyn Syntax) -> String {
-        let row = || group_digits(self.first + 1);
-        let place = match &self.places {
-            NanPlaces::Rows => format!("row {}", row()),
-            NanPlaces::Items => format!("item {}", row()),
-            NanPlaces::Groups(Some(keys)) => format!("the group {}", group_text(keys, s)),
-            NanPlaces::Groups(None) | NanPlaces::One | NanPlaces::CellsWithoutRows => {
-                return String::new();
-            }
-        };
-        let first = if self.count == 1 { "" } else { "first " };
-        format!(", {first}in {place}")
+        self.places.first(self.first, self.count, s)
     }
 
     /// The message.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
         let (subject, cause) = (self.subject(s), self.cause(s));
-        let (counted, first) = (self.counted(), self.first(s));
-        let headline = match (self.effect, &self.places) {
-            (NanEffect::LeftOut, _) => {
-                format!(
-                    "{subject} leaves out {counted}, where the calculation is NaN: {cause}{first}."
-                )
-            }
-            (NanEffect::Missing, NanPlaces::One) => {
-                format!("{subject} is missing, because its calculation is NaN: {cause}.")
-            }
-            (NanEffect::Missing, _) => {
-                format!(
-                    "{subject} is missing in {counted}, where its calculation is NaN: {cause}{first}."
-                )
-            }
-            (NanEffect::Nan, NanPlaces::One) => format!("{subject} is NaN: {cause}."),
-            (NanEffect::Nan, NanPlaces::CellsWithoutRows)
-                if self.cause == Undefined::DivisionByZero =>
-            {
+        let (counted, first) = (self.places.counted(self.count, self.of), self.first(s));
+        let headline = match &self.places {
+            NanPlaces::One => format!("{subject} is NaN: {cause}."),
+            NanPlaces::CellsWithoutRows if self.cause == Undefined::DivisionByZero => {
                 format!("{subject} is NaN in {counted}, where 0 was divided by 0.")
             }
-            (NanEffect::Nan, _) => format!("{subject} is NaN in {counted}{first}: {cause}."),
+            _ => format!("{subject} is NaN in {counted}{first}: {cause}."),
         };
         let guarded = self.guarded.as_ref().map(|e| in_backticks(&text_in(e, s)));
-        let suggestion = match (self.effect, &self.places) {
-            (_, NanPlaces::CellsWithoutRows) => Some(format!(
+        let suggestion = match &self.places {
+            NanPlaces::CellsWithoutRows => Some(format!(
                 "give {}, the value of the cells without rows",
                 s.name("fill")
             )),
-            (NanEffect::Nan, _) => {
-                guarded.map(|e| format!("to give a missing value instead, write {e}"))
-            }
-            (NanEffect::LeftOut, _) => {
-                guarded.map(|e| format!("to leave them out without this message, write {e}"))
-            }
-            (NanEffect::Missing, _) => None,
+            _ => guarded.map(|e| format!("to give a missing value instead, write {e}")),
         };
         Diagnostic {
             suggestions: suggestion.map(Suggestion::words).into_iter().collect(),
@@ -253,17 +226,25 @@ impl CalculationNan {
         };
         let place = match self.places {
             NanPlaces::One => String::new(),
-            _ => format!(" in {}{}", self.counted(), self.first(s)),
+            _ => {
+                let counted = self.places.counted(self.count, self.of);
+                format!(" in {counted}{}", self.first(s))
+            }
         };
-        let headline = format!(
-            "{subject} must be within the bounds of its type{every}, and it is NaN{place}: {cause}."
-        );
-        Diagnostic::new(
-            "expression_no_value",
-            Kind::Value,
-            Severity::Error,
-            headline,
-        )
+        let bound = self.bound.as_ref().and_then(|p| p.requirement(s));
+        let bound = bound.unwrap_or_else(|| "be within the bounds of its type".into());
+        let headline = format!("{subject} must {bound}{every}, and it is NaN{place}: {cause}.");
+        let test = in_backticks(&operator_in(Operator::IsNan, s));
+        let other = format!("to give another value there, test for NaN with {test}");
+        Diagnostic {
+            suggestions: vec![Suggestion::words(other)],
+            ..Diagnostic::new(
+                "expression_no_value",
+                Kind::Value,
+                Severity::Error,
+                headline,
+            )
+        }
     }
 }
 
@@ -288,10 +269,9 @@ mod tests {
     use super::*;
     use crate::problem::Neutral;
 
-    fn found(effect: NanEffect, places: NanPlaces, count: u64) -> CalculationNan {
+    fn found(places: NanPlaces, count: u64) -> CalculationNan {
         CalculationNan {
             subject: NanSubject::Column("ratio".into()),
-            effect,
             places,
             count,
             of: 4_934,
@@ -300,12 +280,12 @@ mod tests {
             guarded: None,
             infinite: Vec::new(),
             path: String::new(),
+            bound: Some(Problem::AtLeast(crate::problem::Lit::Num(0.0))),
         }
     }
 
     #[test]
     fn the_message_names_the_places_and_the_cause() {
-        use NanEffect::{LeftOut, Missing, Nan};
         let keys = vec![(
             "sex".to_string(),
             Shown::String {
@@ -313,58 +293,34 @@ mod tests {
                 cut: false,
             },
         )];
-        for (effect, places, count, expected) in [
+        for (places, count, expected) in [
             (
-                Nan,
                 NanPlaces::Rows,
                 1_200,
                 "`ratio` is NaN in 1,200 of 4,934 rows, first in row 1,204: division of 0 by 0.",
             ),
             (
-                Nan,
                 NanPlaces::Rows,
                 1,
                 "`ratio` is NaN in 1 of 4,934 rows, in row 1,204: division of 0 by 0.",
             ),
             (
-                Nan,
                 NanPlaces::Groups(Some(keys)),
                 2,
                 "`ratio` is NaN in 2 of 4,934 groups, first in the group `sex` = \"m\": division of 0 by 0.",
             ),
+            (NanPlaces::One, 1, "`ratio` is NaN: division of 0 by 0."),
             (
-                Nan,
-                NanPlaces::One,
-                1,
-                "`ratio` is NaN: division of 0 by 0.",
-            ),
-            (
-                Nan,
                 NanPlaces::CellsWithoutRows,
                 3,
                 "`ratio` is NaN in the 3 cells without rows, where 0 was divided by 0.",
             ),
-            (
-                Missing,
-                NanPlaces::Items,
-                2,
-                "`ratio` is missing in 2 of 4,934 items, where its calculation is NaN: division of 0 by 0, first in item 1,204.",
-            ),
-            (
-                LeftOut,
-                NanPlaces::Rows,
-                2,
-                "`ratio` leaves out 2 of 4,934 rows, where the calculation is NaN: division of 0 by 0, first in row 1,204.",
-            ),
         ] {
-            assert_eq!(
-                found(effect, places, count).record(&Neutral).headline,
-                expected
-            );
+            assert_eq!(found(places, count).record(&Neutral).headline, expected);
         }
         assert_eq!(
-            found(Nan, NanPlaces::Rows, 2).refusal(&Neutral).headline,
-            "`ratio` must be within the bounds of its type in every row, and it is NaN in 2 of 4,934 rows, first in row 1,204: division of 0 by 0."
+            found(NanPlaces::Rows, 2).refusal(&Neutral).headline,
+            "`ratio` must be at least 0 in every row, and it is NaN in 2 of 4,934 rows, first in row 1,204: division of 0 by 0."
         );
     }
 }

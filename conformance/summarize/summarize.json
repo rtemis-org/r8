@@ -1820,7 +1820,7 @@
     },
     {
       "id": "nan-in-a-row",
-      "description": "A division of 0 by 0 is NaN, a comparison with it is missing, and a message for each column names the row and the cause.",
+      "description": "A division of 0 by 0 is NaN, a comparison with it is false, and a message for each column names the row and the cause.",
       "op": "calc",
       "type": "ns::Visits",
       "input": {
@@ -1938,7 +1938,7 @@
           "above": {
             "kind": "logical",
             "cells": [
-              null,
+              false,
               true,
               true
             ]
@@ -1946,7 +1946,7 @@
         },
         "nan": [
           "`d` is NaN in 1 of 3 rows, in row 1: division of 0 by 0.",
-          "`above` is missing in 1 of 3 rows, where its calculation is NaN: division of 0 by 0, in row 1."
+          "The calculation of `above` compared NaN in 1 of 3 rows, in row 1: division of 0 by 0."
         ]
       }
     },

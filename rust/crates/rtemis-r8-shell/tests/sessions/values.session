@@ -18,6 +18,35 @@ r8> 12 in limits
 false
 r8> missing + 1
 missing
+r8> ratio = 0 / 0
+`0 / 0` is NaN: division of 0 by 0.
+ratio: NaN
+r8> is_missing(ratio)
+false
+r8> is_nan(ratio)
+true
+r8> ratio + missing
+missing
+r8> ratio > 1
+`ratio > 1` compared NaN.
+  A comparison with NaN is false, and `!=` is true
+  Suggestion: test for NaN with `is_nan()`
+false
+r8> ratio != 1
+`ratio != 1` compared NaN.
+  A comparison with NaN is false, and `!=` is true
+  Suggestion: test for NaN with `is_nan()`
+true
+r8> filter([1.0, 0.0], !(.x / .x > 0))
+`!(.x / .x > 0)` compared NaN in 1 of 2 items, in item 2: division of 0 by 0.
+  A comparison with NaN is false, and `!=` is true
+  Suggestion: test for NaN with `is_nan()`
+[0.0]
+r8> if ratio > 1 { "high" } else { "low" }
+`if ratio > 1 { "high" } else { "low" }` compared NaN.
+  A comparison with NaN is false, and `!=` is true
+  Suggestion: test for NaN with `is_nan()`
+"low"
 r8> known = missing
 known: missing
 r8> limit = 18

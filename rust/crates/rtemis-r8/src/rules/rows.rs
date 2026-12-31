@@ -7,8 +7,8 @@
 //!
 //! A cell is a value, missing, or an error, such as a division by zero. A
 //! number is missing where it is R's missing double; another `NaN` is a value
-//! of an operation on numbers ([`nan_of`]) and missing to a comparison, a
-//! condition, and `is_missing()`. Every operator gives an error for an operand that
+//! of an operation on numbers ([`nan_of`]), and a comparison with it is false, and
+//! true by `!=`. Every operator gives an error for an operand that
 //! is one, and otherwise a missing cell for an operand that is missing, except
 //! `is_missing()`, and an `and` or an `or` that another operand decides. A check
 //! fails where its rule is false, and a filter keeps the rows where it is
@@ -42,6 +42,7 @@ use super::exact::{ExactSum, PairSum};
 use super::extremes::ExtremeBatch;
 use super::fault::ExprPlace;
 use super::nan_causes;
+use super::nan_causes::ComparedNan;
 use super::parallel::{self, Cells, Part, STATES};
 use super::rows_missing::MissingRows;
 use super::sums::SumBatch;
@@ -92,7 +93,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 20] = [
+pub(super) const CAUSES: [Option<Undefined>; 21] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -113,6 +114,7 @@ pub(super) const CAUSES: [Option<Undefined>; 20] = [
     Some(Undefined::RemainderByZero),
     Some(Undefined::IntegerDivisionByZero),
     Some(Undefined::InfiniteValues),
+    None,
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -123,6 +125,9 @@ const NOT_WHOLE_STATE: u8 = 7;
 const REMAINDER_STATE: u8 = 17;
 const INTEGER_DIVISION_STATE: u8 = 18;
 pub(super) const INFINITE_STATE: u8 = 19;
+/// A comparison with a `NaN` that the table holds, where these are sought
+/// ([`OnNan::Compares`]).
+pub(super) const NAN_STATE: u8 = 20;
 
 /// The logical of a cell in state `s`: 0 is false and 1 true, so that the
 /// result of an `and` without a false operand, and of an `or` without a true
@@ -312,9 +317,16 @@ impl RowRule {
         let mut error: Option<RowError> = None;
         let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
         let mut missing = MissingCount::default();
+        // The aggregates are evaluated, and the rows of the condition are not.
+        let in_operands = eval.compares_nan.swap(false, Ordering::Relaxed);
+        let mut compared = ComparedNan::of(rows);
         for lo in (0..rows).step_by(BLOCK) {
             let hi = (lo + BLOCK).min(rows);
             let found = eval.holds(&self.rows, lo, hi)?;
+            // Of the blocks alone in which a comparison met a `NaN`.
+            if eval.compares_nan.swap(false, Ordering::Relaxed) && counts {
+                eval.add_condition(&self.rows, lo..hi, &mut compared)?;
+            }
             let from = out.len();
             // Each row is written, and kept where the rule is true.
             try_grow(&mut out, found.len(), KEPT)?;
@@ -345,12 +357,16 @@ impl RowRule {
                 }
             }
         }
+        let mut compared = (compared.count > 0).then_some(compared);
+        if counts && in_operands && compared.is_none() {
+            compared = eval.compared_in_operands(&self.rows)?;
+        }
         Ok(match error {
             Some(e) => Err(e),
             None => Ok(Chosen {
                 rows: out,
                 na_aggregates: eval.na_aggregates(&self.rows),
-                nan: missing.nan.take(),
+                compared,
                 missing: missing.rows(&self.rows),
             }),
         })
@@ -1112,25 +1128,9 @@ impl<'e, 'a> Block<'e, 'a> {
         matches!(self, Block::Bool(x) if x.iter().fold(0, |most, &v| most.max(v)) < NA)
     }
 
-    /// Whether a missing cell of this comparison of `operands` can come of a `NaN` that an
-    /// operation gives, or of an error. The operands' cells are read around the missing
-    /// cells alone.
-    fn is_missing_by_nan(&self, operands: [&Block<'_, '_>; 2]) -> bool {
-        const PART: usize = 64;
-        let Block::Bool(made) = self else {
-            return true;
-        };
-        let parts = made.chunks(PART).enumerate();
-        let lacking = parts.filter(|(_, x)| x.iter().fold(0, |most, &v| most.max(v)) >= NA);
-        let mut rows = lacking.map(|(k, x)| k * PART..k * PART + x.len());
-        rows.any(|rows| {
-            operands.iter().any(|x| match x {
-                Block::Number(x, None) => has_made_nan(&x.all()[rows.clone()]),
-                Block::One(Scalar::Num(x)) => x.is_nan(),
-                Block::Nothing(s) => *s > MISSING,
-                _ => true,
-            })
-        })
+    /// Whether a cell can be an error, whose state a number has beside it.
+    fn has_states(&self) -> bool {
+        !matches!(self, Block::Number(_, None) | Block::One(_))
     }
 
     /// The value of a block of one row, or of every row.
@@ -1296,6 +1296,15 @@ impl Operand<'_> {
         match self {
             Operand::Many(x) => x.iter().fold(false, |any, &x| any | f(x)),
             Operand::One(x) => f(x),
+        }
+    }
+
+    /// The cell `i`.
+    #[inline]
+    fn at(self, i: usize) -> f64 {
+        match self {
+            Operand::Many(x) => x[i],
+            Operand::One(x) => x,
         }
     }
 
@@ -1559,7 +1568,8 @@ fn overlay(mut x: Vec<u8>, states: States) -> Vec<u8> {
     x
 }
 
-/// A comparison of numbers, missing where one is `NaN`.
+/// A comparison of numbers, missing where one is `NaN`; [`settle_nan()`] gives the answer
+/// where a `NaN` is no missing value.
 #[inline]
 fn compare_numbers(
     a: Operand<'_>,
@@ -1571,6 +1581,24 @@ fn compare_numbers(
         let missing = u8::from(x.is_nan() | y.is_nan());
         (u8::from(f(x, y)) & (1 - missing)) | (missing * NA)
     })
+}
+
+/// Writes `answer`, that of an operation with a `NaN`, to each missing cell of `out` that
+/// has a `NaN` other than a missing value among its operands, of which `is_missing` tells a
+/// missing one; gives the places of these cells.
+fn settle_nan(out: &mut [u8], answer: bool, is_missing: impl Fn(usize) -> bool) -> Vec<u32> {
+    // The pass over a block without a missing cell is one that the compiler vectorizes.
+    if out.iter().fold(0, |most, &v| most.max(v)) < NA {
+        return Vec::new();
+    }
+    let mut met = Vec::new();
+    for (i, v) in out.iter_mut().enumerate().filter(|(_, v)| **v == NA) {
+        if !is_missing(i) {
+            *v = u8::from(answer);
+            met.push(i as u32);
+        }
+    }
+    met
 }
 
 /// The literals of an `in`, each kind apart, so that a needle matches an item
@@ -1643,6 +1671,8 @@ impl<'e> Set<'e> {
         let mut set = Set::default();
         for x in xs {
             match x {
+                // No number equals `NaN`.
+                Scalar::Num(x) if x.is_nan() => {}
                 Scalar::Num(x) => set.numbers.push(key(*x)),
                 Scalar::Str(t) => {
                     set.texts.insert(t.as_str());
@@ -2143,6 +2173,8 @@ pub(super) enum OnNan {
     Refuses,
     /// Its cause is the state of its cell, over the values that the evaluation holds.
     Traces,
+    /// It gives `NaN`, and a comparison with a `NaN` is the state of its cause.
+    Compares,
 }
 
 /// The columns of a table, and the results of the aggregates over them.
@@ -2161,14 +2193,8 @@ pub(super) struct Eval<'a, A> {
     /// which each block is evaluated once, with the tests of `NaN` at each operation: a
     /// missing cell can hide a `NaN` of another operation.
     meets_missing: AtomicBool,
-    /// Whether a comparison that computes ([`OnNan::Computes`]) had a missing cell that can
-    /// come of a `NaN`, whose cause a second evaluation finds.
-    pub(super) lacks_by_nan: AtomicBool,
-    /// Whether the aggregate computed last left out a cell for its `NaN`, or for a missing
-    /// value that can come of one.
-    pub(super) skipped: Flag<bool>,
-    /// The places of the aggregates that left out such a cell.
-    pub(super) skipping: Vec<usize>,
+    /// Whether a comparison met a `NaN`, whose places a second evaluation finds.
+    pub(super) compares_nan: AtomicBool,
     /// By the place of an aggregate or a call, the cause of a `NaN` in its operands, for
     /// each group, as a state ([`super::nan_causes`]).
     pub(super) causes: RefCell<HashMap<usize, Arc<[u8]>>>,
@@ -2200,8 +2226,6 @@ struct Acc {
     states: Vec<u8>,
     /// A group with a `NaN` other than R's missing double.
     nan: Vec<bool>,
-    /// Whether `skip` left out a missing cell.
-    is_skipped: bool,
     /// The value of each row, for a gathered aggregate: `NaN` where it has
     /// none.
     by_row: Vec<f64>,
@@ -2212,8 +2236,6 @@ impl Acc {
     fn note(&mut self, k: usize, s: u8) {
         if s > MISSING || !self.skip {
             self.states[k] = self.states[k].max(s);
-        } else {
-            self.is_skipped = true;
         }
     }
 
@@ -2347,9 +2369,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 false => OnNan::Computes,
             }),
             meets_missing: AtomicBool::new(false),
-            lacks_by_nan: AtomicBool::new(false),
-            skipped: Flag::new(false),
-            skipping: Vec::new(),
+            compares_nan: AtomicBool::new(false),
             causes: RefCell::default(),
             threads,
             levels: RefCell::default(),
@@ -2390,9 +2410,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             };
             done(at, started, v.is_ok());
             eval.aggregates.push(v?);
-            if eval.skipped.replace(false) {
-                eval.skipping.push(at);
-            }
         }
         Ok(eval)
     }
@@ -2912,7 +2929,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             )?,
             states: try_zeros(g, STATES)?,
             nan: try_zeros(g, STATES)?,
-            is_skipped: false,
             by_row: try_vec(if gather { self.rows } else { 0 }, f64::NAN, STATES)?,
         };
         let mut times: Option<(Vec<i64>, Instant)> = None;
@@ -2999,11 +3015,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             mut states,
             nan,
             by_row,
-            is_skipped,
             ..
         } = acc;
-        self.skipped
-            .set(is_skipped && operands.iter().any(nan_causes::is_missing_by_nan));
         let missing_where_none = |values: &mut Vec<f64>, states: &mut Vec<u8>| {
             for k in 0..g {
                 if count[k] == 0 && states[k] == 0 && !nan[k] {
@@ -3259,7 +3272,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         // the key of each text.
         let mut seen: HashSet<(u32, u64)> = HashSet::new();
         let mut texts: hashbrown::HashMap<String, u64> = hashbrown::HashMap::new();
-        let mut is_skipped = false;
         self.over_groups.set(false);
         for lo in (0..self.rows).step_by(BLOCK) {
             crate::progress::tick_block();
@@ -3287,7 +3299,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     Op::NaCount => counts[k] += u64::from(s == MISSING),
                     Op::NDistinct if s == MISSING => {
                         missing[k] = true;
-                        is_skipped |= skip;
                     }
                     Op::NDistinct => {
                         if seen.insert((k as u32, distinct_key(&b, i, &mut texts)?)) {
@@ -3296,7 +3307,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     }
                     _ => {
                         let first = op == Op::First;
-                        is_skipped |= s == MISSING && skip;
                         if (first && decided[k]) || (s == MISSING && skip) {
                             continue;
                         }
@@ -3315,8 +3325,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
             }
         }
-        self.skipped
-            .set(is_skipped && nan_causes::is_missing_by_nan(e));
         let values = match op {
             Op::NaCount => Values::Numbers(try_collect(counts.iter().map(|&c| c as f64), STATES)?),
             Op::NDistinct => Values::Numbers(try_collect(
@@ -3442,7 +3450,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             })),
             Expr::If(parts) => self.choice(parts, lo, hi),
             Expr::Op(op, args) => {
-                let marks_nan = self.on_nan.get() != OnNan::Computes;
+                let marks_nan = matches!(self.on_nan.get(), OnNan::Refuses | OnNan::Traces);
                 self.operation(e, *op, args, (lo, hi), marks_nan)
             }
             _ => Err(RowsNotEvaluated::Internal(OperandFault::WholeField)),
@@ -4131,17 +4139,24 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 {
                     return Ok(Block::Bool(x));
                 }
+                if self.on_nan.get() == OnNan::Traces {
+                    // A comparison has a value where an operand is NaN.
+                    return self.with_mode(OnNan::Computes, || {
+                        self.operation(e, op, args, (lo, hi), false)
+                    });
+                }
                 // A comparison that refuses NaN computes its operands without a test of
-                // each operation: a NaN makes the comparison missing, and only a block
-                // with such a cell is evaluated with the tests.
+                // each operation: only a block in which it meets a NaN, or a missing cell
+                // that can hide one, is evaluated with the tests.
                 let is_refusing = self.on_nan.get() == OnNan::Refuses;
                 if is_refusing && !self.meets_missing.load(Ordering::Relaxed) {
                     let (is_nested, passes) = nan_causes::passes_nan_on(args);
                     if passes {
                         let (a, b) = (computed(0)?, computed(1)?);
-                        let made = self.compare(e, op, &a, &b, n)?;
-                        let is_settled = made.has_every_logical()
-                            || !is_nested && !made.is_missing_by_nan([&a, &b]);
+                        let (made, met) = self.compare(e, op, &a, &b, n)?;
+                        let is_settled = met.is_empty()
+                            && (made.has_every_logical()
+                                || !is_nested && !a.has_states() && !b.has_states());
                         if is_settled {
                             return Ok(made);
                         }
@@ -4151,17 +4166,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     }
                 }
                 let (a, b) = (one(0)?, one(1)?);
-                let made = self.compare(e, op, &a, &b, n)?;
-                if self.on_nan.get() == OnNan::Computes
-                    && !self.lacks_by_nan.load(Ordering::Relaxed)
-                    && !made.has_every_logical()
-                {
-                    let (is_nested, passes) = nan_causes::passes_nan_on(args);
-                    if is_nested || !passes || made.is_missing_by_nan([&a, &b]) {
-                        self.lacks_by_nan.store(true, Ordering::Relaxed);
+                match self.compare(e, op, &a, &b, n)? {
+                    (Block::Bool(made), met) => {
+                        (self.answers_with_nan(made, &met, args, (lo, hi))).map(Block::Bool)
                     }
+                    (made, _) => Ok(made),
                 }
-                Ok(made)
             }
             Op::In => {
                 if let [Expr::Cell(k), Expr::Lit(Scalar::Array(xs))] = args
@@ -4180,6 +4190,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 let needle = one(0)?;
                 match &args[1] {
+                    Expr::Lit(Scalar::Array(xs))
+                        if needle.is_number() || matches!(needle, Block::Nothing(_)) =>
+                    {
+                        let (made, met) = numbers_among(&needle, xs, n)?;
+                        (self.answers_with_nan(made, &met, &args[..1], (lo, hi))).map(Block::Bool)
+                    }
                     Expr::Lit(Scalar::Array(xs)) => self.member(e, &needle, xs, n),
                     _ => Err(RowsNotEvaluated::Internal(OperandFault::MemberOperand)),
                 }
@@ -4768,6 +4784,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         )
     }
 
+    /// The answers of the comparison `e` of the cells of `a` and `b`, and the places in which
+    /// it meets a `NaN`: it is false there, and one by `!=` true.
     fn compare<'e>(
         &'e self,
         e: &Expr,
@@ -4775,24 +4793,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         a: &Block<'e, 'a>,
         b: &Block<'e, 'a>,
         n: usize,
-    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
-        use std::cmp::Ordering;
+    ) -> Result<(Block<'e, 'a>, Vec<u32>), RowsNotEvaluated> {
         // Two lists of constants are compared whole, as a rule compares two arrays.
         if let (Block::One(x @ Scalar::Array(_)), Block::One(y @ Scalar::Array(_))) = (a, b)
             && matches!(op, Op::Eq | Op::Ne)
         {
             let holds = super::eval::scalar_eq(x, y) == (op == Op::Eq);
-            return Ok(Block::Bool(vec![u8::from(holds); n]));
+            return Ok((Block::Bool(vec![u8::from(holds); n]), Vec::new()));
         }
-        let ordered = |o: Ordering| holds(op, o);
-        let cell = |x: Result<bool, u8>| match x {
-            Ok(b) => u8::from(b),
-            Err(s) => logical_of_state(s),
-        };
-        let both = |x: Result<bool, u8>, y: Option<u8>| match (x, y) {
-            (Err(s), Some(t)) => Err(s.max(t)),
-            (x, _) => x,
-        };
         if a.is_number() || b.is_number() {
             let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
             let out = match op {
@@ -4803,8 +4811,39 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 Op::Gt => compare_numbers(x, y, n, |x, y| x > y),
                 _ => compare_numbers(x, y, n, |x, y| x >= y),
             };
-            return Ok(Block::Bool(overlay(out, merge(s, t))));
+            let states = merge(s, t);
+            let mut out = out;
+            let is_missing = |i: usize| {
+                states.as_ref().is_some_and(|s| s[i] != 0)
+                    || is_na_real(x.at(i))
+                    || is_na_real(y.at(i))
+            };
+            let met = settle_nan(&mut out, op == Op::Ne, is_missing);
+            return Ok((Block::Bool(overlay(out, states)), met));
         }
+        self.compare_others(e, op, a, b, n)
+            .map(|made| (made, Vec::new()))
+    }
+
+    /// [`Eval::compare()`] of operands that are no numbers.
+    fn compare_others<'e>(
+        &'e self,
+        e: &Expr,
+        op: Op,
+        a: &Block<'e, 'a>,
+        b: &Block<'e, 'a>,
+        n: usize,
+    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
+        use std::cmp::Ordering;
+        let ordered = |o: Ordering| holds(op, o);
+        let cell = |x: Result<bool, u8>| match x {
+            Ok(b) => u8::from(b),
+            Err(s) => logical_of_state(s),
+        };
+        let both = |x: Result<bool, u8>, y: Option<u8>| match (x, y) {
+            (Err(s), Some(t)) => Err(s.max(t)),
+            (x, _) => x,
+        };
         if let (Block::Time(x, s, _), Some(y)) = (a, b.one_time()) {
             let out = x.iter().map(|x| u8::from(ordered(x.cmp(&y)))).collect();
             return Ok(Block::Bool(overlay(out, s.clone())));
@@ -4870,7 +4909,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         ))
     }
 
-    /// Whether each cell is one of the literals `xs`.
+    /// Whether each cell, which is no number, is one of the literals `xs`.
     fn member<'e>(
         &'e self,
         e: &'e Expr,
@@ -4883,17 +4922,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             return Ok(Block::Bool(
                 self.by_level(e, levels, codes, |l| set.text(l))?,
             ));
-        }
-        if needle.is_number() || matches!(needle, Block::Nothing(_)) {
-            let (x, s) = needle.numbers(n)?;
-            let out = x.each(n, |x| {
-                if x.is_nan() {
-                    NA
-                } else {
-                    u8::from(set.number(x))
-                }
-            });
-            return Ok(Block::Bool(overlay(out, s)));
         }
         if let Some(of) = needle.instant() {
             let items = set.instants_of(of);
@@ -4928,6 +4956,24 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             _ => Err(RowsNotEvaluated::Internal(OperandFault::MemberOperand)),
         }
     }
+}
+
+/// Whether each cell of the numbers `needle` is one of the literals `xs`, and the places of
+/// a `NaN`, which is none.
+fn numbers_among(
+    needle: &Block<'_, '_>,
+    xs: &[Scalar],
+    n: usize,
+) -> Result<(Vec<u8>, Vec<u32>), RowsNotEvaluated> {
+    let set = Set::of(xs);
+    let (x, s) = needle.numbers(n)?;
+    let mut out = x.each(n, |x| match x.is_nan() {
+        true => NA,
+        false => u8::from(set.number(x)),
+    });
+    let is_missing = |i: usize| s.as_ref().is_some_and(|s| s[i] != 0) || is_na_real(x.at(i));
+    let met = settle_nan(&mut out, false, is_missing);
+    Ok((overlay(out, s), met))
 }
 
 /// A block of instants of the kind `of`, where the least `i64` is missing.
@@ -5314,9 +5360,6 @@ struct MissingCount {
     /// Whether the condition reads one column, whose missing cells alone make it
     /// missing ([`missing_by_cells()`]), so that no cell is read again.
     one: bool,
-    /// The rows of these where the condition is missing through an operation that gives
-    /// `NaN`.
-    nan: Option<RowError>,
 }
 
 impl MissingCount {
@@ -5350,11 +5393,6 @@ impl MissingCount {
                 .logicals(found.len())?;
             let both = found.iter().zip(&is_missing);
             *n += both.filter(|&(&v, &m)| v == NA && m == 1).count() as u64;
-        }
-        if here > 0 && eval.lacks_by_nan(&of.invariant) {
-            let is_missing = |i: usize| found[i - lo] == NA;
-            let rows = lo..lo + found.len();
-            eval.nan_among(&of.invariant, rows, is_missing, &mut self.nan)?;
         }
         Ok(())
     }
@@ -5449,7 +5487,7 @@ fn append(to: &mut Written, b: &Block<'_, '_>, i: usize) -> Result<Result<(), u8
             };
         }
     };
-    match x.is_nan() {
+    match is_na_real(x) {
         true => Ok(Err(MISSING)),
         false => to.push_str(&number_text(x)).map(Ok),
     }

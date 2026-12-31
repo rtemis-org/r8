@@ -820,6 +820,51 @@
           }
         ]
       }
+    },
+    {
+      "id": "nan-cell",
+      "description": "A comparison with NaN is false, so the cell violates the rule; one with a missing cell is missing, and the rule passes.",
+      "op": "set_rules",
+      "type": "ns::Rows",
+      "input": {
+        "$columns": {
+          "a": {
+            "kind": "double",
+            "allow_missing": true
+          }
+        },
+        "$length": 3,
+        "a": [
+          1.0,
+          null,
+          "NaN"
+        ]
+      },
+      "options": {
+        "rules": [
+          {
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                10
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "/a/2",
+            "rule_index": 0
+          }
+        ]
+      }
     }
   ]
 }

@@ -3,6 +3,7 @@
 
 use super::Worded;
 use crate::diagnostic::calculation_nan::CalculationNan;
+use crate::diagnostic::comparison_nan::ComparisonNan;
 use crate::diagnostic::join_rules::JoinRules;
 use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::diagnostic::types::TypeChanged;
@@ -103,6 +104,8 @@ pub struct Notes {
     pub rows_missing: Option<RowsNote>,
     /// Where a calculation of the call gives `NaN`, for `calculation_nan`.
     pub nan_results: Vec<CalculationNan>,
+    /// Where a comparison of the call met a `NaN`, for `comparison_nan`.
+    pub comparisons_nan: Vec<ComparisonNan>,
     /// The items that each `filter()` in the function of a map leaves out, for
     /// `rule_items_missing`.
     pub items_missing: Vec<ItemsMissing>,
@@ -147,9 +150,11 @@ pub struct Notes {
 
 impl Notes {
     /// Adds what the calculation of `other` states of its values, for the message of the
-    /// call that reads its result: the items that it leaves out, and where it gives `NaN`.
+    /// call that reads its result: the items that it leaves out, and where it gives or
+    /// compares `NaN`.
     pub fn add_calculation(&mut self, other: Notes) {
         self.items_missing.extend(other.items_missing);
         self.nan_results.extend(other.nan_results);
+        self.comparisons_nan.extend(other.comparisons_nan);
     }
 }

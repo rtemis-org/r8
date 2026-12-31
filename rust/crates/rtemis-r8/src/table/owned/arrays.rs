@@ -16,13 +16,14 @@ use super::view::NamedViews;
 use super::{Assignment, Error, Notes, OwnedColumn, OwnedView, Settings, Table, Values};
 use crate::access::{Access, is_na_real};
 use crate::diagnostic::calculation_nan::{CalculationNan, NanPlaces, NanSubject};
+use crate::diagnostic::comparison_nan::ComparisonNan;
 use crate::ir::build::is_constant;
 use crate::ir::closure::ELEMENT;
 use crate::ir::{CLOSURE_BODY, Double, FieldDef, FieldPath, FieldType, Logic, Operator};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::Name;
 use crate::problem::{Syntax, pointer_token};
-use crate::rules::calc::{NanEffect, NotComputed};
+use crate::rules::calc::NotComputed;
 use crate::rules::fault::{Part, expr, phrase};
 use crate::rules::guarded::guarded;
 use crate::rules::shapes::{
@@ -303,6 +304,7 @@ impl Items {
             return Err(refused(e, why));
         }
         let (left_out, nan) = (RefCell::default(), RefCell::default());
+        let compared = RefCell::default();
         let calculation = Calculation {
             names,
             shapes,
@@ -311,19 +313,19 @@ impl Items {
             elements: Vec::new(),
             left_out: &left_out,
             nan: &nan,
+            compared: &compared,
         };
         let made = calculation.value(e, "").map_err(outside_a_table)?;
         // A part whose `NaN` reaches no value of the result is one that `e` tests.
         let cells = made.cells();
-        let lacks = match cells {
-            OwnedColumn::Double(x) => x.iter().any(|x| x.is_nan()),
-            _ => OwnedView::of_column(cells).count_absent(cells.len()) > 0,
-        };
+        let is_nan = |x: &f64| x.is_nan() && !crate::access::is_na_real(*x);
+        let has_nan = matches!(cells, OwnedColumn::Double(x) if x.iter().any(is_nan));
         let mut nan_results: Vec<CalculationNan> = nan.into_inner();
-        nan_results.retain(|n| lacks || n.effect == NanEffect::LeftOut);
+        nan_results.retain(|_| has_nan);
         let notes = Notes {
             items_missing: left_out.into_inner(),
             nan_results,
+            comparisons_nan: compared.into_inner(),
             ..Notes::default()
         };
         Ok((made, notes))
@@ -542,6 +544,8 @@ struct Calculation<'c> {
     left_out: &'c RefCell<Vec<ItemsMissing>>,
     /// Where an operation gives `NaN`.
     nan: &'c RefCell<Vec<CalculationNan>>,
+    /// The comparisons with `NaN` of each part.
+    compared: &'c RefCell<Vec<ComparisonNan>>,
 }
 
 impl Calculation<'_> {
@@ -689,9 +693,22 @@ impl Calculation<'_> {
         })
     }
 
-    /// Notes where `e`, the part at `at`, gives `NaN` in `places`, as `notes` of its call
+    /// Notes where `e`, the part at `at`, gives or compares `NaN` in `places`, as `notes` of its call
     /// over a table of its operands state it.
     fn note_nan(&self, notes: Notes, (e, at): (&Logic, &str), places: &NanPlaces) {
+        for n in notes.comparisons_nan {
+            let made = ComparisonNan {
+                subject: NanSubject::Calculation(e.clone()),
+                places: match n.places {
+                    // The items of an operand of a summary.
+                    NanPlaces::Rows if n.of > 1 => NanPlaces::Items,
+                    _ => places.clone(),
+                },
+                path: at.to_string(),
+                ..n
+            };
+            made.added_to(&mut self.compared.borrow_mut());
+        }
         let read = crate::rules::reads(e);
         for n in notes.nan_results {
             // The names of the user's values, whose constants the table does not hold.
@@ -714,10 +731,7 @@ impl Calculation<'_> {
             let named = self.names.iter().filter(|_| shows);
             let made = CalculationNan {
                 subject: NanSubject::Calculation(e.clone()),
-                places: match n.effect {
-                    NanEffect::LeftOut => NanPlaces::Items,
-                    _ => places.clone(),
-                },
+                places: places.clone(),
                 guarded: guarded(e, n.cause),
                 infinite: named.filter_map(infinite).collect(),
                 path: at.to_string(),
@@ -945,9 +959,11 @@ impl Calculation<'_> {
             };
             let item = missing(&ty, 1, "an item")?;
             let (left_out, nan) = (self.left_out.borrow().clone(), self.nan.borrow().clone());
+            let compared = self.compared.borrow().clone();
             let made = value(Items::Single(item));
             *self.left_out.borrow_mut() = left_out;
             *self.nan.borrow_mut() = nan;
+            *self.compared.borrow_mut() = compared;
             return made.and_then(|x| x.cells().take(&[])).map_err(|_| {
                 let known = "an item, so that the type of its values is known";
                 let of = phrase!["the array of ", Operator::Map];
@@ -956,7 +972,7 @@ impl Calculation<'_> {
             });
         }
         let mut cells = Vec::with_capacity(n);
-        let mut nan = self.nan.take();
+        let (mut nan, mut compared) = (self.nan.take(), self.compared.take());
         for i in 0..n as u32 {
             let item = Items::Single(of.take(&[i])?);
             let made = value(item).map_err(|e| at_item(e, i as usize))?;
@@ -968,13 +984,23 @@ impl Calculation<'_> {
                     count: 1,
                     of: n as u64,
                     first: u64::from(i),
-                    ..x.clone()
+                    ..x
                 };
-                let is_left_out = x.effect == NanEffect::LeftOut;
-                if is_left_out { x } else { of_item }.added_to(&mut nan);
+                of_item.added_to(&mut nan);
+            }
+            for x in self.compared.take() {
+                let of_item = ComparisonNan {
+                    places: NanPlaces::Items,
+                    count: 1,
+                    of: n as u64,
+                    first: u64::from(i),
+                    ..x
+                };
+                of_item.added_to(&mut compared);
             }
         }
         self.nan.replace(nan);
+        self.compared.replace(compared);
         joined(cells, self.settings)
     }
 

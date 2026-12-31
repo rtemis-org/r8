@@ -124,7 +124,8 @@ pub fn argument_missing(
 /// default (`by_default_repeated`), of the rules whose aggregates are
 /// missing (`rule_aggregate_na_repeated`), of the conditions that are missing in
 /// some rows (`rule_rows_missing_repeated`), of the calculations that are `NaN`
-/// (`calculation_nan_repeated`), of those that read no column
+/// (`calculation_nan_repeated`), of the comparisons with `NaN`
+/// (`comparison_nan_repeated`), of those that read no column
 /// (`rule_reads_no_column_repeated`), of the intervals of a missing
 /// endpoint (`join_endpoints_missing_repeated`), of the ordered joins that met a sort
 /// that memory refused (`join_sort_memory_repeated`), of
@@ -144,6 +145,7 @@ pub fn summaries(
     s: &dyn crate::problem::Syntax,
 ) -> Vec<crate::diagnostic::Diagnostic> {
     use crate::diagnostic::calculation_nan::CalculationNan;
+    use crate::diagnostic::comparison_nan::ComparisonNan;
     use crate::diagnostic::{Kind, host_calls, join_rules, rules_dropped, types};
     use join::FUNCTIONS as JOINS;
     // The counted calls of the key `key`, those of the joins alone or of
@@ -162,6 +164,7 @@ pub fn summaries(
         crate::rules::aggregate_na_repeated(&of(crate::rules::AggregatesNa::CODE, None), s),
         crate::rules::rows_missing_repeated(&of(crate::rules::RowsMissing::CODE, None), s),
         crate::diagnostic::calculation_nan::repeated(&of(CalculationNan::CODE, None), s),
+        crate::diagnostic::comparison_nan::repeated(&of(ComparisonNan::CODE, None), s),
         crate::rules::no_column_repeated(&of(crate::rules::NoColumnRead::CODE, None), s),
         join::ordered::repeated(&of(join::MissingEndpoints::CODE, None), s),
         join::ordered::sort_repeated(&of(join::SortMemory::CODE, None), s),

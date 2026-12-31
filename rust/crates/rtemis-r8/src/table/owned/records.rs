@@ -93,6 +93,7 @@ impl Notes {
         .into_iter()
         .flatten()
         .chain(self.nan_results.iter().map(|n| n.record(s)))
+        .chain(self.comparisons_nan.iter().map(|n| n.record(s)))
         .chain(self.items_missing.iter().map(|m| m.record(s)))
         .chain(self.worded.iter().map(|w| w.diagnostic(s)))
         .collect()

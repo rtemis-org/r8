@@ -7,6 +7,7 @@ use super::{Error, Notes, Settings, Table};
 use crate::access::ColumnFacts;
 use crate::diagnostic::calculation_nan::{CalculationNan, NanSubject};
 use crate::diagnostic::call::{call, expression};
+use crate::diagnostic::comparison_nan::ComparisonNan;
 use crate::ir::{Closure, Element, FieldPath, Logic, Operator, Spelling, build};
 use crate::metadata::TableMetadata;
 use crate::rules::calc::NotComputed;
@@ -66,7 +67,7 @@ impl Table {
     ) -> Result<(Table, Notes), Error> {
         let element = Element::new(0, &[] as &[&str], function.written().clone());
         let made = self.mapped(function.body(), function.written().name(), settings);
-        let made = made.map(|(t, mut left_out, nan_results)| {
+        let made = made.map(|(t, mut left_out, of_nan)| {
             // The conditions name the element, which stands for each column.
             if let Ok(element) = element {
                 let element = Logic::Element(Box::new(element));
@@ -78,8 +79,7 @@ impl Table {
             left_out.into_iter().for_each(|(x, _)| x.added_to(&mut all));
             let notes = Notes {
                 items_missing: all,
-                nan_results,
-                ..Notes::default()
+                ..of_nan
             };
             (t, notes)
         });
@@ -91,7 +91,7 @@ impl Table {
         f: &Logic,
         element: &str,
         settings: &Settings,
-    ) -> Result<(Table, LeftOut, Vec<CalculationNan>), Error> {
+    ) -> Result<(Table, LeftOut, Notes), Error> {
         let rows = self.mapped_rows(f, element)?;
         let sensitive = self.sensitive_places();
         let is_sensitive = |i: usize| sensitive.binary_search(&i).is_ok();
@@ -104,7 +104,7 @@ impl Table {
             .map(|(name, i)| (&**name, Items::Array(self.columns()[*i].clone())))
             .collect();
         let mut left_out = Vec::new();
-        let mut nan = Vec::new();
+        let mut notes = Notes::default();
         let mut columns = Vec::with_capacity(self.columns().len());
         let mut metadata = TableMetadata::builder(self.columns().len());
         let mut refused = Vec::new();
@@ -119,7 +119,15 @@ impl Table {
             match Items::calculated(&e, &values, sensitive, settings) {
                 Ok((made, n)) if refused.is_empty() => {
                     left_out.extend(n.items_missing.into_iter().map(|x| (x, of.clone())));
-                    nan.extend(n.nan_results.into_iter().next().map(|x| CalculationNan {
+                    let compared = n.comparisons_nan.into_iter().next();
+                    notes
+                        .comparisons_nan
+                        .extend(compared.map(|x| ComparisonNan {
+                            subject: NanSubject::Column(name.to_string()),
+                            ..x
+                        }));
+                    let nan = n.nan_results.into_iter().next();
+                    notes.nan_results.extend(nan.map(|x| CalculationNan {
                         subject: NanSubject::Column(name.to_string()),
                         guarded: None,
                         ..x
@@ -140,7 +148,7 @@ impl Table {
             return Err(refusal(self.not_read(&refused)));
         }
         let made = table(None, rows, self.names().iter(), columns, metadata.finish());
-        Ok((made, left_out, nan))
+        Ok((made, left_out, notes))
     }
 
     /// The places of the sensitive columns, in order.

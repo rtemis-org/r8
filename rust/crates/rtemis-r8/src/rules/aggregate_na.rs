@@ -6,9 +6,9 @@ use crate::diagnostic::{Diagnostic, MISSING_VALUES, Severity, Suggestion};
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Syntax, series};
+use crate::rules::nan_causes::ComparedNan;
 use crate::rules::no_column::{NoColumnRead, is_of_no_row};
 use crate::rules::reads;
-use crate::rules::rows::RowError;
 use crate::rules::rows_missing::{ChosenFor, MissingRows, RowsMissing};
 use crate::rules::text::text_in;
 
@@ -50,9 +50,8 @@ pub struct Chosen {
     pub na_aggregates: Vec<AggregateNa>,
     /// The rows where the rule is missing, `None` where it is in none.
     pub missing: Option<MissingRows>,
-    /// The rows of these where an operation of the rule gives `NaN`, with the cause in the
-    /// first.
-    pub nan: Option<RowError>,
+    /// The rows where a comparison of the rule met a `NaN`.
+    pub compared: Option<ComparedNan>,
 }
 
 impl Chosen {
@@ -89,7 +88,6 @@ impl Chosen {
                     condition: condition.clone(),
                     written: None,
                     missing,
-                    nan: self.nan,
                     rows,
                     skipped: 0,
                 })
@@ -148,13 +146,6 @@ impl RowsNote {
     pub fn joined(mut self, more: RowsNote) -> RowsNote {
         if let (RowsNote::Missing(m), RowsNote::Missing(more)) = (&mut self, more) {
             m.missing.count += more.missing.count;
-            m.nan = match (m.nan.take(), more.nan) {
-                (Some(first), Some(later)) => Some(RowError {
-                    count: first.count + later.count,
-                    ..first
-                }),
-                (first, later) => first.or(later),
-            };
             m.rows += more.rows;
             let columns = &mut m.missing.columns;
             for (name, n) in more.missing.columns {
@@ -165,15 +156,6 @@ impl RowsNote {
             }
             let order = reads(&m.condition);
             columns.sort_by_key(|(name, _)| order.iter().position(|c| c == name));
-        }
-        self
-    }
-
-    /// The note of a condition over some rows of a file, of which `row(k)` is the row `k`,
-    /// both from 0.
-    pub fn map_rows(mut self, row: impl Fn(u64) -> u64) -> RowsNote {
-        if let RowsNote::Missing(RowsMissing { nan: Some(e), .. }) = &mut self {
-            e.row = row(e.row as u64) as usize;
         }
         self
     }
@@ -342,7 +324,7 @@ mod tests {
             rows: vec![3],
             na_aggregates: vec![mean("a")],
             missing: missing.clone(),
-            nan: None,
+            compared: None,
         });
         assert_eq!(rows, [3]);
         let Some(RowsNote::Aggregates(m)) = note else {
@@ -353,7 +335,7 @@ mod tests {
             rows: vec![3],
             na_aggregates: Vec::new(),
             missing,
-            nan: None,
+            compared: None,
         });
         let Some(RowsNote::Missing(m)) = note else {
             panic!("{note:?}")

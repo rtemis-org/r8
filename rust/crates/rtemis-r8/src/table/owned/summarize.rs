@@ -3,7 +3,7 @@
 use super::assign::{Expressions, not_computed, without_calls};
 use super::call::{Notes, Settings};
 use super::host::gathered;
-use super::nan_results::{explained, nan_results};
+use super::nan_results::{comparisons_nan, explained, nan_results};
 use super::results::table;
 use super::{Error, OwnedColumn, OwnedView, Table, TableError};
 use crate::diagnostic::calculation_nan::NanPlaces;
@@ -127,6 +127,7 @@ impl Table {
             _ => NanPlaces::Groups(None),
         };
         let nan_results = nan_results(&out.columns, &exprs.names, (x, by), &places);
+        let comparisons_nan = comparisons_nan(&out.columns, &exprs.names, (x, by));
         let described = columns.iter().zip(&out.columns).zip(&exprs.types);
         let described = described.map(|((column, c), ty)| Computed {
             name: &column.name,
@@ -170,6 +171,7 @@ impl Table {
         let notes = Notes {
             memory_share: whole.share(),
             nan_results,
+            comparisons_nan,
             ..Notes::default()
         };
         Ok((made, notes))

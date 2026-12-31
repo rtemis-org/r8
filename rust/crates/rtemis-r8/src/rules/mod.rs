@@ -10,9 +10,10 @@
 //! variant, loose equality. [`CompiledRule::check_access`] evaluates a rule
 //! over a value in any host form, and [`RowRule::failing`] one over the rows
 //! of a table. A rule holds when its `when` condition is `false`, or when its
-//! condition or its invariant is missing: an absent field, a missing cell, and
-//! a comparison with `NaN` are missing, and so is an operator with a missing
-//! operand, save an `and` with a false operand and an `or` with a true one.
+//! condition or its invariant is missing: an absent field and a missing cell are
+//! missing, and so is an operator with a missing operand, save an `and` with a
+//! false operand and an `or` with a true one. A comparison with `NaN` is false,
+//! and one by `!=` is true.
 //! `is_nothing()` tests an absent field, `is_missing()` a missing value, and
 //! `is_nan()` `NaN` alone; none of them is missing. Each is refused where the
 //! field's type gives its answer to another: `is_nothing()` of a field whose
@@ -97,6 +98,7 @@ use guarantee::Kept;
 pub(crate) use guarantee::NotKept;
 pub(crate) use guarantee::kept_parts;
 pub use guarantee::{Guarantees, KeptPart, KeptValues};
+pub use nan_causes::ComparedNan;
 pub(crate) use parallel::STATES;
 pub use parse::parse;
 pub use parse_fault::ParseFault;

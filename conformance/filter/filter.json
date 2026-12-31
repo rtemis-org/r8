@@ -320,7 +320,7 @@
     },
     {
       "id": "negated-comparison",
-      "description": "A missing cell and NaN are left out of the negation too.",
+      "description": "A comparison with NaN is false, so its negation keeps the row; a missing cell is left out of the negation too.",
       "op": "filter",
       "type": "ns::Visits",
       "input": {
@@ -432,6 +432,7 @@
       "expect": {
         "rows": [
           1,
+          3,
           4
         ]
       }

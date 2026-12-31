@@ -88,8 +88,8 @@ impl RowRule {
 
     /// Whether the condition can be true in a row of a block whose cells of the column named
     /// have the bounds that `bounds` gives. It is false only where the bounds exclude every
-    /// row: a comparison with a missing cell, or with `NaN`, is missing, and a filter leaves
-    /// such a row out, so that a block is excluded by its bounds although it holds some.
+    /// row: a comparison with a missing cell is missing, and a filter leaves such a row
+    /// out, so that a block is excluded by its bounds although it holds some.
     pub(crate) fn can_hold_in(&self, bounds: &dyn Fn(&str) -> CellBounds) -> bool {
         let rows = self.rows();
         let of_cell = |k: usize| match &rows.cells[k] {
@@ -223,7 +223,7 @@ impl Block<'_> {
         let below = low == Ordering::Less;
         let above = high == Ordering::Greater;
         let equal = low != Ordering::Greater && high != Ordering::Less;
-        match op {
+        let mut answers = match op {
             Op::Eq => Answers {
                 yes: equal,
                 no: below || above,
@@ -248,7 +248,16 @@ impl Block<'_> {
                 yes: equal || above,
                 no: below,
             },
+        };
+        // The bounds leave out the `NaN` that a column of doubles can hold, with which a
+        // comparison is false, and one by `!=` true.
+        if matches!(self.cells[k].ty.present(), FieldType::Double(_)) {
+            match op {
+                Op::Ne => answers.yes = true,
+                _ => answers.no = true,
+            }
         }
+        answers
     }
 }
 

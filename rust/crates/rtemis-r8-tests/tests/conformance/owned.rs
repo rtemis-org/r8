@@ -199,6 +199,9 @@ fn made_differs(
         Err(e) if refused_as(&e, expect) => return None,
         Err(e) => return Some(format!("the table is refused: {e:?}, expected {expect}")),
     };
+    if let Some(differs) = super::nan_differs(&notes, expect) {
+        return Some(differs);
+    }
     if let Some(want) = expect["messages"].as_array() {
         let codes = [
             notes.default_keys.map(|_| "join_by_default"),
@@ -213,9 +216,6 @@ fn made_differs(
         if *want != codes {
             return Some(format!("the messages {codes:?}, expected {want:?}"));
         }
-    }
-    if let Some(differs) = super::nan_differs(&notes.nan_results, expect) {
-        return Some(differs);
     }
     let dropped = notes.unique_not_kept.map(|u| u.columns);
     if dropped != serde_json::from_value(expect["unique_not_kept"].clone()).unwrap() {
@@ -864,13 +864,15 @@ fn assigned_differs(
         other => return Ok(Some(format!("{other:?}, expected {expect}"))),
     };
     // The columns take the names of the case with `new ` before them.
-    let mut nan = notes.nan_results;
-    for n in &mut nan {
-        if let NanSubject::Column(name) = &mut n.subject {
+    let mut notes = notes;
+    let results = notes.nan_results.iter_mut().map(|n| &mut n.subject);
+    let compared = notes.comparisons_nan.iter_mut().map(|n| &mut n.subject);
+    for subject in results.chain(compared) {
+        if let NanSubject::Column(name) = subject {
             name.replace_range(.."new ".len(), "");
         }
     }
-    if let Some(differs) = super::nan_differs(&nan, expect) {
+    if let Some(differs) = super::nan_differs(&notes, expect) {
         return Ok(Some(differs));
     }
     let differs = |((new, c), a): ((&String, &Column), &Assignment<'_>)| {

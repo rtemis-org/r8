@@ -739,6 +739,7 @@ impl<'a> ReadCells<'a> {
         converted.replaced = None;
         converted.memory_share = notes.memory_share;
         converted.rows_missing = notes.rows_missing;
+        converted.comparisons_nan = notes.comparisons_nan;
         converted.worded = notes.worded;
         Ok((made, converted, said))
     }
