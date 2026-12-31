@@ -737,8 +737,9 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         }
     }
 
-    /// The environment of the operand of `is_missing()` and `is_nan()`, which ask for the
-    /// answer of a calculation without one: `is_nan(mean(x))` of no numbers is true.
+    /// The environment of the operand of `is_missing()`, `is_nan()`, and `nan_to_missing()`,
+    /// which ask for the answer of a calculation without one: `is_nan(mean(x))` of no
+    /// numbers is true.
     fn tested(&self) -> Env<'l, A> {
         Env {
             element: self.element.clone(),
@@ -1195,7 +1196,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     return apply(*op, &[self.scalar(v)?], self.refuses_nan).map(|v| Ok(Val::V(v)));
                 }
                 if *op == Op::NanToMissing {
-                    let v = val!(self.eval(&args[0]));
+                    let v = val!(self.tested().eval(&args[0]));
                     return match want_number(&self.scalar(v)?, *op)? {
                         x if x.is_nan() => Ok(Err(Absent)),
                         x => present(Scalar::Num(x)),

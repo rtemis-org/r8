@@ -134,6 +134,7 @@ fn number(r: &mut Random, depth: usize) -> Value {
         8 => json!({*r.of(&["sqrt", "log", "exp"]): [number(r, d)]}),
         9 => json!({"nchar": [text(r, d)]}),
         10 => json!({"if": [logical(r, d), number(r, d), number(r, d)]}),
+        11 => json!({"nan_to_missing": [number(r, d)]}),
         _ => json!({"val": ["a"]}),
     }
 }
@@ -196,7 +197,10 @@ fn logical(r: &mut Random, depth: usize) -> Value {
             _ => json!({"in": [{"val": ["d"]}, ["2020-01-01"]]}),
         },
         12 => json!({"is_na": [match r.next(4) {
-            0 => number(r, d),
+            0 => {
+                let test = *r.of(&["is_na", "is_nan", "is_finite"]);
+                return json!({test: [number(r, d)]});
+            }
             1 => text(r, d),
             2 => date(r, d),
             _ => logical(r, d),

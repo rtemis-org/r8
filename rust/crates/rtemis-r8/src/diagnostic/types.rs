@@ -24,7 +24,7 @@ use crate::problem::{Syntax, and_list};
 ///
 /// ```text
 /// The result is a raven: it lacks column `id`, which `global::Visit` requires. [type_changed]
-/// The result is a raven: its column `crp` can hold missing values, which `global::Visit` does not allow. [type_changed]
+/// `crp` can hold missing values after `r8nan_to_missing()`, and `global::Visit` allows none there, so the result is a raven, a table without a declared type. [type_changed]
 /// The result is a raven: the key `site` is sensitive in `y`, and `global::Visit` does not declare it as sensitive. [type_changed]
 /// ```
 #[derive(Debug, Clone, PartialEq)]
@@ -109,10 +109,10 @@ impl TypeChanged {
                 format!("The result is a raven: it lacks {columns} {names}, which `{ty}` requires.")
             }
             TypeLoss::TakesMissing(columns) => {
-                let (names, one) = list(&mut columns.iter());
-                let columns = if one { "column" } else { "columns" };
+                let (names, _) = list(&mut columns.iter());
+                let function = s.function(&self.function);
                 format!(
-                    "The result is a raven: its {columns} {names} can hold missing values, which `{ty}` does not allow."
+                    "{names} can hold missing values after `{function}`, and `{ty}` allows none there, so the result is a raven, a table without a declared type."
                 )
             }
             TypeLoss::KeysSensitive(keys) => {
@@ -127,7 +127,14 @@ impl TypeChanged {
         };
         // The declaration under which the join keeps the type.
         let suggestions = match &self.why {
-            TypeLoss::Lacking(_) | TypeLoss::TakesMissing(_) => Vec::new(),
+            TypeLoss::Lacking(_) => Vec::new(),
+            TypeLoss::TakesMissing(columns) => {
+                let (names, _) = list(&mut columns.iter());
+                let admits = s.argument("allow_missing", &CallExpr::from(true));
+                vec![Suggestion::words(format!(
+                    "declare {names} with `{admits}` in `{ty}` to keep the type"
+                ))]
+            }
             TypeLoss::KeysSensitive(keys) => (keys.iter())
                 .filter_map(|k| Some((&k.name, field_type(k.ty.as_ref()?)?)))
                 .map(|(name, of)| {
@@ -228,6 +235,22 @@ mod tests {
         let text = t.record(&RSyntax).render(&RSyntax);
         let way = "Suggestion: declare `site` in `global::Visit` as `field(type_character(), sensitive = TRUE)`, which keeps the type";
         assert!(text.ends_with(way), "{text}");
+    }
+
+    #[test]
+    fn columns_that_can_hold_missing_values_are_named_with_their_declaration() {
+        let of = |columns: &[&str]| TypeChanged {
+            function: "R8::nan_to_missing".to_string(),
+            type_name: "global::Visit".to_string(),
+            why: TypeLoss::TakesMissing(columns.iter().map(|c| c.to_string()).collect()),
+        };
+        let said = of(&["crp"]).record(&RSyntax).render(&RSyntax);
+        assert_eq!(
+            said,
+            "`crp` can hold missing values after `r8nan_to_missing()`, and `global::Visit` allows none there, so the result is a raven, a table without a declared type. [type_changed]\n  Suggestion: declare `crp` with `allow_missing = TRUE` in `global::Visit` to keep the type"
+        );
+        let said = of(&["crp", "ldl"]).record(&RSyntax).headline;
+        assert!(said.starts_with("`crp` and `ldl` can hold"), "{said}");
     }
 
     #[test]

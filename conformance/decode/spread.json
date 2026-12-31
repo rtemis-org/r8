@@ -280,7 +280,7 @@
         "description": "",
         "version": 1,
         "fields": [{"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}}, "description": ""}],
-        "rules": [{"id": "MEAN", "invariant": {"is_nan": [{"mean": [{"val": ["x"]}]}]}}, {"id": "MEDIAN", "invariant": {"is_nan": [{"median": [{"val": ["x"]}]}]}}, {"id": "QUANTILE", "invariant": {"is_nan": [{"quantile": [{"val": ["x"]}, 0.5]}]}}, {"id": "SD", "invariant": {"is_nan": [{"sd": [{"val": ["x"]}]}]}}, {"id": "MAX", "invariant": {"is_na": [{"max": [{"val": ["x"]}]}]}}, {"id": "FIRST", "invariant": {"is_na": [{"first": [{"val": ["x"]}]}]}}, {"id": "FINITE", "invariant": {"!": [{"is_finite": [{"mean": [{"val": ["x"]}]}]}]}}]
+        "rules": [{"id": "MEAN", "invariant": {"is_nan": [{"mean": [{"val": ["x"]}]}]}}, {"id": "MEDIAN", "invariant": {"is_nan": [{"median": [{"val": ["x"]}]}]}}, {"id": "QUANTILE", "invariant": {"is_nan": [{"quantile": [{"val": ["x"]}, 0.5]}]}}, {"id": "SD", "invariant": {"is_nan": [{"sd": [{"val": ["x"]}]}]}}, {"id": "MAX", "invariant": {"is_na": [{"max": [{"val": ["x"]}]}]}}, {"id": "FIRST", "invariant": {"is_na": [{"first": [{"val": ["x"]}]}]}}, {"id": "FINITE", "invariant": {"!": [{"is_finite": [{"mean": [{"val": ["x"]}]}]}]}}, {"id": "TO_MISSING", "invariant": {"is_na": [{"nan_to_missing": [{"mean": [{"val": ["x"]}]}]}]}}]
       }
     ]
   },
@@ -677,7 +677,7 @@
     },
     {
       "id": "tests-of-an-empty-vector",
-      "description": "`is_nan()` and `is_na()` ask for the answer of a calculation: the mean, the median, a quantile, and the standard deviation of no numbers are `NaN`, and the greatest and the first of none are missing.",
+      "description": "`is_nan()`, `is_na()`, `is_finite()`, and `nan_to_missing()` ask for the answer of a calculation: the mean, the median, a quantile, and the standard deviation of no numbers are `NaN`, and the greatest and the first of none are missing.",
       "op": "decode",
       "type": "ns::Tested",
       "input": {"x": []},
@@ -689,7 +689,7 @@
       "op": "decode",
       "type": "ns::Tested",
       "input": {"x": [1.0, 2.0]},
-      "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "MEAN"}, {"code": "rule_violation", "path": "", "rule": "MEDIAN"}, {"code": "rule_violation", "path": "", "rule": "QUANTILE"}, {"code": "rule_violation", "path": "", "rule": "SD"}, {"code": "rule_violation", "path": "", "rule": "MAX"}, {"code": "rule_violation", "path": "", "rule": "FIRST"}, {"code": "rule_violation", "path": "", "rule": "FINITE"}]}
+      "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "MEAN"}, {"code": "rule_violation", "path": "", "rule": "MEDIAN"}, {"code": "rule_violation", "path": "", "rule": "QUANTILE"}, {"code": "rule_violation", "path": "", "rule": "SD"}, {"code": "rule_violation", "path": "", "rule": "MAX"}, {"code": "rule_violation", "path": "", "rule": "FIRST"}, {"code": "rule_violation", "path": "", "rule": "FINITE"}, {"code": "rule_violation", "path": "", "rule": "TO_MISSING"}]}
     }
   ]
 }

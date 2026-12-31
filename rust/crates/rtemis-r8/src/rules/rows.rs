@@ -3419,7 +3419,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 Ok(Block::Bool(out))
             }
-            Expr::IsNa(inner) => Ok(Block::Bool(match self.asked(inner, lo, hi)? {
+            Expr::IsNa(inner) => Ok(Block::Bool(match self.tested(inner, lo, hi)? {
                 Block::Bool(x) => x
                     .into_iter()
                     .map(|v| if v > NA { v } else { u8::from(v == NA) })
@@ -3458,7 +3458,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
             })),
             // A missing number is a `NaN` too, by its payload or its state.
-            Expr::IsNan(inner) => Ok(Block::Bool(match self.asked(inner, lo, hi)? {
+            Expr::IsNan(inner) => Ok(Block::Bool(match self.tested(inner, lo, hi)? {
                 Block::Number(x, states) => {
                     let nan = |x: f64| u8::from(x.is_nan() && !is_na_real(x));
                     let mut out: Vec<u8> = x.all().iter().map(|&x| nan(x)).collect();

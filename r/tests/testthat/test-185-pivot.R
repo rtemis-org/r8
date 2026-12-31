@@ -800,7 +800,7 @@ test_that("the messages name the id columns taken by default, the optional types
   expect_length(out$types, 1L)
   expect_match(
     out$types,
-    "1 new column stores the optional form of its source's type: a cell that no row gives is missing. [pivot_types]",
+    "`v2` can hold missing values: a cell that no row gives is missing. [pivot_types]",
     fixed = TRUE
   )
   expect_match(
@@ -855,7 +855,7 @@ test_that("an entry of a count or a sum keeps its stated type where a cell has n
   expect_length(out$types, 1L)
   expect_match(
     out$types,
-    "takes its entry's aggregate of no rows, missing for an entry other than a count or a sum. [pivot_types]",
+    "`top_b` can hold missing values: a cell that no row gives is missing, and 0 for a count or a sum. [pivot_types]",
     fixed = TRUE
   )
   expect_match(out$types, "`top_b` of `top`", fixed = TRUE)

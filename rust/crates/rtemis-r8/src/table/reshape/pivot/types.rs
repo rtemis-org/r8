@@ -12,7 +12,7 @@
 //! and the kind `types`, whose condition class is `r8_types`:
 //!
 //! ```text
-//! 2 new columns store the optional form of their source's type: a cell that no row gives is missing. [pivot_types]
+//! `v2` and `v3` can hold missing values: a cell that no row gives is missing. [pivot_types]
 //!   `v2` and `v3` of `sbp`: double [0, 300] to option(double [0, 300])
 //!   `fill` gives those cells a value, and the columns keep their types.
 //! ```
@@ -79,20 +79,19 @@ impl PivotTypes {
         if self.is_empty() {
             return None;
         }
-        let n = self.changes.len() as u64;
+        // The name of a new column is a cell.
+        let new_columns = |names: &[String]| match hides_content(s) {
+            true => pluralize(names.len() as u64, "new column", "new columns"),
+            false => listed(names),
+        };
+        let names: Vec<String> = self.changes.iter().map(|c| s.name(&c.column)).collect();
         let headline = format!(
-            "{} {} the optional form of {} type: a cell that no row gives {}.",
-            pluralize(n, "new column", "new columns"),
-            if n == 1 { "stores" } else { "store" },
-            if n == 1 {
-                "its source's"
-            } else {
-                "their source's"
-            },
+            "{} can hold missing values: a cell that no row gives is missing{}.",
+            new_columns(&names),
             if self.aggregates {
-                "takes its entry's aggregate of no rows, missing for an entry other than a count or a sum"
+                ", and 0 for a count or a sum"
             } else {
-                "is missing"
+                ""
             },
         );
         // One line for each source and pair of types, in order of first
@@ -110,13 +109,9 @@ impl PivotTypes {
         let mut detail: Vec<String> = lines
             .iter()
             .map(|(v, from, to, columns)| {
-                let columns = if hides_content(s) {
-                    pluralize(columns.len() as u64, "new column", "new columns")
-                } else {
-                    listed(columns)
-                };
                 format!(
-                    "  {columns} of {}: {} to {}",
+                    "  {} of {}: {} to {}",
+                    new_columns(columns),
                     s.name(v),
                     column_notation(from, self.sensitive, s),
                     column_notation(to, self.sensitive, s)

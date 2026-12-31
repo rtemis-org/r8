@@ -180,7 +180,7 @@ fn a_column_with_a_cell_that_no_row_gives_stores_the_optional_form() {
     assert_eq!(d.code, "pivot_types");
     assert_eq!(
         d.headline,
-        "1 new column stores the optional form of its source's type: a cell that no row gives is missing."
+        "`hba1c` can hold missing values: a cell that no row gives is missing."
     );
     assert!(
         d.detail
@@ -698,7 +698,7 @@ fn a_stated_type_of_a_count_or_a_sum_holds_where_a_cell_has_no_row() {
     let said = p.types.record(&RSyntax).unwrap();
     assert_eq!(
         said.headline,
-        "1 new column stores the optional form of its source's type: a cell that no row gives takes its entry's aggregate of no rows, missing for an entry other than a count or a sum."
+        "`most_hba1c` can hold missing values: a cell that no row gives is missing, and 0 for a count or a sum."
     );
 }
 

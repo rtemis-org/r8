@@ -337,7 +337,7 @@ test_that("r8nan_to_missing() gives a missing value for each NaN of the columns"
       suppressMessages(classes = "r8_info_nan_made_missing")
     expect_match(
       conditionMessage(m),
-      "its column `ratio` can hold",
+      "`ratio` can hold missing values after",
       fixed = TRUE
     )
     expect_s3_class(y, "R8::Raven")

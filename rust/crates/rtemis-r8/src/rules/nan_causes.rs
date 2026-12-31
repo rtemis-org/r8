@@ -214,22 +214,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         made
     }
 
-    /// The cells of `e`, the operand of `is_missing()` or `is_nan()`, which ask for the
-    /// answer of a calculation without one: it is `NaN` in a rule too.
-    pub(super) fn asked<'e>(
-        &'e self,
-        e: &'e Expr,
-        lo: usize,
-        hi: usize,
-    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
-        match self.on_nan.get() {
-            OnNan::Refuses => self.with_mode(OnNan::Computes, || self.block(e, lo, hi)),
-            _ => self.tested(e, lo, hi),
-        }
-    }
-
-    /// The cells of `e`, the operand of `nan_to_missing()`, which read a `NaN` as a value
-    /// where causes are traced.
+    /// The cells of `e`, the operand of `is_missing()`, `is_nan()`, or `nan_to_missing()`,
+    /// which ask for the answer of a calculation without one: a `NaN` is a value, in a rule
+    /// and where causes are traced too.
     pub(super) fn tested<'e>(
         &'e self,
         e: &'e Expr,
@@ -237,7 +224,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         hi: usize,
     ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
         match self.on_nan.get() {
-            OnNan::Traces => self.with_mode(OnNan::Computes, || self.block(e, lo, hi)),
+            OnNan::Refuses | OnNan::Traces => {
+                self.with_mode(OnNan::Computes, || self.block(e, lo, hi))
+            }
             _ => self.block(e, lo, hi),
         }
     }

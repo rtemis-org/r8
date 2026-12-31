@@ -402,8 +402,10 @@
         "messages": [
           {
             "code": "type_changed",
-            "headline": "The result is a raven: its column `crp` can hold missing values, which `tab::Labs` does not allow.",
-            "suggestions": []
+            "headline": "`crp` can hold missing values after `r8nan_to_missing()`, and `tab::Labs` allows none there, so the result is a raven, a table without a declared type.",
+            "suggestions": [
+              "declare `crp` with `allow_missing = TRUE` in `tab::Labs` to keep the type"
+            ]
           },
           {
             "code": "nan_made_missing",
@@ -461,8 +463,10 @@
         "messages": [
           {
             "code": "type_changed",
-            "headline": "The result is a raven: its column `crp` can hold missing values, which `tab::Labs` does not allow.",
-            "suggestions": []
+            "headline": "`crp` can hold missing values after `r8nan_to_missing()`, and `tab::Labs` allows none there, so the result is a raven, a table without a declared type.",
+            "suggestions": [
+              "declare `crp` with `allow_missing = TRUE` in `tab::Labs` to keep the type"
+            ]
           }
         ]
       }
