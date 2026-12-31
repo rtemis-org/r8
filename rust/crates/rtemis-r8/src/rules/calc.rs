@@ -2325,7 +2325,8 @@ fn compile_exprs(
         let calc: Calc = compile_calc(e, scope, lookup, summary, stated, types.convert_zones)
             .map_err(|errors| NotComputed::Rule { at, errors })?;
         let mut w = ExprWork::default();
-        work(&calc.rows.invariant, &mut w);
+        let mut is_met = vec![false; calc.rows.aggregates];
+        work(&calc.rows.invariant, &mut w, &mut is_met);
         w.rows = !summary;
         out.push((calc, w));
     }
@@ -2627,20 +2628,23 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                 };
                 let kind = kind_of(&calc.ty);
                 functions.expression(at);
-                let stage_of = |slot: usize, tm: &Timer| -> Option<usize> {
-                    if let Some(k) = work.call_slots.iter().position(|&s| s == slot) {
-                        return tm.index.calls.get(at).and_then(|c| c.get(k)).copied();
+                // The stage of each aggregate and call, by its place, for a plan.
+                let mut stages: Vec<Option<usize>> = Vec::new();
+                if let Some(tm) = &timer {
+                    stages.resize(calc.rows.aggregates, None);
+                    for &slot in &work.aggregate_slots {
+                        stages[slot] = tm.index.aggregate;
                     }
-                    work.aggregate_slots
-                        .contains(&slot)
-                        .then_some(tm.index.aggregate)
-                        .flatten()
-                };
+                    let calls = tm.index.calls.get(at).into_iter().flatten();
+                    for (&slot, &stage) in work.call_slots.iter().zip(calls) {
+                        stages[slot] = Some(stage);
+                    }
+                }
                 let evaluated = {
                     // A slot that fails keeps its stage's status for `fail()`.
                     let mut done = |slot: usize, started: Instant, ok: bool| {
                         if let Some(tm) = timer.as_mut()
-                            && let Some(i) = stage_of(slot, tm)
+                            && let Some(i) = stages[slot]
                         {
                             if ok {
                                 tm.stamp(i, started, Instant::now());
@@ -3143,15 +3147,17 @@ fn in_zone(ty: FieldType, zone: &Option<Box<str>>) -> FieldType {
 }
 
 /// Adds the calls and the aggregates of `e` to `w`, each once: the compiler writes an
-/// operand of `coalesce()` and of `is_finite()` in several places.
-fn work(e: &Expr, w: &mut ExprWork) {
+/// operand of `coalesce()` and of `is_finite()` in several places. `is_met` marks those
+/// added, by their places.
+fn work(e: &Expr, w: &mut ExprWork, is_met: &mut [bool]) {
     match e {
         Expr::Call {
             function,
             args,
             at: slot,
             ..
-        } if !w.call_slots.contains(slot) => {
+        } if !is_met[*slot] => {
+            is_met[*slot] = true;
             let at = w.calls.len();
             w.calls.push(function.clone());
             w.call_reads_aggregate.push(false);
@@ -3159,7 +3165,7 @@ fn work(e: &Expr, w: &mut ExprWork) {
             let before = w.aggregates;
             for a in args {
                 if let ArgValue::Cells { expr, .. } = &a.value {
-                    work(expr, w);
+                    work(expr, w, is_met);
                 }
             }
             w.call_reads_aggregate[at] = w.aggregates > before;
@@ -3169,7 +3175,8 @@ fn work(e: &Expr, w: &mut ExprWork) {
             operands,
             at: slot,
             ..
-        } if !w.aggregate_slots.contains(slot) => {
+        } if !is_met[*slot] => {
+            is_met[*slot] = true;
             w.aggregates += 1;
             w.aggregate_slots.push(*slot);
             if matches!(op, Op::Sum | Op::Mean | Op::Min | Op::Max)
@@ -3177,12 +3184,12 @@ fn work(e: &Expr, w: &mut ExprWork) {
             {
                 w.kernels += 1;
             }
-            operands.iter().for_each(|o| work(o, w));
+            operands.iter().for_each(|o| work(o, w, is_met));
         }
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
-            xs.iter().for_each(|x| work(x, w));
+            xs.iter().for_each(|x| work(x, w, is_met));
         }
-        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => work(x, w),
+        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => work(x, w, is_met),
         _ => {}
     }
 }

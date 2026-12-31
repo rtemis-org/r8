@@ -350,6 +350,38 @@ mod tests {
         assert_eq!((m.missing.count, m.rows), (3, 4));
     }
 
+    /// The rows of two parts of a table that a condition leaves without an answer.
+    #[test]
+    fn the_notes_of_two_parts_add_each_cause() {
+        let note = |count, a, b, nan, calculated_nan| {
+            let named = |name: &str, n: u64| (n > 0).then(|| (name.to_string(), n));
+            let missing = MissingRows {
+                count,
+                columns: named("a", a).into_iter().chain(named("b", b)).collect(),
+                nan: named("b", nan).into_iter().collect(),
+                calculated_nan,
+            };
+            let (place, session) = (crate::rules::ExprPlace::Filter, &crate::rules::NoSession);
+            RowsNote::Missing(RowsMissing {
+                function: "R8::filter".into(),
+                chosen_for: ChosenFor::Result,
+                condition: crate::rules::parse("a > 1 && b > 1", place, session).unwrap(),
+                written: None,
+                missing,
+                rows: 10,
+                skipped: 0,
+            })
+        };
+        let made = note(3, 0, 2, 0, 1).joined(note(7, 4, 0, 1, 2));
+        assert_eq!(made, {
+            let RowsNote::Missing(mut m) = note(10, 4, 2, 1, 3) else {
+                unreachable!()
+            };
+            m.rows = 20;
+            RowsNote::Missing(m)
+        });
+    }
+
     #[test]
     fn several_missing_aggregates_are_listed_each_with_its_columns() {
         let m = AggregatesNa {

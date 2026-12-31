@@ -58,6 +58,11 @@ fn equal(a: &Cell, b: &Cell) -> bool {
 
 /// Feeds `cells` to `h`, so that equal cells ([`equal_cells()`]) have one hash in a
 /// process. A matrix, a semi-structured value, and a table enter by their form alone.
+///
+/// The hash stays inside the process, as that of Python's `hash()` does: it reads the cells
+/// as this build holds them, and no value is saved, shown, or compared with another
+/// process's by it. The hash of a value's identity reads its canonical form
+/// ([`crate::hash`]).
 pub fn hash_cells(cells: &[Cell], h: &mut impl Hasher) {
     cells.len().hash(h);
     for x in cells {
@@ -88,7 +93,7 @@ pub fn hash_cells(cells: &[Cell], h: &mut impl Hasher) {
     }
 }
 
-/// [`hash_cells()`] of the cells of a column.
+/// [`hash_cells()`] of the cells of a column, a hash inside one process as well.
 pub fn hash_column(x: &OwnedColumn, h: &mut impl Hasher) {
     std::mem::discriminant(x).hash(h);
     x.len().hash(h);

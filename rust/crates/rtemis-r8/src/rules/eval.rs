@@ -2081,6 +2081,8 @@ pub(super) struct Reduce {
     /// The numbers of a median, a standard deviation, a variance, or a
     /// quantile.
     values: Vec<f64>,
+    /// Whether one of `values` is `NaN`.
+    has_nan: bool,
     /// The probability of a quantile.
     p: f64,
 }
@@ -2097,6 +2099,7 @@ impl Reduce {
                 f64::NEG_INFINITY
             },
             values: Vec::new(),
+            has_nan: false,
             p: 0.0,
         }
     }
@@ -2118,7 +2121,10 @@ impl Reduce {
         self.n += 1;
         match self.op {
             Op::Sum | Op::Mean => self.sum.add(x),
-            Op::Median | Op::Sd | Op::Variance | Op::Quantile => self.values.push(x),
+            Op::Median | Op::Sd | Op::Variance | Op::Quantile => {
+                self.has_nan |= x.is_nan();
+                self.values.push(x);
+            }
             _ if x.is_nan() || self.extreme.is_nan() => self.extreme = f64::NAN,
             Op::Min => self.extreme = extreme(true, self.extreme, x),
             _ => self.extreme = extreme(false, self.extreme, x),
@@ -2145,7 +2151,7 @@ impl Reduce {
             };
         }
         // The selection of a median and a quantile takes numbers that have an order.
-        if self.values.iter().any(|x| x.is_nan()) {
+        if self.has_nan {
             return Ok(Scalar::Num(f64::NAN));
         }
         Ok(Scalar::Num(match self.op {
