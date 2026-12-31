@@ -204,7 +204,7 @@ fn with_levels(
         &[],
         None,
         &[],
-        &[true],
+        &[super::Conversion::Cells],
     )?;
     Ok(match set {
         Ok(v) => {

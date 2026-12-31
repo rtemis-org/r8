@@ -2717,10 +2717,22 @@ fn withhold_own_levels(errors: &mut [ValueError], h: &Held, stated: &dyn Fn(&str
     }
 }
 
+/// What a call does to a column of the table that it gives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Conversion {
+    /// It replaces the cells, or adds the column.
+    None,
+    /// It converts the cells, and the column keeps its facts.
+    Cells,
+    /// It converts the cells, and distinct ones stay distinct, missing cells aside, so that
+    /// a unique column stays unique as well.
+    Distinct,
+}
+
 /// The given columns of `r8set()`: the vectors `columns`, named `keys`, each
 /// of the type that `types` states, computed where `computed` gives the origin
 /// of its numbers, of the unit that `units` gives, and a column of the table that the call converts
-/// where `converts` is true.
+/// as `converts` states.
 fn set_given<'a>(
     keys: &[&'a str],
     columns: &[SEXP],
@@ -2728,7 +2740,7 @@ fn set_given<'a>(
     computed: &[Option<Numbers>],
     units: &'a [Option<String>],
     sensitive: &[bool],
-    converts: &[bool],
+    converts: &[Conversion],
 ) -> Vec<GivenColumn<'a>> {
     keys.iter()
         .zip(columns)
@@ -2745,7 +2757,8 @@ fn set_given<'a>(
             numbers: computed.get(j).copied().flatten().unwrap_or_default(),
             unit: units.get(j).and_then(|u| u.as_deref()),
             sensitive: sensitive.get(j).copied().unwrap_or(false),
-            converts: converts.get(j).copied().unwrap_or(false),
+            converts: converts.get(j).is_some_and(|&c| c != Conversion::None),
+            keeps_distinct: converts.get(j) == Some(&Conversion::Distinct),
             inferred_type: crate::rview::vector_type(v),
             removes: false,
         })
@@ -2757,7 +2770,7 @@ fn set_given<'a>(
 /// takes the type that `types` gives it, or else the type of its vector, and a
 /// column that the table's type does not declare is sensitive where `sensitive` marks
 /// it and has the unit that `units` gives it as its one text, or the facts that `facts` gives it, where the call
-/// states facts by its `statements`; a column that `converts` marks keeps its
+/// states facts by its `statements`; a column that the call converts (`converts`) keeps its
 /// facts. A column whose entry of `finite` is true is known
 /// to hold only finite numbers and missing cells, as a computation reports for
 /// a column that it computed, and is not scanned against a double type without
@@ -2776,7 +2789,7 @@ fn set_columns(
     sensitive: &[bool],
     facts: Option<&[ColumnFacts]>,
     statements: &[rtemis_r8::table::facts::Statement],
-    converts: &[bool],
+    converts: &[Conversion],
 ) -> Result<std::result::Result<Robj, NotAssigned>> {
     let given = set_given(keys, columns, types, computed, units, sensitive, converts);
     let known: Vec<SEXP> = columns

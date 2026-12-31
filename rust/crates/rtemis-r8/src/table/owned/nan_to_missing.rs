@@ -28,7 +28,8 @@ impl Table {
     /// The type of each of these columns admits missing values in the result, also of one
     /// that holds no `NaN`. A table whose type declares one of them without missing values
     /// gives a table without that type, and the notes state it (`type_changed`). A column
-    /// keeps its facts and its marks. The notes hold the number of the cells changed in each column
+    /// keeps its facts and its marks: a unique one stays unique, since at most one of its
+    /// cells becomes missing. The notes hold the number of the cells changed in each column
     /// (`nan_made_missing`). A column of integers holds no `NaN` and stays as it is.
     ///
     /// The refusals: a name that no column has or that `columns` repeats; a column that
@@ -127,7 +128,11 @@ impl Table {
         let assignments: Vec<Assignment<'_>> = (made.iter().zip(&types))
             .map(|((_, name, new), ty)| Assignment {
                 column: name,
-                values: Values::Converted(new),
+                // A unique column holds one `NaN` at most, and missing cells may repeat.
+                values: Values::Converted {
+                    cells: new,
+                    keeps_distinct: true,
+                },
                 ty: ty.as_ref(),
             })
             .collect();

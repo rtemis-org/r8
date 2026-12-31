@@ -1058,7 +1058,8 @@ pub enum Distinct {
     /// The result holds each row of the table at most once, with its cells.
     RowsOnce,
     /// The call checks each unique column whose cells the result repeats, joins with
-    /// those of another table, or writes, and refuses a value that is there twice.
+    /// those of another table, or writes, and refuses a value that is there twice; a
+    /// conversion of a column that gives distinct cells for distinct ones needs no check.
     Checked,
 }
 

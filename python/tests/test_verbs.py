@@ -321,6 +321,12 @@ def test_nan_to_missing_takes_columns_or_every_column_of_doubles(
     assert list(y["ratio"]) == [0.5, r8.missing, r8.missing]
     x.nan_to_missing()
     assert messages[0].startswith("`age` and `crp` can hold missing values after")
+    # Distinct numbers stay distinct, so a unique column stays unique, without a message.
+    marked = x.set({"score": [1.5, np.nan, 2.5]}).set(unique={"score": True})
+    messages.clear()
+    y = marked.nan_to_missing("score")
+    assert len(messages) == 1 and messages[0].startswith("NaN became missing")
+    raised(r8.ValidationError, r8.bind, [y, y])
     assert "`id`" in raised(r8.ValidationError, x.nan_to_missing, "id")
     raised(r8.ColumnNotFoundError, x.nan_to_missing, "bmj")
 

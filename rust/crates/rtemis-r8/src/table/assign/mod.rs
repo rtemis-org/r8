@@ -107,6 +107,9 @@ pub struct GivenColumn<'a> {
     /// converts to `stated_type`: the column keeps its facts, as a conversion of
     /// the table does.
     pub converts: bool,
+    /// Whether that conversion gives distinct cells for distinct ones, missing cells
+    /// aside, so that a unique column stays unique.
+    pub keeps_distinct: bool,
     /// The type that the host infers of its vector, `None` for the default of
     /// the vector's kind.
     pub inferred_type: Option<FieldType>,
@@ -471,6 +474,7 @@ pub fn assign<'m, 'n>(
         Mode::Set(facts, _) => facts,
         _ => None,
     };
+    let keeps_unique = |j: usize| matches!(mode, Mode::Write) || given[j].keeps_distinct;
     // A call that keeps the names, the stored types, and the facts of every
     // column gives a value of the identity of `x`, whose metadata it shares.
     let in_place = d.placed.columns.len() == width;
@@ -484,7 +488,7 @@ pub fn assign<'m, 'n>(
                 let facts = facts_of(k, j);
                 !facts.has_texts()
                     && facts.sensitive == meta.is_sensitive(k)
-                    && (matches!(mode, Mode::Write) || !meta.is_unique(k))
+                    && (keeps_unique(j) || !meta.is_unique(k))
             };
             (cells || kept())
                 && type_of(k, j).filter(|t| !is_default(t)).as_ref() == meta.stored_type(k)
@@ -534,13 +538,14 @@ pub fn assign<'m, 'n>(
             None if cells => composed,
             None => retarget_facts(composed, &|t| (!changed.contains(t)).then(|| t.to_string())),
         };
-        // A write keeps the mark `unique` of a column that it gives new cells, and
-        // `r8set()` drops it with the cells, unless the call states it. The check of
+        // A write keeps the mark `unique` of a column that it gives new cells, as does a
+        // conversion that keeps distinct cells distinct, and `r8set()` drops it with the
+        // cells, unless the call states it. The check of
         // the part reads the cells of each column whose mark the call adds or keeps
         // over new cells.
         let from = |k: usize| match columns[k] {
             Source::X(i) => Some(i),
-            Source::Given(j) => matches!(mode, Mode::Write).then(|| d.placed.at[j]),
+            Source::Given(j) => keeps_unique(j).then(|| d.placed.at[j]),
         };
         let mut composed = composed.keep_unique(meta, from, Distinct::Checked);
         let marks = stated_unique(mode.statements());

@@ -344,3 +344,29 @@ test_that("r8nan_to_missing() gives a missing value for each NaN of the columns"
     expect_identical(r8columns(y)$type, rep("double or NA", 2L))
   }
 })
+
+test_that("r8nan_to_missing() keeps a unique column unique", {
+  x <- r8to_raven(data.frame(score = c(1.5, NaN, 2.5), age = c(41, 63, 58)))
+  x <- r8set(x, unique = c(score = TRUE))
+  # The one message states the cells, and none a fact that the column loses.
+  expect_message(
+    y <- expect_no_message(
+      r8nan_to_missing(x),
+      class = "r8_info_facts_dropped"
+    ),
+    class = "r8_info_nan_made_missing"
+  )
+  expect_identical(kinds(y$score), c("value", "NA", "value"))
+  expect_identical(r8columns(y)$unique, c(TRUE, FALSE))
+  refuses(y$score[[3L]] <- 1.5, "value_problems")
+  # A column that its type declares unique, whose type does not take the result.
+  Scores <- declare_in("nan3", {
+    new_table_type(
+      "Scores",
+      columns = list(score = column(type_double(), unique = TRUE))
+    )
+  })
+  y <- r8nan_to_missing(Scores(score = c(1.5, NaN)), verbosity = 0L)
+  expect_s3_class(y, "R8::Raven")
+  expect_true(r8columns(y)$unique)
+})

@@ -36,7 +36,7 @@ use rtemis_r8::table::facts::{ChangedFact, Fact, Facts, Statement, stated_unit_r
 use rtemis_r8::table::part::Numbers;
 
 use super::{
-    CalcCall, CalcDone, CalcEntries, CallColumns, DryRunColumn, Held, Mode, calc_kinds, calc_plan,
+    CalcCall, CalcDone, CalcEntries, CallColumns, Conversion, DryRunColumn, Held, Mode, calc_kinds, calc_plan,
     calc_run_recorded, call_threads, check_set_columns, computed_refusal, declaration_changed,
     dry_run_list, held_column_type, held_column_types, held_facts, held_result_columns,
     memory_refused, names_of, not_held_refusal_of, notations, refusal, set_columns, texts_of,
@@ -482,10 +482,13 @@ impl Call {
         let (mut names, mut vectors, mut finite) = (vec![], vec![], vec![]);
         let (mut types, mut origins) = (vec![], vec![]);
         let (mut units, mut sensitive) = (vec![], vec![]);
-        let converts: Vec<bool> = columns
+        let converts: Vec<Conversion> = columns
             .columns
             .iter()
-            .map(|&c| columns.converts(c))
+            .map(|&c| match columns.converts(c) {
+                true => Conversion::Cells,
+                false => Conversion::None,
+            })
             .collect();
         for i in 0..columns.columns.len() {
             let name = columns.name(i);
@@ -529,7 +532,7 @@ impl Call {
                     unit: units[i].as_deref(),
                     sensitive: sensitive[i],
                     text: is_text(vectors[i], types[i].as_ref()),
-                    converts: converts[i],
+                    converts: converts[i] != Conversion::None,
                 })
                 .collect();
             match self.facts_after(&set) {

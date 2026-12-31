@@ -15,7 +15,7 @@ use rtemis_r8::table::join::optional;
 use rtemis_r8::table::nan_to_missing::NanMadeMissing;
 
 use super::{
-    Held, Mode, call_budget, column_positions, columns_refusal, memory_refused,
+    Conversion, Held, Mode, call_budget, column_positions, columns_refusal, memory_refused,
     not_held_refusal_of, refusal, set_columns,
 };
 use crate::construct::{NA_REAL, problems};
@@ -177,7 +177,8 @@ fn converted(
     }
     let keys: Vec<&str> = names.iter().map(|n| &**n).collect();
     let columns: Vec<SEXP> = made.iter().map(|v| unsafe { v.get() }).collect();
-    let converts = vec![true; keys.len()];
+    // A unique column holds one `NaN` at most, and missing cells may repeat.
+    let converts = vec![Conversion::Distinct; keys.len()];
     let set = set_columns(
         h,
         &keys,

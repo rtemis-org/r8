@@ -141,3 +141,25 @@ fn a_comparison_is_missing_where_the_nan_is() {
     assert_eq!(one, [Some(false), Some(false), None, None]);
     assert_eq!(notes.comparisons_nan[0].count, 1);
 }
+
+/// Distinct numbers of which one becomes missing are distinct, so a unique column stays
+/// unique, and no message states a loss.
+#[test]
+fn a_unique_column_stays_unique() {
+    let x = labs(None);
+    let marked = TableMetadata::clone(x.metadata()).with_unique(|k| k == 1);
+    let names = Arc::new(COLUMNS.into_iter().collect());
+    let x = Table::new(4, names, x.columns().to_vec(), Arc::new(marked)).expect("a table");
+    let (made, notes) = (x.nan_to_missing(None, &Settings::default())).expect("a table");
+    let unique = |x: &Table| {
+        (0..4)
+            .map(|k| x.metadata().is_unique(k))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(unique(&made), [false, true, false, false]);
+    assert!(notes.facts_dropped.is_empty(), "{:?}", notes.facts_dropped);
+    // The mark holds in the next write of a cell that repeats another.
+    let repeats = OwnedColumn::Double(vec![0.5].into());
+    let write = made.write_cells(&[1], &[("ratio", &repeats)], &Settings::default());
+    assert!(write.is_err());
+}

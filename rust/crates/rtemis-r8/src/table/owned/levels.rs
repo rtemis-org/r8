@@ -131,7 +131,10 @@ impl Table {
         let new = OwnedColumn::Factor(new.map_err(TableError::Parts)?);
         let assignment = Assignment {
             column: name,
-            values: Values::Converted(&new),
+            values: Values::Converted {
+                cells: &new,
+                keeps_distinct: false,
+            },
             ty: declared.is_none().then_some(&ty),
         };
         let options = ConvertOptions::default();

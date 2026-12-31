@@ -3803,8 +3803,9 @@ r8rename <- function(
 #' the cells changed in each column.
 #'
 #' The type of each column admits missing values in the result, and the column keeps its
-#' bounds, its description, its unit, and its marks. A column of integers holds no `NaN` and
-#' stays as it is, and a column named in `columns` that holds no numbers is refused
+#' bounds, its description, its unit, and its marks: a unique column stays unique, since at
+#' most one of its cells becomes missing. A column of integers holds no `NaN` and stays as it
+#' is, and a column named in `columns` that holds no numbers is refused
 #' (`nan_column_type`).
 #'
 #' In an expression over a table, `nan_to_missing(crp)` gives the same for one calculation:
