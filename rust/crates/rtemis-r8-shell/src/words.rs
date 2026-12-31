@@ -985,6 +985,8 @@ mod tests {
     fn each_function_of_a_calculation_has_its_help_and_no_other_name() {
         let functions = Operator::ALL.iter();
         let functions = functions.filter_map(|op| r8_spelling(*op, Form::Function));
+        // The help of the function of a table holds that of the calculation.
+        let functions = functions.filter(|f| *f != "nan_to_missing");
         let mut functions: Vec<_> = functions.chain(["each"]).collect();
         let mut stated: Vec<_> = words().map(|w| w.name).chain(OTHER).collect();
         functions.sort_unstable();
@@ -1310,6 +1312,9 @@ each 1 age_mean double 55
             ("round(250, -2)", "200"),
             ("round(crp + 0.05, 1) == 4.2", "true"),
             ("trunc(-1.7)", "-1"),
+            ("nan_to_missing(exp(1000) - exp(1000))", "missing"),
+            ("nan_to_missing(crp)", "4.2"),
+            ("sum(nan_to_missing(sqrt(-crp)), skip_missing = true)", "0"),
             ("floor(-1.7)", "-2"),
             ("floor_div(-1, 7)", "-1"),
             ("log1p(0)", "0"),

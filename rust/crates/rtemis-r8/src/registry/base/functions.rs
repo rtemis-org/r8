@@ -494,7 +494,7 @@ fn given(name: &'static str, description: &'static str) -> Arg {
     bare(name).or_null().described(description)
 }
 
-/// `set`, `rename`, `set_levels`, `rename_levels`, and `clean_names`.
+/// `set`, `rename`, `set_levels`, `rename_levels`, `nan_to_missing`, and `clean_names`.
 fn columns(own: &mut Own) {
     let set = params(
         [
@@ -584,6 +584,23 @@ fn columns(own: &mut Own) {
         "rename_levels",
         "A table with levels of a column under new names.",
         rename_levels,
+        ResultRule::Declared,
+    );
+    let nan_to_missing = params(
+        [
+            table("x"),
+            typed("columns", distinct())
+                .or_null()
+                .described("The columns whose `NaN` become missing values, by name, each once; `NULL` takes every column of doubles.")
+                .columns_of("x"),
+        ],
+        [verbosity().described("0 signals no message; 1 the number of the cells changed in each column.")],
+    );
+    put(
+        own,
+        "nan_to_missing",
+        "A table with a missing value for each `NaN` of the given columns.",
+        nan_to_missing,
         ResultRule::Declared,
     );
     let styles = [

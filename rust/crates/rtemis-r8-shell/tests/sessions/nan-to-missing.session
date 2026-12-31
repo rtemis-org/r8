@@ -1,0 +1,113 @@
+NaN made missing, in the columns of a table, in a calculation, and in an array.
+
+r8> labs = read_table("labs.csv") |> select([id, crp, age]) |> set({ratio: log(crp - 10)})
+`ratio` is NaN in 3 of 8 rows, first in row 1: the logarithm of a negative number.
+  Suggestion: to give a missing value instead, write `if crp - 10 < 0 { missing } else { log(crp - 10) }`
+labs: 8 rows × 4 columns
+r8> clean = labs |> nan_to_missing(ratio)
+NaN became missing in 3 of 8 rows of `ratio`.
+clean: 8 rows × 4 columns
+r8> clean |> inspect(head = 8)
+<raven table> 8 rows × 4 columns
+  id     string   "p01" "p02" "p03" "p04" "p05" "p06" "p07" "p08"
+  crp    double   4.2 18.5 missing 27.1 9.8 33.4 6 12.7
+  age    integer  41 63 58 70 missing 66 35 52
+  ratio  double   missing 2.140066 missing 2.839078 missing 3.152736 missing ...
+r8> nan_to_missing(labs, [crp, ratio]) |> select(ratio) |> inspect(head = 8)
+NaN became missing in 3 of 8 rows of `ratio`.
+<raven table> 8 rows × 1 column
+  ratio  double  missing 2.140066 missing 2.839078 missing 3.152736 missing ...
+r8> labs |> nan_to_missing() |> filter(ratio > 2)
+NaN became missing in 3 of 8 rows of `ratio`.
+4 of 8 rows were left out because `ratio` is missing in them.
+  Suggestion: keep them with the condition `ratio > 2 || is_missing(ratio)`;
+              leave them out without this message with the condition `ratio > 2 && !is_missing(ratio)`
+<raven table> 3 rows × 4 columns
+┌───┬────────┬────────┬─────────┬────────┐
+│   │ id     │    crp │     age │  ratio │
+│   │ string │ double │ integer │ double │
+├───┼────────┼────────┼─────────┼────────┤
+│ 1 │ p02    │   18.5 │      63 │ 2.1401 │
+│ 2 │ p04    │   27.1 │      70 │ 2.8391 │
+│ 3 │ p06    │   33.4 │      66 │ 3.1527 │
+└───┴────────┴────────┴─────────┴────────┘
+r8> nan_to_missing(labs, verbosity = 0) |> select(ratio) |> inspect()
+<raven table> 8 rows × 1 column
+  ratio  double  missing 2.140066 missing 2.839078 missing 3.152736 missing ...
+r8> clean |> nan_to_missing()
+<raven table> 8 rows × 4 columns
+┌───┬────────┬───────────┬───────────┬───────────┐
+│   │ id     │       crp │       age │     ratio │
+│   │ string │    double │   integer │    double │
+│   │        │ 1 missing │ 1 missing │ 4 missing │
+├───┼────────┼───────────┼───────────┼───────────┤
+│ 1 │ p01    │       4.2 │        41 │   missing │
+│ 2 │ p02    │      18.5 │        63 │    2.1401 │
+│ 3 │ p03    │   missing │        58 │   missing │
+│ 4 │ p04    │      27.1 │        70 │    2.8391 │
+│ 5 │ p05    │       9.8 │   missing │   missing │
+│ 6 │ p06    │      33.4 │        66 │    3.1527 │
+│ 7 │ p07    │       6.0 │        35 │   missing │
+│ 8 │ p08    │      12.7 │        52 │    0.9933 │
+└───┴────────┴───────────┴───────────┴───────────┘
+r8> labs |> set({half: nan_to_missing(ratio) / 2}) |> select(half) |> inspect(head = 8)
+<raven table> 8 rows × 1 column
+  half  double  missing 1.070033 missing 1.419539 missing 1.576368 missing ...
+r8> labs |> filter(nan_to_missing(ratio) > 2) |> select([id, ratio])
+4 of 8 rows were left out because `ratio` is missing in them.
+  Suggestion: keep them with the condition `nan_to_missing(ratio) > 2 || is_missing(nan_to_missing(ratio) > 2)`;
+              leave them out without this message with the condition `nan_to_missing(ratio) > 2 && !is_missing(nan_to_missing(ratio) > 2)`
+<raven table> 3 rows × 2 columns
+┌───┬────────┬────────┐
+│   │ id     │  ratio │
+│   │ string │ double │
+├───┼────────┼────────┤
+│ 1 │ p02    │ 2.1401 │
+│ 2 │ p04    │ 2.8391 │
+│ 3 │ p06    │ 3.1527 │
+└───┴────────┴────────┘
+r8> labs |> summarize({mean(nan_to_missing(ratio), skip_missing = true)})
+<raven table> 1 row × 1 column
+┌───┬────────────┐
+│   │ ratio_mean │
+│   │     double │
+├───┼────────────┤
+│ 1 │      2.281 │
+└───┴────────────┘
+r8> labs |> nan_to_missing(id)
+`columns` must name columns of numbers, not `id`, a character column. [nan_column_type]
+    labs |> nan_to_missing(id)
+                           ^^
+    Expected: columns of numbers
+    Received: `id`, a character column
+  Suggestion: leave `id` out of `columns`, since only a column of doubles can hold NaN
+r8> labs |> nan_to_missing(rati)
+`rati` is not a column of the table. [unknown_column]
+    labs |> nan_to_missing(rati)
+                           ^^^^
+    Expected: one of the columns `id`, `crp`, `age`, or `ratio`
+    Received: the name `rati`
+  Suggestion: use the column `ratio`, whose name is nearest
+r8> x = [1.5, 0 / 0, missing]
+`0 / 0` is NaN: division of 0 by 0.
+x: 3 values
+r8> nan_to_missing(x)
+[1.5, missing, missing]
+r8> nan_to_missing(x) * 2
+[3.0, missing, missing]
+r8> x |> nan_to_missing()
+[1.5, missing, missing]
+r8> filter(nan_to_missing(x), .x > 1)
+2 of 3 items were left out because they are missing.
+  Suggestion: keep them with the condition `.x > 1 || is_missing(.x)`;
+              leave them out without this message with the condition `.x > 1 && !is_missing(.x)`
+[1.5]
+r8> nan_to_missing(0 / 0)
+missing
+r8> nan_to_missing(labs, crp, ratio)
+`nan_to_missing()` must take its columns as one list, not `ratio` apart. [call_arguments_unmatched]
+    nan_to_missing(labs, crp, ratio)
+                              ^^^^^
+    Expected: one list of the names of columns
+    Received: the argument `ratio`
+  Suggestion: write `nan_to_missing(labs, [crp, ratio])`

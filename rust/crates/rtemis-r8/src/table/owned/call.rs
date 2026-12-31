@@ -16,6 +16,7 @@ use crate::table::facts_dropped::FactsDropped;
 use crate::table::join::types::JoinTypes;
 use crate::table::join::{DefaultKeys, MissingEndpoints, SortMemory};
 use crate::table::levels::LevelsRemoved;
+use crate::table::nan_to_missing::NanMadeMissing;
 use crate::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use crate::table::reshape::unpivot::{UniqueNotKept, UnpivotTypes};
 use crate::table::text_marks::TextMarks;
@@ -114,6 +115,8 @@ pub struct Notes {
     pub replaced: Option<Replaced>,
     /// The levels that a call removes, for `levels_removed`.
     pub levels_removed: Option<LevelsRemoved>,
+    /// The cells in which a call makes `NaN` a missing value, for `nan_made_missing`.
+    pub nan_made_missing: Option<NanMadeMissing>,
     /// What differs between the two declarations of an update, which
     /// [`Notes::diagnostics()`] leaves out: [`Updated::record()`] words it for a user
     /// who asks for it.

@@ -782,7 +782,7 @@ fn renamed_differs(x: &Table, ty: &QualifiedName, docs: &Snapshot, case: &Value)
 }
 
 /// What differs from the case's `expect` in the table that the core makes for `op`,
-/// levels of a column of `x` set or renamed: the code, the headline, and the suggestions of
+/// levels of a column of `x` set or renamed, or its `NaN` made missing: the code, the headline, and the suggestions of
 /// a refusal or of each message, and the type and the hash of the value.
 fn releveled_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
     let (options, expect) = (&case["options"], &case["expect"]);
@@ -790,9 +790,11 @@ fn releveled_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Opti
         let names = options.get(k)?.as_array().unwrap().iter();
         Some(names.map(|n| n.as_str().unwrap()).collect())
     };
-    let (column, settings) = (options["column"].as_str().unwrap(), Settings::default());
+    let column = options["column"].as_str().unwrap_or_default();
+    let settings = Settings::default();
     let made = match op {
         "set_levels" => x.set_levels(column, names("levels").as_deref(), &settings),
+        "nan_to_missing" => x.nan_to_missing(names("columns").as_deref(), &settings),
         _ => {
             let [from, to] = ["from", "to"].map(|k| names(k).unwrap());
             x.rename_levels(column, &from, &to, &settings)
@@ -973,7 +975,7 @@ fn run(
         "index" | "take" | "select" | "drop" | "sort" | "deduplicate" | "pairwise_cor" => {
             kept_differs(op, x, docs, case)
         }
-        "set_levels" | "rename_levels" => releveled_differs(op, x, docs, case),
+        "set_levels" | "rename_levels" | "nan_to_missing" => releveled_differs(op, x, docs, case),
         "rows_at_extremes" | "rows_sampled" => positions_differ(op, x, case),
         "distributions" => distributions_differ(x, case),
         "canonical" => differs("json", canonical_access(v, ty, docs)),

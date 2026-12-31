@@ -85,6 +85,7 @@ impl Notes {
             self.pivot_types.as_ref().and_then(|t| t.record(s)),
             self.replaced.as_ref().and_then(|r| r.record(s)),
             self.levels_removed.as_ref().map(|l| l.record(s)),
+            self.nan_made_missing.as_ref().map(|n| n.record(s)),
             self.type_changed.as_ref().map(|t| t.record(s)),
             self.facts_dropped.record(s),
             self.text_marks.record(s),

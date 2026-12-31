@@ -112,6 +112,7 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::Log1p, "log1p", Function),
     s(Operator::Sign, "sign", Function),
     s(Operator::Trunc, "trunc", Function),
+    s(Operator::NanToMissing, "nan_to_missing", Function),
     s(Operator::IsFinite, "is.finite", Function),
     s(Operator::Coalesce, "coalesce", Function),
     s(Operator::AsInteger, "as_integer", Function),

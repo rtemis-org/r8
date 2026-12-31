@@ -12,7 +12,7 @@ use rtemis_r8_lang::{Call, ParsedExpr, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExprKind, is_expression_function};
 
 use crate::calculation::{are_values, bare_names, calculated, needless_mark};
-use crate::call::{Arguments, MAP};
+use crate::call::{Arguments, FUNCTIONS, MAP};
 use crate::complete::bare;
 use crate::habits::habit;
 use crate::refusal::{self as refuse, Refusal};
@@ -142,6 +142,7 @@ impl Session {
                 }
             },
             ValueKind::List(_) => true,
+            ValueKind::Call(c) => self.of_a_value(c).is_some(),
             _ => false,
         };
         is_array.then(|| {
@@ -259,6 +260,15 @@ impl Session {
         Some(read.and_then(|e| self.expression(&e, run)))
     }
 
+    /// The expression of `c`, a call of `nan_to_missing()` over an array or a single value;
+    /// `None` for every other call, such as one over a table.
+    pub(crate) fn of_a_value<'c>(&self, c: &'c Call) -> Option<&'c ParsedExpr> {
+        let [x] = c.arguments() else { return None };
+        let is_named = c.namespace().is_some() || x.name().is_some();
+        let e = c.expression().filter(|_| !is_named)?;
+        (is_expression_function(c.name().name()) && !self.is_table(x.value())).then_some(e)
+    }
+
     /// Whether `v` gives a table, or a value that only a run tells.
     pub(crate) fn is_table(&self, v: &Written) -> bool {
         let Some((of, _)) = steps(v) else {
@@ -268,6 +278,7 @@ impl Session {
             ValueKind::Expression(e) => matches!(e.kind(), ParsedExprKind::Path(names)
                 if matches!(self.get(&names[0].0), Some(Value::Table(_) | Value::Unknown))),
             ValueKind::List(_) => false,
+            ValueKind::Call(c) => self.of_a_value(c).is_none(),
             _ => true,
         }
     }
@@ -286,7 +297,7 @@ impl Session {
         run: &Run<'_>,
     ) -> Option<Refusal> {
         let Value::Table(x) = value else { return None };
-        if !is_of_calculation(c) {
+        if c.namespace().is_some() || !is_of_calculation(c.name().name()) {
             return None;
         }
         let name = c.name();
@@ -337,7 +348,7 @@ impl Session {
         at: SourceSpan,
         arguments: &str,
     ) -> Option<Refusal> {
-        if !is_expression_function(name) || habit(name).is_some() {
+        if !is_of_calculation(name) {
             return None;
         }
         let of_array = given_first(name, "x", arguments);
@@ -397,11 +408,10 @@ fn is_summary_call(l: &Logic) -> bool {
     matches!(l, Logic::Call { op, .. } if is_summary(*op))
 }
 
-/// Whether `c` calls a function that a calculation has and the shell has not, and that is
+/// Whether `name` is a function that a calculation has and the shell has not, and that is
 /// no other language's name of one of the shell, such as `subset()`.
-fn is_of_calculation(c: &Call) -> bool {
-    let name = c.name().name();
-    c.namespace().is_none() && is_expression_function(name) && habit(name).is_none()
+fn is_of_calculation(name: &str) -> bool {
+    is_expression_function(name) && habit(name).is_none() && !FUNCTIONS.contains(&name)
 }
 
 /// Whether the call of `steps` that holds the `filter()` at `path` of the whole calculation

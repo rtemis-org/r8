@@ -31,6 +31,7 @@
 //!   `r8rename()` and `r8clean_names()`;
 //! - [`levels`]: the calls that set or rename the levels of a categorical column by name,
 //!   `r8set_levels()` and `r8rename_levels()`;
+//! - [`nan_to_missing`]: what `r8nan_to_missing()` states of the cells that it changes;
 //! - [`part`]: what a call checks of the columns that it changes, beside their
 //!   cells: their units against their declarations, and the places of the rules
 //!   that read them;
@@ -77,6 +78,7 @@ pub mod join;
 pub mod keys;
 pub mod levels;
 pub mod list;
+pub mod nan_to_missing;
 pub mod owned;
 pub mod part;
 pub mod rename;

@@ -76,6 +76,7 @@ pub(super) fn passes_nan_on(operands: &[Expr]) -> (bool, bool) {
 fn has(e: &Expr, test: &dyn Fn(Op, usize) -> bool) -> bool {
     let any = |xs: &[Expr]| xs.iter().any(|x| has(x, test));
     match e {
+        Expr::Op(Op::NanToMissing, _) => false,
         Expr::Op(op, xs) => test(*op, xs.len()) || any(xs),
         Expr::Aggregate { op, operands, .. } => test(*op, operands.len()) || any(operands),
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) => any(xs),

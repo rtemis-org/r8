@@ -198,6 +198,8 @@ pub enum Op {
     Log1p,
     Sign,
     Trunc,
+    /// `nan_to_missing(x)`: the number `x`, and a missing value for `NaN`.
+    NanToMissing,
     /// `in_bounds(p, n)` of one position: `p` from 0 names one of `n`
     /// elements, `0 <= p < n`.
     InBounds,
@@ -272,7 +274,7 @@ impl Op {
         match self {
             Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::Not | Op::In => false,
             Op::Add | Op::Sub | Op::Mul | Op::Abs | Op::Sign | Op::Exp | Op::AsDouble => false,
-            Op::Floor | Op::Ceiling | Op::Round | Op::Trunc => false,
+            Op::Floor | Op::Ceiling | Op::Round | Op::Trunc | Op::NanToMissing => false,
             Op::Length | Op::Subset | Op::IsSubsequence | Op::InBounds => false,
             Op::Nrow | Op::Ncol | Op::Dim | Op::Colnames | Op::Rownames => false,
             Op::Cat | Op::Nchar | Op::Trim | Op::ToLowercase | Op::ToUppercase => false,
@@ -354,6 +356,7 @@ impl Op {
             Op::Log1p => O::Log1p,
             Op::Sign => O::Sign,
             Op::Trunc => O::Trunc,
+            Op::NanToMissing => O::NanToMissing,
             Op::InBounds => O::InBounds,
             Op::AsInteger => O::AsInteger,
             Op::AsDouble => O::AsDouble,
@@ -655,9 +658,14 @@ fn rounds(x: &Expr) -> bool {
             | Op::Log1p
             | Op::Exp
             | Op::Between(_) => true,
-            Op::Abs | Op::Min | Op::Max | Op::FloorMod | Op::IntegerMod | Op::First | Op::Last => {
-                operands.iter().any(rounds)
-            }
+            Op::Abs
+            | Op::NanToMissing
+            | Op::Min
+            | Op::Max
+            | Op::FloorMod
+            | Op::IntegerMod
+            | Op::First
+            | Op::Last => operands.iter().any(rounds),
             _ => false,
         },
         // Conditions and values alternate, and the last operand is the value
@@ -1237,6 +1245,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Log1p => (Op::Log1p, 1..=1),
         O::Sign => (Op::Sign, 1..=1),
         O::Trunc => (Op::Trunc, 1..=1),
+        O::NanToMissing => (Op::NanToMissing, 1..=1),
         O::AsInteger => (Op::AsInteger, 1..=1),
         O::AsDouble => (Op::AsDouble, 1..=1),
         O::Contains => (Op::Contains, 2..=2),
@@ -3826,7 +3835,7 @@ impl Compiler<'_> {
                     int: false,
                 }
             }
-            Op::Abs => {
+            Op::Abs | Op::NanToMissing => {
                 self.expect_number(&t[0], &format!("{path}/0"), || expr(args[0]));
                 Ty::Number {
                     unit: unit_of(&t[0]).map(str::to_string),

@@ -1,4 +1,5 @@
-//! What the ranks, the extremes, and the correlations of a table's columns refuse.
+//! What the ranks, the extremes, the correlations, and `r8nan_to_missing()` refuse of a
+//! table's columns.
 
 use super::MOST_COLUMNS;
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
@@ -30,6 +31,8 @@ pub enum ColumnsRefusal {
     NoOrder { column: String, held: ColumnKind },
     /// A column whose extremes are asked for has cells without an order.
     NoExtreme { column: String, held: ColumnKind },
+    /// A column whose `NaN` a call makes missing holds no numbers.
+    NoNan { column: String, held: ColumnKind },
     /// More columns than one call correlates.
     Count { columns: u64 },
 }
@@ -43,6 +46,7 @@ impl Refusal for ColumnsRefusal {
     fn code(&self) -> String {
         match self {
             ColumnsRefusal::NotNumbers { .. } => "correlation_column_type",
+            ColumnsRefusal::NoNan { .. } => "nan_column_type",
             ColumnsRefusal::Few { .. } => "correlation_columns",
             ColumnsRefusal::NoneCompared { .. } => "compared_columns",
             ColumnsRefusal::NoOrder { .. } => "rank_column_type",
@@ -70,7 +74,9 @@ impl Refusal for ColumnsRefusal {
 
     fn expected(&self, s: &dyn Syntax) -> String {
         match self {
-            ColumnsRefusal::NotNumbers { .. } => "columns of numbers".to_string(),
+            ColumnsRefusal::NotNumbers { .. } | ColumnsRefusal::NoNan { .. } => {
+                "columns of numbers".to_string()
+            }
             ColumnsRefusal::Few { .. } => "at least two columns".to_string(),
             ColumnsRefusal::NoneCompared { .. } => "at least one column".to_string(),
             ColumnsRefusal::NoOrder { .. } => {
@@ -101,6 +107,7 @@ impl Refusal for ColumnsRefusal {
                 "none".to_string()
             }
             ColumnsRefusal::NotNumbers { column, held }
+            | ColumnsRefusal::NoNan { column, held }
             | ColumnsRefusal::NoOrder { column, held }
             | ColumnsRefusal::NoExtreme { column, held } => {
                 format!("{}, {} column", s.name(column), held.noun_in(s))
@@ -130,6 +137,10 @@ impl Refusal for ColumnsRefusal {
                 true => "declare the column as ordinal, if its levels have an order".to_string(),
                 false => "declare the factor as ordered, if its levels have an order".to_string(),
             },
+            ColumnsRefusal::NoNan { column, .. } => format!(
+                "leave {} out of `columns`, since only a column of doubles can hold NaN",
+                s.name(column)
+            ),
             ColumnsRefusal::NotNumbers { column, .. }
             | ColumnsRefusal::NoExtreme { column, .. } => {
                 format!("leave {} out of `columns`", s.name(column))
@@ -157,6 +168,7 @@ impl Refusal for ColumnsRefusal {
         let name = match self {
             ColumnsRefusal::NoneCompared { function, .. } => function,
             ColumnsRefusal::NoOrder { .. } => "R8::rank",
+            ColumnsRefusal::NoNan { .. } => "R8::nan_to_missing",
             ColumnsRefusal::NoExtreme { .. } => "R8::rows_at_extremes",
             _ => "R8::pairwise_cor",
         };

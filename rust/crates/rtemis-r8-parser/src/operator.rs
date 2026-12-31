@@ -193,6 +193,8 @@ operators! {
     Sign = "sign",
     /// `trunc`: a number rounded toward zero.
     Trunc = "trunc",
+    /// `nan_to_missing`: a number, and a missing value for `NaN`.
+    NanToMissing = "nan_to_missing",
     /// `is_finite`: a number that is neither missing, `NaN`, nor infinite.
     IsFinite = "is_finite",
     /// `coalesce`: the first of its operands that is not missing.

@@ -933,8 +933,12 @@ fn opened(text: &str, is_called: &dyn Fn(&str) -> bool) -> Option<(Vec<Open>, To
             Token::LineEnd => go_on(top),
             t if t.is("|>") => top.pipe = Some(start),
             t if t.is("(") => {
+                // `set({a: nan_to_missing(`: in a calculation, the function of a number.
+                let is_calculated = matches!(top.of, Within::Record { .. } | Within::Function(_));
                 let of = match &last {
-                    Token::Name(n) if is_called(n) => {
+                    Token::Name(n)
+                        if is_called(n) && !(is_calculated && is_expression_function(n)) =>
+                    {
                         let piped = top.pipe.filter(|_| first.is("|>"));
                         Within::Call(OpenCall {
                             function: n.clone(),
@@ -1178,7 +1182,7 @@ mod tests {
                 "drop("
             ]
         );
-        assert_eq!(at("labs |> ‸").len(), 27);
+        assert_eq!(at("labs |> ‸").len(), 28);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);

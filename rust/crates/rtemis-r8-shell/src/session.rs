@@ -710,7 +710,10 @@ impl Session {
                 Value::of_items(&made)
                     .map_err(|(at, fault)| refuse::mixed_items(items[at].span(), fault))
             }
-            ValueKind::Call(c) => self.call(c, None, run),
+            ValueKind::Call(c) => match self.of_a_value(c) {
+                Some(e) => self.expression(e, run),
+                None => self.call(c, None, run),
+            },
             ValueKind::Pipeline { input, calls, .. } => {
                 if let Some(made) = self.piped_calculation(v, run) {
                     return made;

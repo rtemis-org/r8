@@ -343,6 +343,7 @@ pub fn operand_names(op: Operator) -> &'static [&'static str] {
         | O::Floor
         | O::Ceiling
         | O::Trunc
+        | O::NanToMissing
         | O::Abs
         | O::Sign
         | O::Sqrt
@@ -444,6 +445,7 @@ fn is_function(op: Operator) -> bool {
         | O::Log1p
         | O::Sign
         | O::Trunc
+        | O::NanToMissing
         | O::IsFinite
         | O::Coalesce
         | O::InBounds

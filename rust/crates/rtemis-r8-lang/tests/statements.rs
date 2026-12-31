@@ -206,6 +206,24 @@ fn a_pipeline_goes_on_after_a_pipe_at_the_end_of_a_line() {
     );
 }
 
+/// `nan_to_missing()` reads a number in a calculation, and a table where a statement calls it.
+#[test]
+fn a_function_of_both_is_a_call_and_an_operand() {
+    assert_eq!(
+        tree("nan_to_missing(labs, crp)"),
+        "nan_to_missing(<labs>, <crp>)"
+    );
+    assert_eq!(
+        tree("nan_to_missing(crp) > 1.0"),
+        "<nan_to_missing(crp) > 1.0>"
+    );
+    assert_eq!(tree("nan_to_missing(-crp)"), "nan_to_missing(<-crp>)");
+    assert_eq!(
+        tree("mean(nan_to_missing(crp))"),
+        "<mean(nan_to_missing(crp))>"
+    );
+}
+
 /// A typed function's call on columns is an operand of the dialect; alone, it
 /// is a call that also gives its expression.
 #[test]

@@ -1586,6 +1586,28 @@ fn compare_numbers(
     })
 }
 
+/// [`compare_numbers()`] by the comparison `op`.
+fn compared_by(op: Op, x: Operand<'_>, y: Operand<'_>, n: usize) -> Vec<u8> {
+    match op {
+        Op::Eq => compare_numbers(x, y, n, |x, y| x == y),
+        Op::Ne => compare_numbers(x, y, n, |x, y| x != y),
+        Op::Lt => compare_numbers(x, y, n, |x, y| x < y),
+        Op::Le => compare_numbers(x, y, n, |x, y| x <= y),
+        Op::Gt => compare_numbers(x, y, n, |x, y| x > y),
+        _ => compare_numbers(x, y, n, |x, y| x >= y),
+    }
+}
+
+/// `x` for `e`, the call `nan_to_missing(x)`, and `e` for a number that is no `NaN`: what a
+/// comparison reads where a `NaN` makes it missing.
+fn missing_for_nan(e: &Expr) -> Option<&Expr> {
+    match e {
+        Expr::Op(Op::NanToMissing, xs) => Some(&xs[0]),
+        Expr::Lit(Scalar::Num(k)) if !k.is_nan() => Some(e),
+        _ => None,
+    }
+}
+
 /// Writes `answer`, that of an operation with a `NaN`, to each missing cell of `out` that
 /// has a `NaN` other than a missing value among its operands, of which `is_missing` tells a
 /// missing one; gives the places of these cells.
@@ -3532,6 +3554,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         | Op::Log1p
                         | Op::Sign
                         | Op::Trunc
+                        | Op::NanToMissing
                         | Op::Exp
                         | Op::AsInteger
                 ) && args.iter().all(|a| self.arrays_only(a))
@@ -4123,6 +4146,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 {
                     return Ok(Block::Bool(x));
                 }
+                // `nan_to_missing(x) > 8` in one pass over `x`.
+                if let [a, b] = args
+                    && [a, b].iter().any(|e| matches!(e, Expr::Op(..)))
+                    && let (Some(a), Some(b)) = (missing_for_nan(a), missing_for_nan(b))
+                {
+                    let (a, b) = (self.tested(a, lo, hi)?, self.tested(b, lo, hi)?);
+                    let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
+                    return Ok(Block::Bool(overlay(compared_by(op, x, y, n), merge(s, t))));
+                }
                 if self.on_nan.get() == OnNan::Traces {
                     // A comparison has a value where an operand is NaN.
                     return self.with_mode(OnNan::Computes, || {
@@ -4241,6 +4273,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     s => logical_of_state(s),
                 };
                 Ok(Block::Bool(read.into_iter().enumerate().map(of).collect()))
+            }
+            Op::NanToMissing => {
+                let b = self.tested(&args[0], lo, hi)?;
+                let (x, states) = b.numbers(n)?;
+                let states = mark(states, &x.each(n, f64::is_nan), MISSING);
+                let out = x.numbers_each(n, |x| if x.is_nan() { NA_NUMBER } else { x });
+                Ok(Block::Number(Numbers::Own(out), states))
             }
             Op::Trim | Op::ToLowercase | Op::ToUppercase => {
                 self.changed(e, Change::Of(op), one(0)?, None, n)
@@ -4787,16 +4826,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
         if a.is_number() || b.is_number() {
             let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
-            let out = match op {
-                Op::Eq => compare_numbers(x, y, n, |x, y| x == y),
-                Op::Ne => compare_numbers(x, y, n, |x, y| x != y),
-                Op::Lt => compare_numbers(x, y, n, |x, y| x < y),
-                Op::Le => compare_numbers(x, y, n, |x, y| x <= y),
-                Op::Gt => compare_numbers(x, y, n, |x, y| x > y),
-                _ => compare_numbers(x, y, n, |x, y| x >= y),
-            };
             let states = merge(s, t);
-            let mut out = out;
+            let mut out = compared_by(op, x, y, n);
             let is_missing = |i: usize| {
                 states.as_ref().is_some_and(|s| s[i] != 0)
                     || is_na_real(x.at(i))

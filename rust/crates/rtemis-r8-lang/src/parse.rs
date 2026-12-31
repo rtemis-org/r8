@@ -632,6 +632,7 @@ impl Parser {
         }
         let after = self.tokens.peek_nth(1).0;
         let qualified = matches!(token, Token::Name(_)) && after.is("::");
+        let is_of_both = matches!(token, Token::Name(n) if after.is("(") && is_of_both(n));
         let called = matches!(token, Token::Name(n)
             if after.is("(") && is_identifier(n) && !is_expression_function(n));
         if token.is("[") {
@@ -653,7 +654,7 @@ impl Parser {
         if qualified && let Some(variant) = self.variant_value()? {
             return Ok(variant);
         }
-        if qualified {
+        if qualified || is_of_both {
             // A typed function's call is an operand of the dialect too:
             // `stats::scaled(x = crp) > 1.0`.
             let start = self.tokens.position();
@@ -677,6 +678,10 @@ impl Parser {
                     self.ends(&call)?;
                     call.expression = read.map(Box::new);
                     Ok(called_value(call))
+                }
+                (Some(e), Err(_)) if is_of_both => {
+                    self.tokens.set_position(end);
+                    Ok(expression(e))
                 }
                 (_, Err(e)) => Err(e),
             };
@@ -935,6 +940,12 @@ impl Parser {
 /// over either.
 fn is_array_function(name: &str) -> bool {
     matches!(name, "map" | "filter")
+}
+
+/// Whether `name` is a function of the dialect and one of a table: `nan_to_missing(crp)` in a
+/// calculation, and `nan_to_missing(labs, crp)` alone.
+fn is_of_both(name: &str) -> bool {
+    name == "nan_to_missing"
 }
 
 /// Whether `c` calls a function of the dialect.

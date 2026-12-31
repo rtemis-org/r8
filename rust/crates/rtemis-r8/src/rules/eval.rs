@@ -1183,6 +1183,13 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     }
                     return apply(*op, &[self.scalar(v)?], self.refuses_nan).map(|v| Ok(Val::V(v)));
                 }
+                if *op == Op::NanToMissing {
+                    let v = val!(self.eval(&args[0]));
+                    return match want_number(&self.scalar(v)?, *op)? {
+                        x if x.is_nan() => Ok(Err(Absent)),
+                        x => present(Scalar::Num(x)),
+                    };
+                }
                 if let [x, Expr::Lit(Scalar::Rewrite(rewrite)), to @ ..] = args.as_slice() {
                     return self.rewritten(*op, rewrite, x, to.first());
                 }
@@ -2542,6 +2549,11 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
         },
         Op::Sign => Ok(Scalar::Num(sign(want_number(&a[0], op)?))),
         Op::Trunc => Ok(Scalar::Num(want_number(&a[0], op)?.trunc())),
+        // `NaN` as a missing value; the evaluator of a rule gives one that is absent.
+        Op::NanToMissing => Ok(match want_number(&a[0], op)? {
+            x if x.is_nan() => Scalar::Null,
+            x => Scalar::Num(x),
+        }),
         Op::AsInteger => {
             let x = want_number(&a[0], op)?;
             match integer_error(x) {

@@ -91,6 +91,10 @@ fn refusals(ordered: bool) -> Vec<Box<dyn Refusal>> {
             column: x.clone(),
             held: kind,
         }),
+        Box::new(ColumnsRefusal::NoNan {
+            column: x.clone(),
+            held: kind,
+        }),
         Box::new(ColumnsRefusal::NoOrder {
             column: x.clone(),
             held: kind,

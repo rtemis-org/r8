@@ -143,6 +143,7 @@ fn is_missing_with_an_operand(op: Operator) -> bool {
             | O::Floor
             | O::Ceiling
             | O::Trunc
+            | O::NanToMissing
             | O::Round
             | O::Sqrt
             | O::Exp

@@ -78,7 +78,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 35] = [
+const HELP: [About; 36] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -219,6 +219,19 @@ const HELP: [About; 35] = [
             "labs |> set_levels(site, [\"south\", \"north\", \"east\"])",
         ],
         "A table whose column is categorical, with exactly these levels. Each cell keeps its text. The list must have the text of every cell. A level that the column had before and that is not in the list is removed, with a message.",
+    ),
+    about(
+        "nan_to_missing",
+        "makes each `NaN` a missing value",
+        ["nan_to_missing(labs, crp)", "labs |> nan_to_missing(crp)"],
+        "A table with the same rows, whose columns can be missing. A message counts the values that changed in each column. Programs such as numpy write a gap as NaN, which r8 reads as a number.",
+    )
+    .more(
+        "Without a column, it takes every column of doubles. In a calculation, `nan_to_missing()` takes a number:",
+        &[
+            "labs |> nan_to_missing()",
+            "labs |> set({log_crp: nan_to_missing(log(crp - 10))})",
+        ],
     ),
     about(
         "rename_levels",
@@ -738,6 +751,8 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("parse_double", "as_double"),
     ("as_integer", "as_double"),
     ("is_finite", "is_nan"),
+    ("is_nan", "nan_to_missing"),
+    ("coalesce", "nan_to_missing"),
     ("integer", "double"),
     ("categorical", "ordinal"),
     ("categorical", "set_levels"),
@@ -1585,6 +1600,7 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
         ("read_table", "filter") => "every row is read",
         (crate::call::DISTRIBUTION, "columns") => "every column is counted, each in one line",
         ("deduplicate", "by") => "every column is compared",
+        ("nan_to_missing", "columns") => "every column of doubles is taken",
         ("sort", "descending") => "every column is ordered from low to high",
         ("set", "values") => "no column is added",
         ("set", "types" | "unit" | "description" | "of" | "sensitive" | "unique") => {
@@ -1679,6 +1695,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("sort", "by") => "the columns to order by, the most important first",
         ("sort", "descending") => "the columns of `by` to order from high to low",
         ("deduplicate", "by") => "the columns to compare",
+        ("nan_to_missing", "columns") => "the columns whose NaN become missing",
         ("pairwise_cor", "columns") => "the columns of numbers to correlate",
         ("pairwise_cor", "coefficient") => {
             "`\"pearson\"` for the correlation of the values, `\"spearman\"` for that of their ranks"
@@ -2068,7 +2085,7 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 66,
+                "" => 69,
                 "program" => 72,
                 "syntax" => 50,
                 "differences" => 72,

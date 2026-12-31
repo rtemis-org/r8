@@ -434,6 +434,7 @@ mod tests {
             "join",
             "join_asof",
             "join_overlap",
+            "nan_to_missing",
             "pairwise_cor",
             "pivot",
             "rename",

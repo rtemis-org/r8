@@ -1,0 +1,411 @@
+{
+  "$corpus": 1,
+  "description": "`nan_to_missing`: a missing value for each NaN of the columns named, or of every column of doubles, with the type, the message, and each refusal.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Labs",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "crp",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            },
+            {
+              "name": "ratio",
+              "type": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "a-named-column",
+      "description": "Each NaN of the column is missing, and the NaN of another column stays.",
+      "op": "nan_to_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "crp": [
+          4.2,
+          "NaN",
+          null,
+          "NaN"
+        ],
+        "ratio": [
+          0.5,
+          1.5,
+          2.5,
+          "NaN"
+        ],
+        "site": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "$order": [
+          "crp",
+          "ratio",
+          "site"
+        ],
+        "$columns": {
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "ratio": {
+            "kind": "double"
+          },
+          "site": {
+            "kind": "character"
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "crp"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 4,
+            "crp": [
+              4.2,
+              null,
+              null,
+              null
+            ],
+            "ratio": [
+              0.5,
+              1.5,
+              2.5,
+              "NaN"
+            ],
+            "site": [
+              "a",
+              "b",
+              "c",
+              "d"
+            ],
+            "$order": [
+              "crp",
+              "ratio",
+              "site"
+            ],
+            "$columns": {
+              "crp": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "ratio": {
+                "kind": "double"
+              },
+              "site": {
+                "kind": "character"
+              }
+            }
+          },
+          "hash": "sha256:e59a6b7c0dd296a68e9a36aadbaf70b9153c0f9b5078a6b125fe821eb1dfd8b0"
+        },
+        "messages": [
+          {
+            "code": "nan_made_missing",
+            "headline": "NaN became missing in 2 of 4 rows of `crp`.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "every-column-of-doubles",
+      "description": "Without a column, every column of doubles is taken, and the type of each admits missing values.",
+      "op": "nan_to_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "crp": [
+          4.2,
+          "NaN",
+          null,
+          "NaN"
+        ],
+        "ratio": [
+          0.5,
+          1.5,
+          2.5,
+          "NaN"
+        ],
+        "site": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "$order": [
+          "crp",
+          "ratio",
+          "site"
+        ],
+        "$columns": {
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "ratio": {
+            "kind": "double"
+          },
+          "site": {
+            "kind": "character"
+          }
+        }
+      },
+      "options": {},
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 4,
+            "crp": [
+              4.2,
+              null,
+              null,
+              null
+            ],
+            "ratio": [
+              0.5,
+              1.5,
+              2.5,
+              null
+            ],
+            "site": [
+              "a",
+              "b",
+              "c",
+              "d"
+            ],
+            "$order": [
+              "crp",
+              "ratio",
+              "site"
+            ],
+            "$columns": {
+              "crp": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "ratio": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "site": {
+                "kind": "character"
+              }
+            }
+          },
+          "hash": "sha256:825e0c1ca7b36b1edd8e6ba66e4476f60d552d03a23e49ef60fa6438f2202db6"
+        },
+        "messages": [
+          {
+            "code": "nan_made_missing",
+            "headline": "NaN became missing in 2 of 4 rows of `crp` and 1 of 4 rows of `ratio`.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-nan",
+      "description": "The type of a column without NaN admits missing values too, so that it depends on the call alone; no cell changes, and no message comes.",
+      "op": "nan_to_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "ratio": [
+          0.5,
+          1.5
+        ],
+        "$columns": {
+          "ratio": {
+            "kind": "double"
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "ratio"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "ratio": [
+              0.5,
+              1.5
+            ],
+            "$columns": {
+              "ratio": {
+                "kind": "double",
+                "allow_missing": true
+              }
+            }
+          },
+          "hash": "sha256:9c80e72f068bf88ac13f3e4410fae84a1c9aca3f395d521bef39575dfbb2cec1"
+        }
+      }
+    },
+    {
+      "id": "a-column-of-strings",
+      "description": "A column that holds no numbers is refused.",
+      "op": "nan_to_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "crp": [
+          4.2,
+          "NaN",
+          null,
+          "NaN"
+        ],
+        "ratio": [
+          0.5,
+          1.5,
+          2.5,
+          "NaN"
+        ],
+        "site": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "$order": [
+          "crp",
+          "ratio",
+          "site"
+        ],
+        "$columns": {
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "ratio": {
+            "kind": "double"
+          },
+          "site": {
+            "kind": "character"
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "site"
+        ]
+      },
+      "expect": {
+        "refused": {
+          "code": "nan_column_type",
+          "headline": "`columns` must name columns of numbers, not `site`, a character column.",
+          "suggestions": [
+            "leave `site` out of `columns`, since only a column of doubles can hold NaN"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-declared-column",
+      "description": "A column that the type declares without missing values takes none.",
+      "op": "nan_to_missing",
+      "type": "tab::Labs",
+      "input": {
+        "$length": 2,
+        "crp": [
+          4.2,
+          "NaN"
+        ],
+        "ratio": [
+          1.5,
+          null
+        ]
+      },
+      "options": {},
+      "expect": {
+        "refused": {
+          "code": "value_problems",
+          "headline": "`tab::Labs` has 1 invalid value in 1 column.",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "a-declared-optional-column",
+      "description": "A column that the type declares with missing values keeps its type.",
+      "op": "nan_to_missing",
+      "type": "tab::Labs",
+      "input": {
+        "$length": 1,
+        "crp": [
+          1.5
+        ],
+        "ratio": [
+          "NaN"
+        ]
+      },
+      "options": {},
+      "expect": {
+        "value": {
+          "type": "tab::Labs",
+          "document": {
+            "$length": 1,
+            "crp": [
+              1.5
+            ],
+            "ratio": [
+              null
+            ]
+          },
+          "hash": "sha256:accd8e2771483fdf882eb5b6818e3c358308984c25d79b413e097e0b1d9d1da0"
+        },
+        "messages": [
+          {
+            "code": "nan_made_missing",
+            "headline": "NaN became missing in 1 of 1 row of `ratio`.",
+            "suggestions": []
+          }
+        ]
+      }
+    }
+  ]
+}
