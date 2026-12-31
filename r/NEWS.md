@@ -1,6 +1,6 @@
 # R8 0.7.4
 
-- `r8summarize()`, `r8set()`, and `r8filter()` give the right value where `coalesce()` or `is.finite()` reads an aggregate and another aggregate stands in the same expression, as in `coalesce(mean(x), 0) + sd(y)`. R8 0.7.3 and earlier versions gave a later aggregate the value of an earlier one, without a message: check each result of such an expression.
+- `r8summarize()`, `r8set()`, and `r8filter()` give the right value where `coalesce()` or `is.finite()` reads an aggregate and another aggregate stands in the same expression, as in `coalesce(mean(x), 0) + sd(y)`. R8 0.7.0 to 0.7.3 gave a later aggregate the value of an earlier one, without a message: check each result of such an expression.
 - The vendored crate serde_json is 1.0.157, which holds the fixes of RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659.
 
 # R8 0.7.3
