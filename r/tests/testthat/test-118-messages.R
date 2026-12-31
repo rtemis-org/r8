@@ -1342,21 +1342,8 @@ test_that("the problems of one kind in a vector are one group", {
     "`x`: 5 values at `x[2]`, `x[3]`, `x[5]`, `x[6]`, `x[7]` [below_min]\n    Expected: a number at least 0\n    Received: -1, -2, -4, -5, -6",
     fixed = TRUE
   )
-  expect_match(
-    m,
-    "`y`: 2 values at `y[2]`, `y[4]` [nan_value]\n    Expected: a number\n    Received: NaN (2)",
-    fixed = TRUE
-  )
-  expect_match(
-    m,
-    "`z` [nan_value]\n    Expected: a number\n    Received: NaN",
-    fixed = TRUE
-  )
-  expect_match(
-    m,
-    "Suggestion: admit NaN as a missing value with `allow_missing = TRUE` in the type",
-    fixed = TRUE
-  )
+  # A double admits NaN.
+  expect_no_match(m, "NaN", fixed = TRUE)
   e <- tryCatch(out(x = c(-1, -2), y = 1, z = 1), error = identity)
   expect_identical(e$problems$where, c("x[1]", "x[2]"))
 })

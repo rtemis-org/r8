@@ -1188,24 +1188,21 @@ test_that("x[i, j] <- value checks the written rows of a current value, each pro
   expect_match(conditionMessage(e), "row 6", fixed = TRUE)
 })
 
-test_that("x[i, j] <- value reads the written cells alone for a NaN of a date or a date-time", {
-  skip_without_oracle()
-  cells_read <- function() .Call(R8:::wrap__r8_nan_cells_read)
-  x <- data.frame(d = as.Date("2026-01-01") + 0:999)
-  x$at <- structure(as.double(0:999), class = "r8_civil_datetime")
+test_that("x[i, j] <- value refuses a NaN of a date or a date-time, and stores one of a double", {
+  x <- data.frame(d = as.Date("2026-01-01") + 0:9, v = as.double(0:9))
+  x$at <- structure(as.double(0:9), class = "r8_civil_datetime")
   r <- r8to_raven(x, verbosity = 0L)
-  cells_read()
-  r[5L, "d"] <- as.Date("2026-02-01")
-  expect_identical(cells_read(), 1L)
+  for (j in c("d", "at")) {
+    nan <- r[[j]][1:2]
+    nan <- structure(c(unclass(nan)[[1L]], NaN), class = class(nan))
+    e <- refuses_write(r, r[c(4L, 7L), j] <- nan, "value_problems")
+    expect_identical(codes(e), "nan_value")
+    expect_match(conditionMessage(e), "row 7", fixed = TRUE)
+  }
   r[c(6L, 9L), "d"] <- as.Date(c("2026-02-01", NA))
-  expect_identical(cells_read(), 2L)
-  r[5L, "at"] <- x$at[[8L]]
-  expect_identical(cells_read(), 1L)
-  expect_message(r[7L, "d"] <- as.Date(NaN), "a NaN stored as missing")
-  # A `NaN` among the written cells has the column read, to store it as `NA`.
-  expect_gte(cells_read(), 1000L)
-  expect_identical(is.nan(unclass(r$d)), rep(FALSE, 1000L))
-  expect_identical(which(is.na(r$d)), c(7L, 9L))
+  expect_identical(which(is.na(r$d)), 9L)
+  r[7L, "v"] <- NaN
+  expect_identical(r$v[6:8], c(5, NaN, 7))
 })
 
 test_that("x[i, j] <- value checks every row of a unique column, which the written value may repeat", {

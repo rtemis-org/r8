@@ -29,7 +29,7 @@ correlation of the numbers, and \code{"spearman"} for that of their ranks, where
 numbers have the mean of their ranks.}
 
 \item{skip_missing}{Logical: Whether each pair leaves out the rows where one of its
-columns is missing or \code{NaN}.}
+columns is missing.}
 
 \item{n_threads}{Optional Integer [1, Inf): The threads that the work in Rust may
 use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
@@ -54,8 +54,9 @@ number of threads.
 \details{
 A correlation that reads a missing value is missing, and one that reads \code{NaN} and no
 missing value is \code{NaN}; with \code{skip_missing = TRUE}, each pair leaves out the rows where
-one of its two columns has either. A pair of fewer than two rows, or with a column whose
-numbers are all equal, has no correlation, which is missing. An infinite number makes a
+one of its two columns is missing, and \code{\link[=r8nan_to_missing]{r8nan_to_missing()}} first makes \code{NaN} missing. A
+pair of fewer than two rows, or with a column whose numbers are all equal, has no
+correlation, which is \code{NaN}. An infinite number makes a
 correlation by Pearson \code{NaN}, and has a rank for one by Spearman.
 
 \code{cor(x, y)} in \code{\link[=calc]{calc()}} gives one correlation, as one value for a table or for each

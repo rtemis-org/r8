@@ -344,7 +344,7 @@ impl<F: FileCells> Reads<'_, F> {
     ) -> Result<KeptRows, NotKept> {
         let Condition { rule, settings, .. } = condition;
         let columns = self.columns_of(rule, settings)?;
-        let groups = self.groups_of(rule, &columns, memory)?;
+        let groups = self.groups_of(rule, &columns, settings, memory)?;
         let table = self.table(&columns, self.read(&columns, memory, groups.as_ref())?)?;
         let at = |k| groups.as_ref().map_or(k, |read| read.row(k));
         let (rows, notes) = table
@@ -402,7 +402,7 @@ impl<F: FileCells> Reads<'_, F> {
             let kinds: Vec<_> = table.columns().iter().map(|c| c.kind()).collect();
             if by_row != kinds {
                 let unknown = |_, _: &str| CellBounds::default();
-                table.blocks_where(rule, 1, unknown).ok()??;
+                table.blocks_where(rule, 1, unknown, settings).ok()??;
                 by_row = kinds;
             }
             let (rows, notes) = table.rows_where(rule, settings).ok()?;
@@ -498,6 +498,7 @@ impl<F: FileCells> Reads<'_, F> {
         &self,
         rule: &Logic,
         columns: &[usize],
+        settings: &Settings,
         memory: &mut ReadMemory,
     ) -> Result<Option<RowsKept>, NotKept> {
         let groups = self.file.groups();
@@ -516,7 +517,7 @@ impl<F: FileCells> Reads<'_, F> {
                 self.file.bounds(group, k, &self.specs[k])
             })
         };
-        let Some(can_hold) = empty.blocks_where(rule, groups.len(), bounds)? else {
+        let Some(can_hold) = empty.blocks_where(rule, groups.len(), bounds, settings)? else {
             return Ok(None);
         };
         if can_hold.iter().all(|can| *can) {

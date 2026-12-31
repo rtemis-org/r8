@@ -592,7 +592,7 @@ pub fn calc_refusal(
             guarded,
         } => {
             return CalcRefusal::NoValue {
-                guarded: guarded.map(|e| crate::rules::text::text_in(&e, s)),
+                guarded: guarded.map(|e| crate::rules::text::call_text_in(&e, s)),
                 column: names[at].clone(),
                 row: first_row.unwrap_or(error.row),
                 count: error.count as u64,

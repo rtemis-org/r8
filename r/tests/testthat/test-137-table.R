@@ -368,18 +368,14 @@ test_that("a retype of a raven checks what the new types add to the stored ones"
   # Whole seconds within the range of the type are read in one scan; the
   # others are read one by one: fractions of a second, seconds beyond the
   # range, which are refused, and fractions below the microsecond, which are
-  # refused. A NaN is a missing cell.
+  # refused, as a NaN is.
   edge <- as.POSIXct(c(4.5e9, -4.5e9, 0.5, NA), tz = "UTC")
   expect_identical(Raven(t = edge)$t, edge)
   e <- refuses(Raven(t = as.POSIXct(c(1, 4.6e9), tz = "UTC")), "value_problems")
   expect_match(conditionMessage(e), "[invalid_posixct]", fixed = TRUE)
   refuses(Raven(t = as.POSIXct(c(1, 1.0000004), tz = "UTC")), "value_problems")
-  expect_message(
-    r <- Raven(t = as.POSIXct(c(1, NaN), tz = "UTC")),
-    "[stored_as_missing]",
-    fixed = TRUE
-  )
-  expect_identical(as.numeric(r$t), c(1, NA))
+  e <- refuses(Raven(t = as.POSIXct(c(1, NaN), tz = "UTC")), "value_problems")
+  expect_match(conditionMessage(e), "[nan_value]", fixed = TRUE)
 })
 
 test_that("r8to_raven() refuses a list that holds no columns each named once", {

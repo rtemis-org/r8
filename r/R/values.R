@@ -600,9 +600,6 @@ type_diagnostic_problems <- NULL
 #'   `"value_problems_argument"` for the arguments of a call,
 #'   `"value_problems_option"` for options, and `"value_problems_result"` for a
 #'   result.
-#' @param flags Optional character \{"raven", "calc"\}: Where a table's extra
-#'   columns of doubles took a type that refuses `NaN`, which a closing
-#'   admits: `r8to_raven(x, types = )` or `calc(type = )`.
 #' @param column,column_of Optional character: The column that an assignment
 #'   replaces, and the type of its table, whose declared column a closing
 #'   names.
@@ -642,7 +639,6 @@ value_abort <- function(
   tuple = NULL,
   trait_default = FALSE,
   key = "value_problems",
-  flags = NULL,
   column = NULL,
   column_of = NULL,
   fun = NULL,
@@ -672,7 +668,6 @@ value_abort <- function(
     descriptions = descriptions,
     type_name = type_name,
     variant = variant,
-    flags = flags,
     column = column,
     column_of = column_of,
     `function` = fun
@@ -714,7 +709,7 @@ r8_construct <- function(type_name, fields, variant = "", verbosity = 1L) {
 #' @param inputs Optional named list: The R objects given for the fields.
 #' @param assign_op,assign_names Optional character: The assignment that caused
 #'   the problems, as `value_abort()` takes it.
-#' @param flags,column,column_of Optional character: The closings that the
+#' @param column,column_of Optional character: The closings that the
 #'   problems decide, as `value_abort()` takes them.
 #' @param table Logical: Whether `inputs` are the columns of a table.
 #' @param fun Optional character: The qualified name of the function that
@@ -734,7 +729,6 @@ construct_error <- function(
   inputs = NULL,
   assign_op = NULL,
   assign_names = NULL,
-  flags = NULL,
   column = NULL,
   column_of = NULL,
   table = FALSE,
@@ -755,7 +749,6 @@ construct_error <- function(
     assign_names = assign_names,
     type_name = type_name,
     variant = variant,
-    flags = flags,
     column = column,
     column_of = column_of,
     fun = fun,

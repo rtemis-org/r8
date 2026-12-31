@@ -24,8 +24,7 @@ and the hash, and Python reads it from 0, so one value has one record in
 every language: R writes \code{c(1L, 4L, 5L)} as \verb{[0, 3, 4]}. A position from 1
 is at least 1; 0, a negative number, and, without \code{allow_missing = TRUE}, \code{NA} are
 refused. A whole double is stored as an integer, and the change prints an
-\code{r8_conversion} message (\code{stored_as_integer}). With \code{allow_missing = TRUE}, a
-\code{NaN} is stored as \code{NA}, with a message (\code{stored_as_missing}).
+\code{r8_conversion} message (\code{stored_as_integer}). \code{NaN} is refused.
 }
 \details{
 The type takes no bounds. A rule bounds positions by a count:

@@ -84,7 +84,7 @@ limits <- function(..., below = NULL, above = NULL) {
 #'   double without bounds, a factor of its levels
 #'   with its ordered flag, a date-time of its zone (section "Time zones" of
 #'   [r8read_table()]), with `allow_missing = TRUE` where
-#'   the column has a missing cell or `NaN`; `columns`, a table of each column's type, the
+#'   the column has a missing cell; `columns`, a table of each column's type, the
 #'   basis of the type, `type_basis` (`inferred`, `kept`, `few cells`, `text again`,
 #'   `identifiers`, or `few values`), its cells, its missing cells, the share of its
 #'   cells that fit, and its distinct values;

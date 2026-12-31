@@ -408,11 +408,10 @@ test_that("a stored value of a sparse matrix is missing where the element type a
   # A missing value and `NaN` are two values.
   expect_false(r8equal(values$na, values$nan))
   expect_length(unique(vapply(values, r8hash, "")), 3L)
-  # The default admits neither, and names the argument that does.
-  for (x in given[-1L]) {
-    e <- expect_error(Strict(x = of(x)), class = "r8_error_value_problems")
-    expect_match(conditionMessage(e), "`allow_missing = TRUE`", fixed = TRUE)
-  }
+  # The default admits `NaN`, and refuses `NA` with the argument that admits it.
+  expect_identical(Strict(x = of(given$nan))$x@x, given$nan)
+  e <- expect_error(Strict(x = of(given$na)), class = "r8_error_value_problems")
+  expect_match(conditionMessage(e), "`allow_missing = TRUE`", fixed = TRUE)
 })
 
 test_that("a sparse matrix keeps the names of its rows and columns", {

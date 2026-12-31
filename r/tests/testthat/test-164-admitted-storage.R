@@ -179,10 +179,10 @@ test_that("whole_doubles admits whole numbers in range and nothing else", {
     "not_integer",
     class = "r8_error_value_problems"
   )
-  # A NaN is a missing value, which the items do not admit.
+  # NaN is no whole number.
   expect_error(
     do.call(P, p_fields(v = c(1, NaN))),
-    "missing_value",
+    "not_integer",
     class = "r8_error_value_problems"
   )
 })
@@ -342,7 +342,7 @@ test_that("a refusal of R8's own argument suggests no change to its type", {
   expect_identical(e$problems$code, "na_value")
   expect_no_match(conditionMessage(e), "allow_missing = TRUE", fixed = TRUE)
   e <- tryCatch(type_double(min = NaN), error = identity)
-  expect_identical(e$problems$code, "nan_value")
+  expect_s3_class(e, "r8_error_number_invalid")
   expect_no_match(conditionMessage(e), "allow_missing = TRUE", fixed = TRUE)
 })
 

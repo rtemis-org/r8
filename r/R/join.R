@@ -30,7 +30,7 @@
 #' such as `sbp` that both tables hold included. Tables that share no name,
 #' `by_y` without `by`, and `suffix_y` without `by` are errors.
 #'
-#' A missing key matches none, and `NaN` is a missing key. Keys compare by value
+#' A missing key matches none, and neither does `NaN`. Keys compare by value
 #' where the comparison is exact: an integer against a double, texts and
 #' factors by label, and date-times by instant. A text against a number, a
 #' logical against a number, a date against a date-time, and keys whose units

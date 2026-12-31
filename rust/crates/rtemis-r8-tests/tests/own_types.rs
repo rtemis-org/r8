@@ -141,7 +141,9 @@ fn the_types_of_a_dry_run_have_the_members_of_the_core_s_structs() {
         rules
     });
     holds("PivotChanges", &[pivot]);
-    let filter = members!(MissingRows { count => "rows_missing", columns });
+    let filter = members!(MissingRows {
+        count => "rows_missing", columns, nan => "", calculated_nan => "",
+    });
     holds("FilterChanges", &[filter]);
     let changes = members!(Changes {
         call,

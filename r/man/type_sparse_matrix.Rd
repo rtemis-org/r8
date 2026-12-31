@@ -29,7 +29,7 @@ part of its equality, its hash, and its documents, as those of a
 the cached factorizations of the slot \code{factors} are left out.
 }
 \details{
-With \code{type = type_double(allow_missing = TRUE)}, a stored value may be \code{NA} or \code{NaN},
+A stored double may be \code{NaN}, and with \code{type = type_double(allow_missing = TRUE)} \code{NA},
 two values that equality and the hash tell apart. An entry that the matrix
 does not store is 0 and never missing.
 }

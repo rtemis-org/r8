@@ -783,6 +783,10 @@ struct Compiler<'a> {
     kept_missing: Vec<(usize, Logic)>,
     /// The expression may call typed functions.
     calls: bool,
+    /// The operands of doubles that a comparison, `is_missing()`, or an aggregate that
+    /// leaves the missing values out reads ([`doubles_tested`]); `None` where nothing asks
+    /// for them.
+    doubles: Option<Vec<*const Logic>>,
     /// Where the expression stands, which words the suggestions of a fault.
     place: ExprPlace,
 }
@@ -2584,6 +2588,11 @@ impl Compiler<'_> {
                     && parts.iter().all(|(_, t)| int_of(t)),
             }
         };
+        if skip {
+            for (x, of) in args.iter().zip(&parts) {
+                self.note_double(x, of);
+            }
+        }
         let operands = parts.into_iter().map(|(e, _)| e).collect();
         let e = self.aggregate_of(code, operands, written, skip);
         (checked_integer(e, &ty), ty)
@@ -3362,6 +3371,9 @@ impl Compiler<'_> {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
                 let (e, t) = self.compile(args[0], &format!("{path}/0"));
+                let of = (e, t);
+                self.note_double(args[0], &of);
+                let (e, t) = of;
                 if matches!(e, Expr::Var { .. }) && self.no_value == NoValue::Absent {
                     return self.error(
                         "rule_type",
@@ -3694,6 +3706,11 @@ impl Compiler<'_> {
             Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In
         ) {
             self.read_dates(&mut parts, path, &|_| true, None);
+            if code != Op::In {
+                for (x, of) in args.iter().zip(&parts) {
+                    self.note_double(x, of);
+                }
+            }
             if matches!(code, Op::Eq | Op::Ne | Op::In) {
                 self.labels(&parts, path);
                 self.names_of_part(&parts, path);
@@ -5570,11 +5587,45 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) 
         aggregates: 0,
         kept_missing: Vec::new(),
         calls: false,
+        doubles: None,
         place,
     }
 }
 
+/// The operands of `logic`, by their address in it, that hold doubles and that a comparison,
+/// `is_missing()`, or an aggregate that leaves the missing values out reads: those where R
+/// takes a `NaN` as a missing value. A constant, which is no `NaN`, is left out. `None` for
+/// an expression that does not compile.
+pub(super) fn doubles_tested(
+    logic: &Logic,
+    columns: &dyn RowScope,
+    lookup: &dyn TypeLookup,
+    place: ExprPlace,
+) -> Option<Vec<*const Logic>> {
+    let names = Names::Columns {
+        columns,
+        aggregates: true,
+    };
+    let mut c = compiler(names, lookup, place);
+    c.calls = place == ExprPlace::Calculation;
+    c.doubles = Some(Vec::new());
+    c.whole(logic, "");
+    c.doubles.filter(|_| c.errors.is_empty())
+}
+
 impl Compiler<'_> {
+    /// Notes the operand `logic` for [`doubles_tested`], whose compiled form is `of`, where
+    /// it holds doubles.
+    fn note_double(&mut self, logic: &Logic, of: &(Expr, Ty)) {
+        let is_double = matches!(of.1, Ty::Number { int: false, .. });
+        if let Some(doubles) = &mut self.doubles
+            && is_double
+            && !matches!(of.0, Expr::Lit(_) | Expr::Op(Op::NanToMissing, _))
+        {
+            doubles.push(std::ptr::from_ref(logic));
+        }
+    }
+
     /// The position of the column `c` among the columns that the expression
     /// reads, which holds it once.
     fn cell(&mut self, c: Cell) -> usize {

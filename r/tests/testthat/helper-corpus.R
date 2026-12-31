@@ -64,7 +64,9 @@ expect_corpus_nan <- function(call, nan, id, env = parent.frame()) {
       invokeRestart("muffleMessage")
     }
   )
-  expect_identical(said, as.character(unlist(nan)), info = id)
+  # The case states a key's missing value in the host-neutral syntax.
+  stated <- gsub("= a missing value", "= NA", unlist(nan), fixed = TRUE)
+  expect_identical(said, as.character(stated), info = id)
 }
 
 # A parsed JSON value with the members of each object in code point order and

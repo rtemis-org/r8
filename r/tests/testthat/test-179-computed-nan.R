@@ -3,7 +3,7 @@
 # 2026- EDG rtemis.org
 
 # A `NaN` that a computation over a table gives keeps its value in a column
-# whose type admits it, and R's missing value stays missing: an operation of a
+# whose type has no bound, and R's missing value stays missing: an operation of a
 # missing operand is missing, and of a `NaN` operand, or without a real value
 # such as `Inf - Inf`, is `NaN`; an aggregate without `na.rm` is missing where
 # a cell is missing, and `NaN` where none is and one is `NaN`.
@@ -11,6 +11,10 @@
 # The kind of each cell: "NA", "NaN", or "value".
 kinds <- function(x) {
   ifelse(is.nan(x), "NaN", ifelse(is.na(x), "NA", "value"))
+}
+
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
 }
 
 nan_table <- function() {
@@ -72,25 +76,22 @@ test_that("a missing operand beside a NaN gives the missing value, in either ord
   expect_identical(kinds(r$m), rep("NaN", 6L))
 })
 
-test_that("a column whose type admits no missing value refuses a computed NaN", {
+test_that("a column whose type has a bound refuses a computed NaN", {
   t <- nan_table()
   e <- expect_error(
-    r8set(t, list(z = calc(y - y, type = type_double()))),
+    r8set(t, list(z = calc(y - y, type = type_double(min = 0)))),
     class = "r8_error_expression_no_value"
   )
   # Row 3, whose `y` is NaN, has no calculation that gives NaN.
   expect_match(
     conditionMessage(e),
-    "`z` must have a value in every row, and it is NaN in 2 of 6 rows, first in row 2",
+    "`z` must be at least 0 in every row, and it is NaN in 2 of 6 rows, first in row 2",
     fixed = TRUE
   )
   r <- computed_nan(r8set(
     t,
     list(
-      z = calc(
-        y - y,
-        type = type_double(allow_missing = TRUE)
-      )
+      z = calc(y - y, type = type_double())
     )
   ))
   expect_identical(
@@ -124,8 +125,9 @@ test_that("an aggregate is missing where a cell is, and NaN where a cell is NaN"
   expect_identical(kinds(s$first), c("NaN", "NA", "value"))
   expect_identical(kinds(s$last), c("value", "NaN", "value"))
   expect_identical(s$sum[[3L]], 5)
-  # With na.rm, both are left out.
-  r <- r8summarize(
+  # With na.rm, both are left out: the mean and the median of nothing are NaN,
+  # and its largest is missing.
+  r <- computed_nan(r8summarize(
     t,
     calcs(
       sum = sum(x, na.rm = TRUE),
@@ -135,11 +137,11 @@ test_that("an aggregate is missing where a cell is, and NaN where a cell is NaN"
       first = first(x, na.rm = TRUE)
     ),
     by = "g"
-  )
+  ))
   expect_identical(r$sum, c(1, 0, 5))
-  expect_identical(kinds(r$mean), c("value", "NA", "value"))
+  expect_identical(kinds(r$mean), c("value", "NaN", "value"))
   expect_identical(kinds(r$max), c("value", "NA", "value"))
-  expect_identical(kinds(r$median), c("value", "NA", "value"))
+  expect_identical(kinds(r$median), c("value", "NaN", "value"))
   expect_identical(r$first, c(1, NA, 2))
 })
 
@@ -211,7 +213,7 @@ scenario(
   "a computation of a table that gives NaN keeps it apart from a missing value",
   situation = "An analyst computes the log-odds of each row from two rates, one of which is `Inf` in some rows, and the mean of each group; some rows have a missing rate.",
   risk = "`Inf - Inf` and the mean of a group with such a row are written as missing cells, so the count of missing cells mixes undefined results with missing data, and a check of missing data passes rows whose result is undefined.",
-  result = "A cell whose operand is missing is missing, and a cell whose computation has no real value, or whose operand is `NaN`, is `NaN`, as in base R; an aggregate is missing where a cell is missing and `NaN` where none is and one is `NaN`; a column type that admits no `NaN` refuses it.",
+  result = "A cell whose operand is missing is missing, and a cell whose computation has no real value, or whose operand is `NaN`, is `NaN`, as in base R; an aggregate is missing where a cell is missing and `NaN` where none is and one is `NaN`; a column type with a bound refuses it.",
   code = {
     t <- r8to_raven(data.frame(
       g = c("a", "a", "b", "b"),
@@ -224,3 +226,103 @@ scenario(
     expect_identical(kinds(s$m), c("NaN", "NA"))
   }
 )
+
+test_that("an expression over a table takes a NaN as missing where R does", {
+  x <- Raven(row = 1:3, crp = c(1, NaN, NA), g = c("a", "a", "b"))
+  r <- r8set(
+    x,
+    list(
+      na = calc(is.na(crp)),
+      nan = calc(is.nan(crp)),
+      high = calc(crp > 0),
+      code = calc(if (is.na(crp)) 0 else crp)
+    )
+  )
+  expect_identical(r$na, is.na(x$crp))
+  expect_identical(r$nan, is.nan(x$crp))
+  expect_identical(r$high, x$crp > 0)
+  expect_identical(r$code, c(1, 0, 0))
+  s <- r8summarize(x, calcs(m = mean(crp, na.rm = TRUE), k = count(is.na(crp))))
+  expect_identical(c(s$m, s$k), c(1, 2))
+  m <- computed_nan(r8map(x, calc(mean(each("crp"), na.rm = TRUE)), by = "g"))
+  expect_identical(kinds(m$crp), c("value", "NaN"))
+  p <- r8pivot(
+    x[c("g", "crp")],
+    "g",
+    aggregates = calcs(mean(crp, na.rm = TRUE)),
+    verbosity = 0L
+  )
+  expect_identical(kinds(c(p$a, p$b)), c("value", "NaN"))
+  # A filter, `[`, and a conditional write leave the row out, with a message.
+  for (out in list(
+    expect_message(
+      r8filter(x, rule(crp > 0)),
+      class = "r8_info_rule_rows_missing"
+    ),
+    expect_message(
+      r8filter(x, rule(!(crp > 0))),
+      class = "r8_info_rule_rows_missing"
+    )
+  )) {
+    expect_match(conditionMessage(out), "`crp` is missing or NaN", fixed = TRUE)
+  }
+  expect_identical(r8filter(x, rule(is.na(crp)))$row, 2:3)
+  expect_identical(r8filter(x, rule(!is.na(crp)))$row, 1L)
+  expect_identical(suppressMessages(x[rule(crp != 1), ])$row, integer())
+  # Of a file, the same rows.
+  file <- tempfile(fileext = ".csv")
+  on.exit(unlink(file), add = TRUE)
+  r8write_table(x, file, verbosity = 0L)
+  read <- function(rule) r8read_table(file, filter = rule, verbosity = 0L)$row
+  expect_identical(read(rule(crp > 0)), 1L)
+  expect_identical(read(rule(is.na(crp))), 2:3)
+  expect_identical(read(rule(!(crp > 0))), integer())
+})
+
+test_that("r8nan_to_missing() gives a missing value for each NaN of the columns", {
+  x <- Raven(
+    id = 1:3,
+    crp = c(4.2, NaN, NA),
+    ratio = c(NaN, 1, 2),
+    s = letters[1:3]
+  )
+  m <- expect_message(
+    y <- r8nan_to_missing(x),
+    class = "r8_info_nan_made_missing"
+  )
+  expect_match(
+    conditionMessage(m),
+    "NaN became missing in 1 of 3 rows of `crp` and 1 of 3 rows of `ratio`.",
+    fixed = TRUE
+  )
+  expect_identical(kinds(y$crp), c("value", "NA", "NA"))
+  expect_identical(kinds(y$ratio), c("NA", "value", "value"))
+  expect_identical(kinds(x$crp), c("value", "NaN", "NA"))
+  y <- r8nan_to_missing(x, "ratio", verbosity = 0L)
+  expect_identical(kinds(y$crp), c("value", "NaN", "NA"))
+  # A table without a NaN, and a column of integers, stay as they are.
+  expect_no_message(z <- r8nan_to_missing(x, "id"))
+  expect_true(r8equal(z, x))
+  refuses(r8nan_to_missing(x, "s"), "nan_column_type")
+  refuses(r8nan_to_missing(x, "cpr"), "unknown_column")
+  y <- r8set(x, calcs(crp = nan_to_missing(crp)), verbosity = 0L)
+  expect_identical(kinds(y$crp), c("value", "NA", "NA"))
+  # The type of a column that admits no missing value admits them.
+  typed <- r8to_raven(x["ratio"], types = list(ratio = type_double()))
+  y <- r8nan_to_missing(typed, verbosity = 0L)
+  expect_identical(r8columns(y)$type, "double or NA")
+  Labs <- declare_in("nan2", {
+    new_table_type(
+      "Labs",
+      columns = list(
+        crp = type_double(allow_missing = TRUE),
+        ratio = type_double()
+      )
+    )
+  })
+  v <- Labs(crp = c(NaN, 1), ratio = c(1, 2))
+  y <- r8nan_to_missing(v, verbosity = 0L)
+  expect_s3_class(y, class(v)[[1L]])
+  expect_identical(kinds(y$crp), c("NA", "value"))
+  refuses(r8nan_to_missing(Labs(crp = 1, ratio = NaN)), "value_problems")
+})

@@ -96,6 +96,15 @@ test_that("functions of one value give what R gives", {
   )
 })
 
+test_that("a NaN is missing in a comparison, in is.na(), and beside na.rm, as in R", {
+  agrees(
+    "nan > 0; !(nan > 0); nan == nan; nan != 1; nan > 0 | l; nan > 0 & l",
+    "is.na(nan); !is.na(nan); is.nan(nan); is.na(x) & !is.nan(x); is.na(x + nan)",
+    "if (nan > 0) p else q; if (is.na(nan)) 0 else nan; x / x > 0; is.na(x / x)",
+    "nan > mean(p); nan > mean(nan, na.rm = TRUE); nan * 2"
+  )
+})
+
 test_that("aggregates give what R gives", {
   agrees(
     "sum(p); sum(j); mean(p); mean(j); median(p); median(q); min(p); max(p); min(j); max(j)",
@@ -104,6 +113,12 @@ test_that("aggregates give what R gives", {
     "sum(i); mean(i); min(i); max(i); sd(i)",
     "sum(i, na.rm = TRUE); mean(i, na.rm = TRUE); max(i, na.rm = TRUE); min(i, na.rm = TRUE)",
     "quantile(i, 0.25, na.rm = TRUE)"
+  )
+  # A NaN is a number in an aggregate, and `na.rm = TRUE` leaves it out.
+  agrees(
+    "sum(nan); mean(nan); min(nan); max(nan)",
+    "sum(nan, na.rm = TRUE); mean(nan, na.rm = TRUE); max(nan, na.rm = TRUE)",
+    "min(nan, na.rm = TRUE); median(nan, na.rm = TRUE); mean(none, na.rm = TRUE)"
   )
   # The sums of squares are exact in R8 and rounded in R.
   for (e in parse(
@@ -126,8 +141,8 @@ test_that("each known difference from R is stated with its reason", {
   )
   differs(
     paste0(x),
-    c("-2.5", "-1", "0", "0.5", "2", NA, NA, "Infinity"),
-    "NaN is missing in a text"
+    c("-2.5", "-1", "0", "0.5", "2", NA, "NaN", "Infinity"),
+    "an infinite value is written as a word"
   )
   differs(paste0("a", 1e5), "a100000", "a double is written in its digits")
   differs(
@@ -149,7 +164,6 @@ test_that("each known difference from R is stated with its reason", {
   )
   differs(median(nan), NaN, "NaN stays apart from NA")
   differs(sd(nan), NaN, "NaN stays apart from NA")
-  differs(mean(none, na.rm = TRUE), NA_real_, "no cell is left")
   differs(min(none, na.rm = TRUE), NA_real_, "no cell is left")
   differs(max(none, na.rm = TRUE), NA_real_, "no cell is left")
   # From 4.6 on, R computes a third and a fourth power by products, each rounded.

@@ -238,8 +238,8 @@ scenario(
         rules = list(rule(auc >= 0.5))
       )
     })
-    # NaN is a missing value, and a rule on it has no answer.
-    p <- Patients(weight = c(60, 80), height = c(1.6, 1.8), auc = c(0.7, NaN))
+    # A bound refuses NaN, and admits a missing value, on which a rule has no answer.
+    p <- Patients(weight = c(60, 80), height = c(1.6, 1.8), auc = c(0.7, NA))
     z <- (p$weight - mean(p$weight)) / sd(p$weight)
     p <- r8set(
       p,

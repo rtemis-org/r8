@@ -291,6 +291,7 @@ pub(super) fn condition_of(filter: &Robj) -> std::result::Result<Option<Logic>, 
 /// `limit_of()` reads it.
 pub(super) fn settings_of(memory_limit: &Robj) -> Settings {
     Settings::default()
+        .with_expressions_of_r()
         .with_memory_limit(limit_of(memory_limit))
         .with_threads(crate::table::call_threads_now())
 }

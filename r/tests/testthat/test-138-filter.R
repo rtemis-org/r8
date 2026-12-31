@@ -679,8 +679,10 @@ test_that("a row where the rule is NaN is left out, and an error in a row stops 
   expect_identical(y$row, c(1L, 4L))
   expect_match(
     conditionMessage(m),
-    "It is NaN in 1 of them: division of 0 by 0"
+    "because `a` is missing or a calculation of the condition is NaN in them",
+    fixed = TRUE
   )
+  expect_match(conditionMessage(m), "A calculation is NaN in 1 of them")
   expect_identical(kept(x, rule(log(a - 2) > 0)), 4L)
   expect_identical(kept(x, rule(sqrt(a - 2) > 0)), 4L)
   # A quotient of a number other than 0 and 0 is infinite, and compares.
@@ -876,7 +878,9 @@ test_that("the rows left out for a missing cell are counted, with the columns", 
   expect_identical(
     conditionMessage(m),
     paste0(
-      "2 of 6 rows were left out because `age` is missing in them. [rule_rows_missing]\n",
+      "2 of 6 rows were left out because `age` is missing or NaN in them. [rule_rows_missing]\n",
+      "  `age` is missing in 1 of them\n",
+      "  `age` is NaN in 1 of them\n",
       "  Suggestion: keep them with the condition `age > 0 || is.na(age)`;\n",
       "              leave them out without this message with the condition `age > 0 && !is.na(age)`\n"
     )

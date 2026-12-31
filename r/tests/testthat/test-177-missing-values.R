@@ -400,7 +400,8 @@ test_that("a rule tests an absent field, a missing value, and NaN apart", {
     "`is.null()` tests an absent field",
     fixed = TRUE
   )
-  # `is.nan()` is true of `NaN` alone, where `is.na()` is true of both.
+  # In the rule of a type, `is.nan()` is true of `NaN` alone, and `is.na()` of a
+  # missing value alone.
   Marked <- declare_in("miss6", {
     new_struct(
       "F",
@@ -410,6 +411,8 @@ test_that("a rule tests an absent field, a missing value, and NaN apart", {
   })
   expect_identical(Marked(x = NaN, n = 1)$x, NaN)
   expect_identical(Marked(x = NA, n = 0)$x, NA_real_)
+  expect_identical(S(x = NaN, n = 0)$x, NaN)
+  refuses(S(x = NaN, n = 1), "value_problems")
   refuses(Marked(x = NaN, n = 0), "value_problems")
 })
 
@@ -544,7 +547,7 @@ test_that("an absent and a missing value of one field stay apart", {
   states <- list(
     Plan(absent = TRUE, missing = FALSE),
     Plan(mg = NA, absent = FALSE, missing = TRUE),
-    Plan(mg = NaN, absent = FALSE, missing = TRUE),
+    Plan(mg = NaN, absent = FALSE, missing = FALSE),
     Plan(mg = 1.5, absent = FALSE, missing = FALSE)
   )
   expect_null(states[[1]]$mg)

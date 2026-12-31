@@ -8,7 +8,7 @@ use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Problem, Segment, Syntax, and_list};
 use crate::rules::calc::Computed;
 use crate::rules::key_cells::{group_cells, group_text};
-use crate::rules::text::{operator_in, text_in};
+use crate::rules::text::{call_text_in, operator_in, text_in};
 use crate::rules::{Shown, Undefined};
 use crate::validate::ValueError;
 
@@ -207,7 +207,10 @@ impl CalculationNan {
             }
             _ => format!("{subject} is NaN in {counted}{first}: {cause}."),
         };
-        let guarded = self.guarded.as_ref().map(|e| in_backticks(&text_in(e, s)));
+        let guarded = self
+            .guarded
+            .as_ref()
+            .map(|e| in_backticks(&call_text_in(e, s)));
         let suggestion = match &self.places {
             NanPlaces::CellsWithoutRows => Some(format!(
                 "give {}, the value of the cells without rows",
@@ -240,8 +243,10 @@ impl CalculationNan {
         let bound = self.bound.as_ref().and_then(|p| p.requirement(s));
         let bound = bound.unwrap_or_else(|| "be within the bounds of its type".into());
         let headline = format!("{subject} must {bound}{every}, and it is NaN{place}: {cause}.");
-        let test = in_backticks(&operator_in(Operator::IsNan, s));
-        let other = format!("to give another value there, test for NaN with {test}");
+        let missing = in_backticks(&operator_in(Operator::NanToMissing, s));
+        let other = format!(
+            "change the calculation to give a number there, or a missing value with {missing}"
+        );
         Diagnostic {
             suggestions: vec![Suggestion::words(other)],
             ..Diagnostic::new(

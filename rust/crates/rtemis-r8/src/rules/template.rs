@@ -621,7 +621,7 @@ mod tests {
                 &["nan"],
                 &[
                     "`{nan}` must hold one value, a list of values, or a rule, not NaN",
-                    "test for NaN with `is_nan()`",
+                    "give a number; `is_nan()` finds the rows where a column is NaN",
                 ],
             ),
             (&["sbp > ", ""], &["big"], &["from -2,147,483,647"]),

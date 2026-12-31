@@ -44,6 +44,9 @@ pub struct Settings {
     /// leaves out the work that only a message needs, such as the count of the
     /// rows where the rule of a filter is missing.
     pub verbosity: u32,
+    /// Whether the condition of a filter is an expression that R captured, whose comparisons
+    /// and `is.na()` take a `NaN` as a missing value ([`crate::rules::calc::r_meanings()`]).
+    pub expressions_of_r: bool,
 }
 
 impl Settings {
@@ -67,6 +70,14 @@ impl Settings {
     pub fn with_verbosity(self, verbosity: u32) -> Settings {
         Settings { verbosity, ..self }
     }
+
+    /// The settings of a call whose condition is an expression that R captured.
+    pub fn with_expressions_of_r(self) -> Settings {
+        Settings {
+            expressions_of_r: true,
+            ..self
+        }
+    }
 }
 
 impl Default for Settings {
@@ -76,6 +87,7 @@ impl Default for Settings {
             memory_limit: MemoryLimit::default(),
             threads: builtin_threads(),
             verbosity: 1,
+            expressions_of_r: false,
         }
     }
 }

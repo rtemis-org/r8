@@ -78,9 +78,9 @@ comparison is missing, and the row is left out, by the rule and by its negation;
 R.
 
 
-A row where \code{rule} is missing, such as \code{age > 40} where \code{age} is \code{NA}, is left
+A row where \code{rule} is missing, such as \code{age > 40} where \code{age} is \code{NA} or \code{NaN}, is left
 out. \code{r8filter()} and \code{x[rule, ]} count these rows, and name the columns that
-are missing in them, in one message (\code{rule_rows_missing}, of the condition
+are missing or \code{NaN} in them, in one message (\code{rule_rows_missing}, of the condition
 class \code{r8_cost}). It suggests the condition that keeps them,
 \code{age > 40 | is.na(age)}, and the one that leaves them out without a message,
 \code{age > 40 & !is.na(age)}. A write by a rule, \code{x[rule, "high"] <- TRUE}, counts
@@ -90,15 +90,15 @@ the rows that it leaves as they are.
 \section{Whole columns}{
 
 \code{mean(x)}, \code{sum(x)}, \code{min(x)}, and \code{max(x)} read the whole column \code{x}, and are
-missing where one of its cells is. \code{pmin(a, b)} and \code{pmax(a, b)} are the least and
+missing where one of its cells is, and \code{NaN} where one is \code{NaN} and none is missing. \code{pmin(a, b)} and \code{pmax(a, b)} are the least and
 the greatest cell of the row.
 }
 
 \section{Errors}{
 
 A calculation without a value, such as a division of 0 by 0 or \code{sqrt(-1)}, is \code{NaN},
-and a comparison with it is missing, so the row is left out; the message of the rows
-left out counts it and names the cause. A division of another number by 0 is
+and a comparison with it is missing, so the row is left out and counted in the message.
+A division of another number by 0 is
 infinite, and \code{log(0)} is \code{-Inf}, as in R. An integer divided by \code{0L} with \code{\%/\%}, and
 a result outside R's integers, are errors, unless another part decides the row:
 \code{n != 0L && 12L \%/\% n > 4L} is false where \code{n} is 0.

@@ -755,6 +755,9 @@ pub const GROUPING: &str = "the grouping of the rows";
 /// keys ([`crate::rules::calc::groups_of()`]).
 pub const GROUP_INDEX: &str = "the index of the groups";
 
+/// The columns that `nan_to_missing()` writes, with a missing value for each `NaN`.
+pub const WITHOUT_NAN: &str = "the columns without NaN";
+
 /// The memory that a step of a call may allocate beyond the need that the
 /// call holds before it: the call's function, that need, and the setting
 /// `memory_limit`. The step admits each allocation that the data sizes

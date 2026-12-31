@@ -3050,6 +3050,40 @@ pub fn kinds<'a, 't, A: Access<'a>>(
     )
 }
 
+/// `(table, expressions of R) -> the core's forms`: each expression of `exprs`, a filter's
+/// condition or a calculation by `place`, over the columns of a valid value of the table
+/// `def`, with the meaning that R gives a `NaN` written out ([`super::r_meaning`]). No cell is
+/// read, and an expression that does not compile is given back as it is.
+pub fn r_meanings<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    exprs: &[&Logic],
+    place: super::ExprPlace,
+    lookup: &dyn TypeLookup,
+) -> Vec<Logic> {
+    use super::r_meaning::{differs, r_meaning};
+    let as_given = || exprs.iter().map(|e| (*e).clone()).collect();
+    if !exprs.iter().any(|e| differs(e)) {
+        return as_given();
+    }
+    let written = with_row_scope(
+        table,
+        def,
+        Grouping::NoRows,
+        exprs,
+        1,
+        false,
+        |held, _, _, _| {
+            let of = |e: &&Logic| match differs(e) {
+                true => r_meaning(e, held, lookup, place),
+                false => (*e).clone(),
+            };
+            Ok::<_, NotComputed>(exprs.iter().map(of).collect())
+        },
+    );
+    written.unwrap_or_else(|_| as_given())
+}
+
 /// The groups of the rows of a valid value of the table `def` by the key
 /// columns `by`, numbered in the order of `r8sort()`'s keys, as [`compute`]
 /// groups them; `None` for no keys. A key that `by` names twice, that is no

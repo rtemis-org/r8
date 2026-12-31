@@ -5371,6 +5371,11 @@ struct MissingCount {
     /// Each column of [`cells_kept()`], as the test whether it is missing, with
     /// its place and its number of these rows; empty until a block holds one.
     columns: Vec<(Expr, usize, u64)>,
+    /// The number of the last of `columns` that test for `NaN`: those of the columns that
+    /// `nan_to_missing()` reads.
+    nan: usize,
+    /// The test of a row for a `NaN` that a calculation gives, and its number of these rows.
+    calculated: Option<(Expr, u64)>,
     /// Whether the condition reads one column, whose missing cells alone make it
     /// missing ([`missing_by_cells()`]), so that no cell is read again.
     one: bool,
@@ -5393,7 +5398,15 @@ impl MissingCount {
                 .into_iter()
                 .map(|k| (Expr::IsNa(Box::new(Expr::Cell(k))), k, 0))
                 .collect();
-            self.one = self.columns.len() == 1 && missing_by_cells(&of.invariant);
+            let (mut nan, mut calculated) = (Vec::new(), Vec::new());
+            cells_of_nan_to_missing(&of.invariant, &mut nan, &mut calculated);
+            self.calculated = (!calculated.is_empty()).then_some((Expr::Or(calculated), 0));
+            self.nan = nan.len();
+            let tests = nan.into_iter();
+            (self.columns).extend(tests.map(|k| (Expr::IsNan(Box::new(Expr::Cell(k))), k, 0)));
+            self.one = self.columns.len() == 1
+                && self.calculated.is_none()
+                && missing_by_cells(&of.invariant);
         }
         let here = found.iter().filter(|&&v| v == NA).count() as u64;
         self.count += here;
@@ -5401,7 +5414,9 @@ impl MissingCount {
             self.columns[0].2 = self.count;
             return Ok(());
         }
-        for (test, _, n) in self.columns.iter_mut().filter(|_| here > 0) {
+        let columns = self.columns.iter_mut().map(|(test, _, n)| (test, n));
+        let calculated = self.calculated.iter_mut().map(|(test, n)| (test, n));
+        for (test, n) in columns.chain(calculated).filter(|_| here > 0) {
             let is_missing = eval
                 .block(test, lo, lo + found.len())?
                 .logicals(found.len())?;
@@ -5413,15 +5428,52 @@ impl MissingCount {
 
     /// The rows, with the columns that are missing in one of them.
     fn rows(self, of: &Rows) -> Option<MissingRows> {
+        let named = |columns: &[(Expr, usize, u64)]| {
+            (columns.iter().filter(|(_, _, n)| *n > 0))
+                .map(|(_, k, n)| (of.cells[*k].name.to_string(), *n))
+                .collect()
+        };
+        let (missing, nan) = self.columns.split_at(self.columns.len() - self.nan);
         (self.count > 0).then(|| MissingRows {
             count: self.count,
-            columns: self
-                .columns
-                .into_iter()
-                .filter(|(_, _, n)| *n > 0)
-                .map(|(_, k, n)| (of.cells[k].name.to_string(), n))
-                .collect(),
+            columns: named(missing),
+            nan: named(nan),
+            calculated_nan: self.calculated.as_ref().map_or(0, |(_, n)| *n),
         })
+    }
+}
+
+/// The columns whose cells `nan_to_missing()` takes in `e` outside its aggregates and the
+/// tests of a missing value, each once, by its place among the rule's columns, and in
+/// `calculated`, for each calculation that it takes, the test of a `NaN` of cells that are
+/// none.
+fn cells_of_nan_to_missing(e: &Expr, out: &mut Vec<usize>, calculated: &mut Vec<Expr>) {
+    match e {
+        Expr::Op(Op::NanToMissing, xs) => {
+            for x in xs {
+                let mut cells = Vec::new();
+                cells_kept(x, &mut cells);
+                if !matches!(x, Expr::Cell(_)) {
+                    let given = |k: &usize| {
+                        let is_nan = Expr::IsNan(Box::new(Expr::Cell(*k)));
+                        Expr::Op(Op::Not, vec![is_nan])
+                    };
+                    let mut tests = vec![Expr::IsNan(Box::new(x.clone()))];
+                    tests.extend(cells.iter().map(given));
+                    calculated.push(Expr::And(tests));
+                }
+                for k in cells {
+                    if !out.contains(&k) {
+                        out.push(k);
+                    }
+                }
+            }
+        }
+        Expr::Op(_, xs) | Expr::And(xs) | Expr::Or(xs) | Expr::If(xs) => {
+            xs.iter()
+                .for_each(|x| cells_of_nan_to_missing(x, out, calculated));
+        }
+        _ => {}
     }
 }
 

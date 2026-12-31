@@ -782,8 +782,9 @@ fn renamed_differs(x: &Table, ty: &QualifiedName, docs: &Snapshot, case: &Value)
 }
 
 /// What differs from the case's `expect` in the table that the core makes for `op`,
-/// levels of a column of `x` set or renamed, or its `NaN` made missing: the code, the headline, and the suggestions of
-/// a refusal or of each message, and the type and the hash of the value.
+/// levels of a column of `x` set or renamed, or its `NaN` made missing: the code, the
+/// headline, and the suggestions of a refusal or of each message, and the type and the hash
+/// of the value.
 fn releveled_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
     let (options, expect) = (&case["options"], &case["expect"]);
     let names = |k: &str| -> Option<Vec<&str>> {
@@ -812,6 +813,8 @@ fn releveled_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Opti
             differs(got.collect(), expect.get("messages").unwrap_or(&none))
                 .or_else(|| value_differs(&made, docs, expect))
         }
+        // The case states the whole refusal of R, whose cells its binding words.
+        Err(why) if op == "nan_to_missing" => refused_differs(refused(why, options), expect),
         Err(why) => differs(record(why.diagnostic(&RSyntax)), &expect["refused"]),
     }
 }

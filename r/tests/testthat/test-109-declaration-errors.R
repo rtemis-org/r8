@@ -87,7 +87,7 @@ test_that("a bound, an element, and a default state what the type must be", {
     }
     expect_error(
       type_double(exclusive_max = NaN),
-      class = "r8_error_value_problems_argument"
+      class = "r8_error_number_invalid"
     )
     expect_identical(type_double(min = -Inf, max = Inf), type_double())
     expect_identical(

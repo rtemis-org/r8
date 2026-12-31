@@ -8,7 +8,7 @@ use extendr_ffi::{
     Rf_allocVector, Rf_mkCharLenCE, Rf_protect, Rf_unprotect, SET_STRING_ELT, SEXP, SEXPTYPE,
     STRING_ELT, TYPEOF, cetype_t,
 };
-use rtemis_r8::access::micros_nearest;
+use rtemis_r8::access::{is_na_real, micros_nearest};
 use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8::table::owned::{OwnedColumn, TextColumn};
 use rtemis_r8_io::{
@@ -172,6 +172,10 @@ pub(super) fn scalar(x: &Robj, i: usize, kind: &Kind) -> Option<Scalar> {
     }
     let number = || -> Option<f64> {
         match (x.as_real_slice(), x.as_integer_slice()) {
+            // NaN is a double alone.
+            (Some(s), _) if matches!(kind, Kind::Double) => {
+                Some(s[i]).filter(|v| !is_na_real(*v))
+            }
             (Some(s), _) => Some(s[i]).filter(|v| !v.is_nan()),
             (_, Some(s)) => Some(s[i]).filter(|v| *v != NA_INTEGER).map(f64::from),
             _ => None,

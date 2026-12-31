@@ -658,6 +658,8 @@ fn a_filter_states_the_rows_it_leaves_out_for_a_missing_condition() {
         filter: Some(MissingRows {
             count,
             columns: columns.iter().map(|c| (c.to_string(), 0)).collect(),
+            nan: Vec::new(),
+            calculated_nan: 0,
         }),
         ..set()
     };

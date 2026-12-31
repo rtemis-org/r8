@@ -181,6 +181,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "rename",
       "set_levels",
       "rename_levels",
+      "nan_to_missing",
       "bind",
       "convert",
       "declared_again"
@@ -200,6 +201,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "distributions.json",
       "index.json",
       "levels.json",
+      "nan-to-missing.json",
       "pairwise-cor.json",
       "rename.json",
       "rows-at-extremes.json",
@@ -361,6 +363,13 @@ test_that("R's functions give the tables and the refusals of the corpus", {
           from <- as.character(unlist(o[["from"]]))
           to <- as.character(unlist(o[["to"]]))
           function() r8rename_levels(x, o[["column"]], from, to)
+        },
+        nan_to_missing = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          columns <- if (!is.null(o[["columns"]])) {
+            as.character(unlist(o[["columns"]]))
+          }
+          function() r8nan_to_missing(x, columns)
         },
         bind = {
           tables <- lapply(case[["input"]], function(t) {

@@ -185,8 +185,8 @@ new_table_type <- function(
 #'
 #' A column is a logical, an integer, a double, a character vector, a factor, a
 #' `Date`, a `POSIXct`, or an `r8_civil_datetime` ([r8as_civil()]). A column
-#' without a stated type has that of its vector: its cells may be missing, `NaN` among
-#' them, and a column of doubles takes `Inf`. The name of a column is any text that
+#' without a stated type has that of its vector: its cells may be missing, and a
+#' column of doubles takes `NaN` and `Inf`. The name of a column is any text that
 #' does not begin with `$` and holds no control character.
 #'
 #' @param ... The columns, by name.
@@ -902,7 +902,6 @@ raven_error <- function(res, columns, file = NULL) {
     "",
     inputs = columns,
     table = TRUE,
-    flags = "raven",
     label = file,
     attempt = if (!is.null(file)) "read",
     converts_zones = if (is.null(file)) "R8::to_raven"
@@ -920,7 +919,7 @@ raven_error <- function(res, columns, file = NULL) {
 #'   (`refuse_source()`); an `r8_problems` with `argument` holds the problems of
 #'   an argument that is not of its type, and another `r8_problems` those of
 #'   the result's value, with `context`, the facts of their message of a body
-#'   in Rust: `inputs`, `assign_op`, `flags`, `column`, and `table`, as
+#'   in Rust: `inputs`, `assign_op`, `column`, and `table`, as
 #'   `construct_error()` takes them, and `type_name`, the type of the result,
 #'   a new table of these columns; without `type_name`, the columns of the
 #'   type of `x`.
@@ -960,7 +959,6 @@ table_result <- function(res, x) {
       inputs = context[["inputs"]],
       assign_op = context[["assign_op"]],
       converts_zones = context[["converts_zones"]],
-      flags = context[["flags"]],
       column = context[["column"]],
       column_of = if (!is.null(context) && is.null(type_name)) value_type(x),
       table = isTRUE(context[["table"]])
@@ -1476,13 +1474,13 @@ index_names <- function(e) {
 #'
 #' @section Whole columns:
 #' `mean(x)`, `sum(x)`, `min(x)`, and `max(x)` read the whole column `x`, and are
-#' missing where one of its cells is. `pmin(a, b)` and `pmax(a, b)` are the least and
+#' missing where one of its cells is, and `NaN` where one is `NaN` and none is missing. `pmin(a, b)` and `pmax(a, b)` are the least and
 #' the greatest cell of the row.
 #'
 #' @section Errors:
 #' A calculation without a value, such as a division of 0 by 0 or `sqrt(-1)`, is `NaN`,
-#' and a comparison with it is missing, so the row is left out; the message of the rows
-#' left out counts it and names the cause. A division of another number by 0 is
+#' and a comparison with it is missing, so the row is left out and counted in the message.
+#' A division of another number by 0 is
 #' infinite, and `log(0)` is `-Inf`, as in R. An integer divided by `0L` with `%/%`, and
 #' a result outside R's integers, are errors, unless another part decides the row:
 #' `n != 0L && 12L %/% n > 4L` is false where `n` is 0.
@@ -1533,9 +1531,9 @@ index_names <- function(e) {
 #' rule, since each row they keep satisfies it.
 #'
 #' @section Missing cells:
-#' A row where `rule` is missing, such as `age > 40` where `age` is `NA`, is left
+#' A row where `rule` is missing, such as `age > 40` where `age` is `NA` or `NaN`, is left
 #' out. `r8filter()` and `x[rule, ]` count these rows, and name the columns that
-#' are missing in them, in one message (`rule_rows_missing`, of the condition
+#' are missing or `NaN` in them, in one message (`rule_rows_missing`, of the condition
 #' class `r8_cost`). It suggests the condition that keeps them,
 #' `age > 40 | is.na(age)`, and the one that leaves them out without a message,
 #' `age > 40 & !is.na(age)`. A write by a rule, `x[rule, "high"] <- TRUE`, counts
@@ -1629,6 +1627,7 @@ OWN_FUNCTIONS <- c(
   rename = "r8rename",
   clean_names = "r8clean_names",
   set_levels = "r8set_levels",
+  nan_to_missing = "r8nan_to_missing",
   rename_levels = "r8rename_levels",
   unpivot = "r8unpivot",
   pivot = "r8pivot",
@@ -2824,7 +2823,7 @@ threads_of <- function(n_threads) {
 #'
 #' @section Missing cells:
 #' An aggregate over a missing cell is missing, as in R; `na.rm = TRUE` in the
-#' aggregate leaves the missing cells out: `mean(sbp, na.rm = TRUE)`.
+#' aggregate leaves out the missing cells and every `NaN`: `mean(sbp, na.rm = TRUE)`.
 #'
 #' @section Typed functions:
 #' An entry may call a typed function of [new_function()], once for each group.
@@ -3791,6 +3790,63 @@ r8rename <- function(
 } # /R8::r8rename
 
 
+# %% r8nan_to_missing ----
+#' Make `NaN` a missing value
+#'
+#' `r8nan_to_missing(x, columns)` gives a new table: `x` with `NA` for each `NaN` of the
+#' columns `columns`, or of every column of doubles where the call names none. `x` is
+#' unchanged.
+#'
+#' R8 stores `NaN`, a number without a value such as `0 / 0`, apart from `NA`, a missing
+#' value. Data that Python's numpy and pandas write can hold `NaN` for each missing value,
+#' and this function makes them missing. A message (`nan_made_missing`) states the number of
+#' the cells changed in each column.
+#'
+#' The type of each column admits missing values in the result, and the column keeps its
+#' bounds, its description, its unit, and its marks. A column of integers holds no `NaN` and
+#' stays as it is, and a column named in `columns` that holds no numbers is refused
+#' (`nan_column_type`).
+#'
+#' In an expression over a table, `nan_to_missing(crp)` gives the same for one calculation:
+#' `r8set(x, calcs(crp = nan_to_missing(crp)))`.
+#'
+#' @section Tables of a declared type:
+#' The result has the type of `x`. A column that the type declares without
+#' `allow_missing = TRUE` is refused where it holds a `NaN` (`value_problems`).
+#'
+#' @inheritSection r8filter Names of columns
+#'
+#' @param x An R8 table.
+#' @param columns Optional character: The columns, each named once; `NULL` takes every
+#'   column of doubles.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param verbosity Integer [0, Inf): 0 writes no message. 1 and above write the number of
+#'   the cells changed in each column.
+#'
+#' @return A table of the type of `x`.
+#'
+#' @seealso [r8filter()] and [calc()], whose expressions take `NaN` as R does.
+#'
+#' @examples
+#' labs <- Raven(id = 1:3, crp = c(4.2, NaN, NA))
+#' r8nan_to_missing(labs, "crp")
+#'
+#' @export
+r8nan_to_missing <- function(
+  x,
+  columns = NULL,
+  ...,
+  verbosity = 1L
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  rust()
+} # /R8::r8nan_to_missing
+
+
 # %% r8set_levels ----
 #' State the levels of a categorical column
 #'
@@ -4034,8 +4090,8 @@ r8clean_names <- function(
 #'
 #' Rows in the order of one or more columns: numbers, dates, date-times, and
 #' civil date-times by value, logicals from `FALSE`, strings by the code points of their characters, as in
-#' every host and locale, and factors by their levels. Missing cells, `NaN` among them, come
-#' last, also in a column that descends. Rows that are equal in every column of `by`
+#' every host and locale, and factors by their levels. `NaN` comes
+#' after every other number and missing cells last, also in a column that descends. Rows that are equal in every column of `by`
 #' stay in the order they are in.
 #'
 #' @inheritSection r8filter Names of columns
@@ -4085,7 +4141,7 @@ r8sort <- function(
 #' The rows kept stay in the order they are in, so that a call of [r8sort()] before
 #' decides which row of each combination is the first.
 #'
-#' A missing value equals a missing value, `NaN` among them, and `-0` equals `0`.
+#' A missing value equals a missing value, `NaN` equals `NaN` alone, and `-0` equals `0`.
 #' Strings are equal by their characters, and numbers by their value.
 #'
 #' @inheritSection r8filter Names of columns
@@ -4129,8 +4185,9 @@ r8deduplicate <- function(x, ..., by = NULL, verbosity = 1L) {
 #'
 #' A correlation that reads a missing value is missing, and one that reads `NaN` and no
 #' missing value is `NaN`; with `skip_missing = TRUE`, each pair leaves out the rows where
-#' one of its two columns has either. A pair of fewer than two rows, or with a column whose
-#' numbers are all equal, has no correlation, which is missing. An infinite number makes a
+#' one of its two columns is missing, and [r8nan_to_missing()] first makes `NaN` missing. A
+#' pair of fewer than two rows, or with a column whose numbers are all equal, has no
+#' correlation, which is `NaN`. An infinite number makes a
 #' correlation by Pearson `NaN`, and has a rank for one by Spearman.
 #'
 #' `cor(x, y)` in [calc()] gives one correlation, as one value for a table or for each
@@ -4148,7 +4205,7 @@ r8deduplicate <- function(x, ..., by = NULL, verbosity = 1L) {
 #'   correlation of the numbers, and `"spearman"` for that of their ranks, where equal
 #'   numbers have the mean of their ranks.
 #' @param skip_missing Logical: Whether each pair leaves out the rows where one of its
-#'   columns is missing or `NaN`.
+#'   columns is missing.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
 #'   `r8.n_threads` or the built-in count. A result is the same for any number

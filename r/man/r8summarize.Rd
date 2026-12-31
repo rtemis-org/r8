@@ -57,7 +57,7 @@ that column is a key too.
 \section{Missing cells}{
 
 An aggregate over a missing cell is missing, as in R; \code{na.rm = TRUE} in the
-aggregate leaves the missing cells out: \code{mean(sbp, na.rm = TRUE)}.
+aggregate leaves out the missing cells and every \code{NaN}: \code{mean(sbp, na.rm = TRUE)}.
 }
 
 \section{Typed functions}{

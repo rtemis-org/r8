@@ -39,7 +39,9 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::calc::ComputedType;
 use rtemis_r8::rules::key_cells::{KeyColumns, key_columns};
-use rtemis_r8::rules::{Chosen, ChosenFor, NotChosen, TableNotRead, TypeLookup, choose_rows};
+use rtemis_r8::rules::{
+    Chosen, ChosenFor, ExprPlace, NotChosen, TableNotRead, TypeLookup, choose_rows,
+};
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, assign, dry_run};
 use rtemis_r8::table::bind::CombinedLevels;
@@ -59,7 +61,7 @@ use crate::diagnostic::received_of;
 use crate::strings::Str;
 use gather::gather_rows;
 
-use crate::construct::{atomic, character, factor, mkchar, no_nan_in, problems, with_cache};
+use crate::construct::{atomic, character, factor, mkchar, problems, with_cache};
 use crate::declare::registry;
 use crate::rview::{
     MAX_ROWS, RView, attr, compact_rows, inherits, is_null, list_member, list_rows, set_rows,
@@ -77,6 +79,7 @@ mod join;
 mod levels;
 mod list;
 mod map;
+mod nan_to_missing;
 mod pairwise_cor;
 mod pivot;
 mod rename;
@@ -91,6 +94,7 @@ pub(crate) use filter::FILTER;
 pub(crate) use join::{JOIN, JOIN_ASOF, JOIN_OVERLAP};
 pub(crate) use levels::{RENAME_LEVELS, SET_LEVELS};
 pub(crate) use map::MAP_COLUMNS;
+pub(crate) use nan_to_missing::NAN_TO_MISSING;
 pub(crate) use pairwise_cor::PAIRWISE_COR;
 pub(crate) use pivot::PIVOT;
 pub(crate) use rename::{CLEAN_NAMES, RENAME};
@@ -564,7 +568,6 @@ pub(crate) fn assemble(
     def: &TableDef,
     meta: TableMetadata,
     own_vectors: bool,
-    no_nan: bool,
     lookup: &dyn TypeLookup,
 ) -> Result<Robj> {
     let given = names_of(fields);
@@ -581,7 +584,6 @@ pub(crate) fn assemble(
         def,
         meta,
         own_vectors,
-        no_nan,
         lookup,
         list_rows(fields),
         None,
@@ -616,7 +618,6 @@ fn assemble_columns(
     def: &TableDef,
     meta: TableMetadata,
     own_vectors: bool,
-    no_nan: bool,
     lookup: &dyn TypeLookup,
     rows: u64,
     from: Option<FromHeld>,
@@ -645,7 +646,6 @@ fn assemble_columns(
                 declared,
                 stored,
                 own_vectors,
-                no_nan,
                 &mut made,
             )?);
         } else {
@@ -703,16 +703,13 @@ fn assemble_columns(
 /// it as `declared`, or not at all, and whose metadata stores the type
 /// `stored`, in its stored form: a factor of the declared or stored levels, an
 /// atomic vector of its type, or a view of `col`; a copy with `own_vectors`.
-/// `no_nan` states that the check of the column found no `NaN`
-/// ([`crate::construct::no_nan_in`]). `made` holds the column, which is protected
-/// while `made` lives.
+/// `made` holds the column, which is protected while `made` lives.
 fn stored_column(
     col: SEXP,
     name: &str,
     declared: Option<&ColumnDef>,
     stored: Option<&FieldType>,
     own_vectors: bool,
-    no_nan: bool,
     made: &mut NewColumns,
 ) -> Result<SEXP> {
     // An extra column that is a logical, integer, double, or character vector
@@ -747,7 +744,7 @@ fn stored_column(
             let (levels, ordered) = t.factor_parts().unwrap_or((None, false));
             factor(col, levels, ordered, own_vectors)
         }
-        Some(t) => atomic(col, t, own_vectors, no_nan),
+        Some(t) => atomic(col, t, own_vectors),
         None => return Err(fail(format!("column `{name}` has no type"))),
     };
     Ok(made.hold(match stored {
@@ -835,8 +832,7 @@ pub(crate) fn check_and_assemble(
     if !errors.is_empty() {
         return Ok(Err(errors));
     }
-    let no_nan = no_nan_in(&checked.changes);
-    let v = assemble(unsafe { draft.get() }, q, def, meta, false, no_nan, lookup)?;
+    let v = assemble(unsafe { draft.get() }, q, def, meta, false, lookup)?;
     Ok(Ok((v, checked.changes)))
 }
 
@@ -1166,8 +1162,7 @@ fn table_new(
         place(&mut checked.errors);
         return typed_problems(&checked.errors, stated);
     }
-    let no_nan = no_nan_in(&checked.changes);
-    let out = assemble(xs, q, def, marked(meta), own, no_nan, &*docs)?;
+    let out = assemble(xs, q, def, marked(meta), own, &*docs)?;
     crate::conversion::note(
         crate::conversion::given_values_of_type(&q.to_string(), ""),
         checked.changes,
@@ -1284,7 +1279,6 @@ fn table_convert(h: &Held, q: &QualifiedName) -> Result<Robj> {
         def,
         c.meta,
         false, // own_vectors
-        no_nan_in(&checked.changes),
         &*h.docs,
         h.rows,
         Some(FromHeld {
@@ -1369,7 +1363,7 @@ fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<
         }
         let typed = match inner.factor_parts() {
             Some((levels, ordered)) => crate::construct::factor(col, levels, ordered, true),
-            None => crate::construct::atomic(col, inner, true, false),
+            None => crate::construct::atomic(col, inner, true),
         };
         let Some(typed) = typed else {
             continue;
@@ -1951,6 +1945,12 @@ fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str, chosen_for: ChosenFor) 
     Ok(rows)
 }
 
+/// The expressions `exprs` that R captured, over the columns of the table value `x`, held as
+/// `h`, in the core's form with the meaning that R gives a `NaN` written out.
+fn r_meanings(x: SEXP, h: &Held, exprs: &[&Logic], place: ExprPlace) -> Vec<Logic> {
+    rtemis_r8::rules::calc::r_meanings(RView::Whole(x), h.def(), exprs, place, &*h.docs)
+}
+
 /// The condition of `rule`, a list of one `rule()`, and what it chooses of the
 /// rows of the table value `x`, with the count of those where it is missing if
 /// `counts` is true, or why it chooses none, in the words of a call of
@@ -1964,7 +1964,8 @@ fn chosen_by(
 ) -> std::result::Result<(Logic, Chosen), NotAsked> {
     let s = RSyntax;
     let condition = condition_of(rule)?;
-    let found = choose_rows(RView::Whole(x), h.def(), &condition, &*h.docs, counts);
+    let meant = r_meanings(x, h, &[&condition], ExprPlace::Filter);
+    let found = choose_rows(RView::Whole(x), h.def(), &meant[0], &*h.docs, counts);
     let found = found.map(|chosen| (condition, chosen));
     found.map_err(|e| {
         NotAsked::Record(Box::new(match e {
@@ -2551,8 +2552,6 @@ fn assigned(
         Err(problems) => return Ok(Err(problems.into())),
     };
     crate::conversion::note_facts_dropped(a.dropped);
-    // A cell that the write does not give is that of `h`, which holds no `NaN`.
-    let no_nan = no_nan_in(&changes);
     let (width, m) = (h.meta.len(), a.columns.len());
     // Each given column is put in its stored form, held as it is made until
     // the list holds it.
@@ -2568,7 +2567,7 @@ fn assigned(
                     .first()
                     .map(|c| &def.columns[c]);
                 let stored = a.stored_types[j].as_ref().or(a.meta.stored_type(k));
-                stored_column(values[j], name, declared, stored, false, no_nan, &mut made)?
+                stored_column(values[j], name, declared, stored, false, &mut made)?
             }
         };
         unsafe { SET_VECTOR_ELT(list.get(), k as R_xlen_t, col) };
@@ -2991,7 +2990,7 @@ fn renamed_value(
     let mut stored = HashMap::with_capacity(taken.columns.len());
     for (k, c) in &taken.columns {
         let (from, name) = (h.column(*k), c.name.as_str());
-        let to = stored_column(from, name, Some(c), None, false, false, &mut made)?;
+        let to = stored_column(from, name, Some(c), None, false, &mut made)?;
         if to != from {
             stored.insert(*k, to);
         }
@@ -3417,7 +3416,6 @@ fn retyped_raven(
         def,
         meta,
         false,
-        no_nan_in(&found.changes),
         &*h.docs,
         h.rows,
         Some(FromHeld {
@@ -4323,7 +4321,7 @@ fn summary_of<'a>(
 /// `r8to_raven(types = )` converts; each column has the facts that `summary`
 /// gives it. The problems of its values are an `r8_problems` with `context`,
 /// the facts of their message for R8's `table_result()`: `inputs`, the columns
-/// by name; `type_name`, `R8::Raven`; `table`, `TRUE`; and `flags`, `"calc"`.
+/// by name; `type_name`, `R8::Raven`; and `table`, `TRUE`.
 fn summary_table(
     h: &Held,
     summary: &Summary<'_>,
@@ -4424,14 +4422,13 @@ fn computed_table(
     if !v.inherits("r8_problems") {
         return Ok(Ok(v));
     }
-    if let Some(n) = without_value.get() {
+    if let Some(n) = without_value.take() {
         return Ok(Err(refusal(&n.refusal(&RSyntax))));
     }
     let context = list!(
         inputs = columns,
         type_name = raven().to_string(),
-        table = true,
-        flags = "calc"
+        table = true
     );
     Ok(Err(with_members(v, &[("context", context.into())])))
 }
@@ -5195,6 +5192,8 @@ impl CallColumns {
             out.entry.push(c.entry);
             out.logic.push(c.expr);
         }
+        let exprs: Vec<&Logic> = out.logic.iter().collect();
+        out.logic = r_meanings(x, h, &exprs, ExprPlace::Calculation);
         Ok(out)
     }
 

@@ -103,7 +103,11 @@ pub(crate) fn enter(
             };
             let fault = not_constant(names, found);
             let fault = match is_nan {
-                true => fault.hint(phrase!["test for NaN with ", Part::Op(Operator::IsNan)]),
+                true => fault.hint(phrase![
+                    "give a number; ",
+                    Part::Op(Operator::IsNan),
+                    " finds the rows where a column is NaN"
+                ]),
                 false => fault,
             };
             return Err(refusal(NOT_CONSTANT, at, fault));
@@ -593,7 +597,7 @@ mod tests {
         let e = parse("crp >= @not_a_number", ExprPlace::Rule, &session());
         let e = e.expect_err("NaN");
         assert_eq!(e.code, "session_value_not_constant");
-        assert!(format!("{:?}", e.fault).contains("test for NaN with"));
+        assert!(format!("{:?}", e.fault).contains("finds the rows where"));
         refuses(
             "@diluted && a",
             "session_rule_conditional",

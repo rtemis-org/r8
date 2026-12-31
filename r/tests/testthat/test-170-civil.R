@@ -405,12 +405,12 @@ test_that("a civil field refuses an instant, a fraction of a microsecond, and a 
     )
     expect_identical(e[["problems"]][["code"]], "invalid_civil_datetime")
   }
-  # NaN is a missing value, which the type does not admit.
+  # NaN is no time.
   e <- refuses(
     S(t = structure(NaN, class = "r8_civil_datetime")),
     "value_problems"
   )
-  expect_identical(e[["problems"]][["code"]], "na_value")
+  expect_identical(e[["problems"]][["code"]], "nan_value")
   e <- refuses(
     S(t = structure(0, class = "r8_civil_datetime", note = "a")),
     "value_problems"

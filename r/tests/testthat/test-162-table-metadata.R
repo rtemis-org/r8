@@ -226,25 +226,25 @@ test_that("R's own column types are the types of a column given none", {
     r8to_raven(d, types = list(x = type_double())),
     class = "r8_error_value_problems"
   )
-  # A raven's column refuses `NaN` only under a type given in `types`, so the
-  # closing names the flag in that type and keeps its other parts; a declared
+  # A raven's column refuses `NA` only under a type given in `types`, so each
+  # suggestion names the flag in that type and keeps its other parts; a declared
   # column's refusal names no `types`.
   e <- expect_error(
     r8to_raven(
-      data.frame(x = c(1, NaN), y = c(NaN, 2)),
+      data.frame(x = c(1, NA), y = c(NA, 2)),
       types = list(x = type_double(), y = type_double(min = 0))
     ),
     class = "r8_error_value_problems"
   )
   expect_match(
     conditionMessage(e),
-    "`allow_missing = TRUE` in the type of `x` and `allow_missing = TRUE` in the type of `y` in `types` admits these values",
+    "types = list(y = type_double(min = 0, allow_missing = TRUE))) admits the missing values",
     fixed = TRUE
   )
   Strict <- declare_in("meta9", {
     new_table_type("Strict", columns = list(x = type_double()))
   })
-  e <- expect_error(Strict(x = c(1, NaN)), class = "r8_error_value_problems")
+  e <- expect_error(Strict(x = c(1, NA)), class = "r8_error_value_problems")
   expect_no_match(conditionMessage(e), "types", fixed = TRUE)
 })
 

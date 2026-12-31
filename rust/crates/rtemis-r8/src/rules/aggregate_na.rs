@@ -10,7 +10,7 @@ use crate::rules::nan_causes::ComparedNan;
 use crate::rules::no_column::{NoColumnRead, is_of_no_row};
 use crate::rules::reads;
 use crate::rules::rows_missing::{ChosenFor, MissingRows, RowsMissing};
-use crate::rules::text::text_in;
+use crate::rules::text::call_text_in;
 
 /// An aggregate of a rule that chooses rows, outside `is.na()` and without
 /// `na.rm`, whose value over the table is missing: its expression as the rule
@@ -207,7 +207,7 @@ impl AggregatesNa {
 
     /// The message.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
-        let expr = |a: &AggregateNa| in_backticks(&text_in(&a.expr, s));
+        let expr = |a: &AggregateNa| in_backticks(&call_text_in(&a.expr, s));
         let columns = |a: &AggregateNa| {
             let names: Vec<String> = a.columns.iter().map(|c| s.name(c)).collect();
             series(&names, "or")
@@ -244,7 +244,7 @@ impl AggregatesNa {
                 ),
             ),
         };
-        let fixed = |a: &AggregateNa| in_backticks(&text_in(&a.without_missing(), s));
+        let fixed = |a: &AggregateNa| in_backticks(&call_text_in(&a.without_missing(), s));
         let suggestion = match self.aggregates.as_slice() {
             [a] => format!("leave out the missing cells with {}", fixed(a)),
             all => format!(
@@ -318,6 +318,8 @@ mod tests {
         let missing = Some(MissingRows {
             count: 3,
             columns: vec![("a".into(), 3)],
+            nan: Vec::new(),
+            calculated_nan: 0,
         });
         // The missing aggregate is the cause of the rows where the rule is missing.
         let (rows, note) = parts(Chosen {

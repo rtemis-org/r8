@@ -21,22 +21,50 @@ pub struct MissingRows {
     pub count: u64,
     /// The columns, each with its number of these rows that miss it.
     pub columns: Vec<(String, u64)>,
+    /// The columns whose `NaN` the condition takes as missing, by `nan_to_missing()` or in
+    /// R's meaning of a comparison, each with its number of these rows that hold one.
+    pub nan: Vec<(String, u64)>,
+    /// The number of these rows where the condition takes as missing, in the same way, the
+    /// `NaN` that a calculation gives of cells that are not `NaN`, `0 / 0`.
+    pub calculated_nan: u64,
 }
 
 impl MissingRows {
     /// The cause, as a clause after what became of the rows: "because `age` is
-    /// missing in them".
+    /// missing in them", "because `crp` is missing or NaN in them".
     pub fn because(&self, s: &dyn Syntax) -> String {
-        let names: Vec<String> = self.columns.iter().map(|(c, _)| c.clone()).collect();
+        let names = |of: &[(String, u64)]| {
+            let names: Vec<String> = of.iter().map(|(c, _)| c.clone()).collect();
+            or_list(&listed_names(&names, s))
+        };
+        let same = |a: &(String, u64), b: &(String, u64)| a.0 == b.0;
+        let calculated = "a calculation of the condition is NaN";
+        let cause = match (&self.columns[..], &self.nan[..]) {
+            ([], []) if self.calculated_nan > 0 => calculated.to_string(),
+            ([], []) => "the condition is missing".to_string(),
+            (missing, []) => format!("{} is missing", names(missing)),
+            ([], nan) => format!("{} is NaN", names(nan)),
+            (missing, nan)
+                if missing.len() == nan.len()
+                    && missing.iter().zip(nan).all(|(a, b)| same(a, b)) =>
+            {
+                format!("{} is missing or NaN", names(missing))
+            }
+            (missing, nan) => format!("{} is missing or {} is NaN", names(missing), names(nan)),
+        };
+        let cause = match self.has_columns() && self.calculated_nan > 0 {
+            true => format!("{cause} or {calculated}"),
+            false => cause,
+        };
         format!(
-            "because {} is missing in {}",
-            if names.is_empty() {
-                "the condition".to_string()
-            } else {
-                or_list(&listed_names(&names, s))
-            },
+            "because {cause} in {}",
             if self.count == 1 { "it" } else { "them" }
         )
+    }
+
+    /// Whether a column explains a row: a cell that is missing, or `NaN`.
+    fn has_columns(&self) -> bool {
+        !(self.columns.is_empty() && self.nan.is_empty())
     }
 }
 
@@ -86,7 +114,12 @@ impl RowsMissing {
 
     /// The message.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
-        let MissingRows { count, columns } = &self.missing;
+        let MissingRows {
+            count,
+            columns,
+            nan,
+            calculated_nan,
+        } = &self.missing;
         let one = *count == 1;
         let them = if one { "it" } else { "them" };
         let (happened, take, leave) = match self.chosen_for {
@@ -109,7 +142,7 @@ impl RowsMissing {
             None => shown_in(e, s),
         };
         // No cell explains the missing condition, so the message shows it.
-        let because = if columns.is_empty() {
+        let because = if !self.missing.has_columns() && *calculated_nan == 0 {
             format!(
                 "because the condition {} is missing in {them}, though every cell that it reads has a value",
                 in_backticks(&text(&self.condition))
@@ -126,11 +159,16 @@ impl RowsMissing {
         let was = if one { "was" } else { "were" };
         let mut lines = Vec::new();
         let headline = format!("{counted} {was} {happened} {because}.");
-        if columns.len() > 1 {
-            let line = |(c, n): &(String, u64)| {
-                format!("  {} is missing in {} of them", s.name(c), group_digits(*n))
+        if columns.len() + nan.len() + usize::from(*calculated_nan > 0) > 1 {
+            let line = |(c, n): &(String, u64), what| {
+                format!("  {} is {what} in {} of them", s.name(c), group_digits(*n))
             };
-            lines.extend(columns.iter().map(line));
+            lines.extend(columns.iter().map(|c| line(c, "missing")));
+            lines.extend(nan.iter().map(|c| line(c, "NaN")));
+            if *calculated_nan > 0 {
+                let n = group_digits(*calculated_nan);
+                lines.push(format!("  A calculation is NaN in {n} of them"));
+            }
         }
         if self.skipped > 0 {
             lines.push(format!(
@@ -195,7 +233,7 @@ impl RowsMissing {
         }
         let mut parts = Vec::new();
         flat(&self.condition, &mut parts);
-        if parts.len() < 2 || self.names_a_value(s) || self.missing.columns.is_empty() {
+        if parts.len() < 2 || self.names_a_value(s) || !self.missing.has_columns() {
             return None;
         }
         let tested = |x| (!self.has_value(x)).then(|| column_of_constant(x).unwrap_or(x));
@@ -220,7 +258,10 @@ impl RowsMissing {
         use Operator as O;
         match x {
             Logic::Path(path) => match path.names() {
-                [name] => !self.missing.columns.iter().any(|(c, _)| **c == **name),
+                [name] => {
+                    let MissingRows { columns, nan, .. } = &self.missing;
+                    !columns.iter().chain(nan).any(|(c, _)| **c == **name)
+                }
                 _ => false,
             },
             Logic::Array(items) => items.iter().all(is_constant),
@@ -331,6 +372,8 @@ mod tests {
             missing: MissingRows {
                 count,
                 columns: columns.iter().map(|(c, n)| (c.to_string(), *n)).collect(),
+                nan: Vec::new(),
+                calculated_nan: 0,
             },
             rows: 1344,
             skipped: 0,
@@ -350,6 +393,40 @@ mod tests {
         assert!(
             detail.contains("Another 1 row of the file was left out without being read"),
             "{detail}"
+        );
+    }
+
+    #[test]
+    fn a_nan_that_r_takes_as_missing_is_named_as_nan() {
+        let nan = |missing: &[(&str, u64)], count| {
+            let mut m = message(long(), count, missing, ChosenFor::Result);
+            m.missing.nan = vec![("bill_len".into(), 1)];
+            m.record(&RSyntax)
+        };
+        let d = nan(&[], 1);
+        assert_eq!(
+            d.headline,
+            "1 of 1,344 rows was left out because `bill_len` is NaN in it."
+        );
+        let d = nan(&[("bill_len", 2)], 3);
+        assert_eq!(
+            d.headline,
+            "3 of 1,344 rows were left out because `bill_len` is missing or NaN in them."
+        );
+        assert_eq!(
+            d.detail.unwrap(),
+            "  `bill_len` is missing in 2 of them\n  `bill_len` is NaN in 1 of them"
+        );
+        let mut m = message(long(), 3, &[("bill_len", 2)], ChosenFor::Result);
+        m.missing.calculated_nan = 1;
+        let d = m.record(&RSyntax);
+        assert_eq!(
+            d.headline,
+            "3 of 1,344 rows were left out because `bill_len` is missing or a calculation of the condition is NaN in them."
+        );
+        assert_eq!(
+            d.detail.unwrap(),
+            "  `bill_len` is missing in 2 of them\n  A calculation is NaN in 1 of them"
         );
     }
 

@@ -154,9 +154,14 @@ impl Call {
             Ok((_, chosen)) => chosen,
             Err(why) => return Ok(Err(self.refused(why))),
         };
-        let filter: Option<Robj> = chosen.missing.map(|MissingRows { count, columns }| {
-            let columns: Vec<String> = columns.into_iter().map(|(c, _)| c).collect();
-            list!(rows_missing = count as f64, columns = columns).into()
+        let filter: Option<Robj> = chosen.missing.map(|m: MissingRows| {
+            let mut columns: Vec<String> = m.columns.into_iter().map(|(c, _)| c).collect();
+            for (c, _) in m.nan {
+                if !columns.contains(&c) {
+                    columns.push(c);
+                }
+            }
+            list!(rows_missing = m.count as f64, columns = columns).into()
         });
         Ok(Ok(list!(
             result = dry_run_columns(self.x, |_, _| None)?,

@@ -117,9 +117,7 @@ type_logical <- function(..., allow_missing = FALSE) {
 #' (`stored_as_integer`); a double of another value is refused. `whole_doubles = TRUE` declares the conversion, which
 #' is then made without a message: the type of a count that R code often
 #' writes as `10` rather than `10L`. `-0` is stored as `0L`, and `NA_real_` as
-#' `NA_integer_` where the type admits a missing value. So is `NaN`, and an
-#' `r8_conversion` message counts the values that are `NaN`
-#' (`stored_as_missing`).
+#' `NA_integer_` where the type admits a missing value. `NaN` is refused.
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -166,8 +164,7 @@ type_integer <- function(
 #' every language: R writes `c(1L, 4L, 5L)` as `[0, 3, 4]`. A position from 1
 #' is at least 1; 0, a negative number, and, without `allow_missing = TRUE`, `NA` are
 #' refused. A whole double is stored as an integer, and the change prints an
-#' `r8_conversion` message (`stored_as_integer`). With `allow_missing = TRUE`, a
-#' `NaN` is stored as `NA`, with a message (`stored_as_missing`).
+#' `r8_conversion` message (`stored_as_integer`). `NaN` is refused.
 #'
 #' The type takes no bounds. A rule bounds positions by a count:
 #' `in_bounds(p, n)` holds when each position of `p` names one of `n`
@@ -225,8 +222,10 @@ type_position <- function(..., allow_missing = FALSE) {
 #' 0)` is `[0, Inf]`, `type_double(min = 0, exclusive_max = Inf)` is `[0, Inf)`,
 #' and `type_double(exclusive_min = -Inf, exclusive_max = Inf)` admits every
 #' finite number. `allow_missing = TRUE` admits the missing value, `NA_real_`,
-#' as for every atomic type, and `NaN`, the result of a calculation that is
-#' undefined, which is a missing value too. An integer is stored as a double,
+#' as for every atomic type. `NaN`, the result of a calculation such as `0 / 0`, is a
+#' double and not a missing value: a type without bounds and `values` takes it, and a bound
+#' or `values` refuses it, since no comparison with `NaN` is true. [r8nan_to_missing()] makes
+#' the `NaN` of a table's columns missing. An integer is stored as a double,
 #' and the change prints an `r8_conversion` message (`stored_as_double`);
 #' `integers = TRUE` declares the conversion, which is then made without a
 #' message.
@@ -250,7 +249,7 @@ type_position <- function(..., allow_missing = FALSE) {
 #' @param values Optional Numeric: The admitted values.
 #' @param integers Logical: If TRUE, an integer vector is a form of the value,
 #'   stored as doubles without a message.
-#' @param allow_missing Logical: If TRUE, admit the missing value, `NA_real_`, and `NaN`,
+#' @param allow_missing Logical: If TRUE, admit the missing value, `NA_real_`,
 #'   whatever the bounds and `values` are.
 #'
 #' @return An `r8_field_type`.
@@ -410,8 +409,8 @@ type_directory <- function(..., must_contain = NULL) {
 #' `type_vec(type_date())` declares a vector of dates. A `Date` of a
 #' subclass, such as `data.table`'s `IDate`, is stored as a `Date`, with a
 #' message that names the classes given (`class_dropped`). `NA` is a missing
-#' value, which `allow_missing = TRUE` admits; `NaN`, such as the `mean()` of
-#' no dates, is stored as `NA`, with a message (`stored_as_missing`).
+#' value, which `allow_missing = TRUE` admits; `NaN`, such as R's `mean()` of
+#' no dates, is refused.
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -459,8 +458,7 @@ type_date <- function(..., allow_missing = FALSE) {
 #' A `POSIXct` of a subclass, or of the classes `c("POSIXt", "POSIXct")`, is
 #' stored with the classes `c("POSIXct", "POSIXt")`, with a message that names
 #' the classes given (`class_dropped`, `class_reordered`). `NA` is a missing
-#' value, which `allow_missing = TRUE` admits; `NaN` is stored as `NA`, with a
-#' message (`stored_as_missing`).
+#' value, which `allow_missing = TRUE` admits; `NaN` is refused.
 #'
 #' A double of seconds that is not a whole number of microseconds, such as
 #' some results of `t + 0.001`, is refused with `not_microsecond`.
@@ -564,7 +562,7 @@ type_posixct_open <- function(
 #' double of whole microseconds from the civil reading 1970-01-01 00:00:00, `NA`
 #' for a missing value, which `allow_missing = TRUE` admits, from 1827-04-16
 #' 00:06:12.629505 to 2112-09-17 23:53:47.370495, the range of [type_posixct()]
-#' read as civil readings; `NaN` is stored as `NA`, with a message (`stored_as_missing`). A document
+#' read as civil readings; `NaN` is refused. A document
 #' writes it as `YYYY-MM-DDTHH:MM:SS.ffffff`, without a zone. An instant reads
 #' as a civil date-time in a zone ([r8as_civil()]), and a civil date-time as an
 #' instant in a zone ([r8as_instant()]); a `POSIXct` given for this type is
@@ -1159,7 +1157,7 @@ type_array <- function(..., type = NULL, dim = NULL) {
 #' [type_matrix()] are; the names of the `dimnames` themselves are refused, and
 #' the cached factorizations of the slot `factors` are left out.
 #'
-#' With `type = type_double(allow_missing = TRUE)`, a stored value may be `NA` or `NaN`,
+#' A stored double may be `NaN`, and with `type = type_double(allow_missing = TRUE)` `NA`,
 #' two values that equality and the hash tell apart. An entry that the matrix
 #' does not store is 0 and never missing.
 #'

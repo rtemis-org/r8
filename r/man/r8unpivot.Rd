@@ -102,7 +102,7 @@ the description where every stacked column has the same one.
 \code{drop_missing = TRUE} drops the rows whose value cells are all missing.
 A single value column then stores the form of its type that admits no
 missing cell; the value columns of several entries keep their optional
-types. \code{NaN} is a missing value.
+types. \code{NaN} is a value, whose row stays.
 }
 
 \section{Order of rows}{

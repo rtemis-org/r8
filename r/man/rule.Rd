@@ -76,16 +76,26 @@ columns. \code{pmin()} and \code{pmax()} are of the cells of a row.
 
 \section{Missing values}{
 
-A comparison with a missing cell or with \code{NaN} is missing, and \code{is.na()} is \code{TRUE}
-for both, \code{is.nan()} for \code{NaN} alone. An operation on numbers is missing where an
+A comparison with a missing cell is missing. An operation on numbers is missing where an
 operand is missing, and \code{NaN} where an operand is \code{NaN} and none is missing, or
-where it has no real value, such as \code{Inf - Inf}; a column that \code{\link[=calc]{calc()}} computes
-keeps the \code{NaN} where its type admits a missing value. \code{FALSE && NA} is false and \code{TRUE || NA}
+where it has no real value, such as \code{Inf - Inf}. \code{FALSE && NA} is false and \code{TRUE || NA}
 is true, as in R. \code{x \%in\% c(1, 2)} is missing where \code{x} is, where R gives \code{FALSE}.
 One value on the right of \code{\%in\%} is a set of one: \code{x \%in\% "a"} is \code{x \%in\% c("a")}.
 The right side is a list of constants, a vector, or a factor, and never one text: \code{==}
 compares two texts. \code{\%in\%} finds a value where \code{==} is true, so both sides are of one type.
 A check fails where the rule is false, and a filter keeps the rows where it is true.
+}
+
+\section{\code{NaN}}{
+
+R8 stores \code{NaN}, the result of a calculation such as \code{0 / 0}, apart from \code{NA}. An expression
+over a table, in \code{\link[=r8filter]{r8filter()}} and in \code{\link[=calc]{calc()}}, takes it as R does: \code{x > 0} is missing for
+\code{NaN}, \code{is.na(x)} is \code{TRUE} for \code{NA} and \code{NaN}, \code{is.nan(x)} for \code{NaN} alone, and
+\code{na.rm = TRUE} leaves out both. \code{nan_to_missing(x)} gives \code{NA} for \code{NaN}.
+
+The rule of a type is one check in every language, where \code{NaN} is a number: a comparison
+with it is false, and \code{NaN != 1} is true, so \code{rule(x > 0)} refuses \code{NaN} and holds for
+\code{NA}. \code{is.na(x)} of such a rule is \code{TRUE} for \code{NA} alone.
 }
 
 \section{Vectors}{
@@ -127,7 +137,7 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{minutes_between()}, \code{hours_between()}, \code{days_between()}, \code{years_between()},
 \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
-\code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
+\code{nan_to_missing()}, \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
 \code{as_integer()}, \code{as_double()},
 \code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},

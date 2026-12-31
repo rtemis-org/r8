@@ -591,10 +591,15 @@ fn a_block_that_its_bounds_leave_out_holds_no_row_of_a_filter() {
     for (text, expected) in cases {
         let rule = rule(text);
         for is_wide in [false, true] {
-            let blocks = x.blocks_where(&rule, 4, |k, column| {
-                let at = x.names().iter().position(|n| n == column).unwrap();
-                bounds_of(&block(k).columns()[at], is_wide)
-            });
+            let blocks = x.blocks_where(
+                &rule,
+                4,
+                |k, column| {
+                    let at = x.names().iter().position(|n| n == column).unwrap();
+                    bounds_of(&block(k).columns()[at], is_wide)
+                },
+                &Settings::default(),
+            );
             let blocks = blocks.unwrap().unwrap_or_else(|| panic!("{text}"));
             for (k, kept) in blocks.iter().enumerate() {
                 let rows = block(k).rows_where(&rule, &settings).unwrap().0;
@@ -605,7 +610,7 @@ fn a_block_that_its_bounds_leave_out_holds_no_row_of_a_filter() {
             }
         }
         // Nothing known of a block leaves none out.
-        let unknown = x.blocks_where(&rule, 4, |_, _| CellBounds::default());
+        let unknown = x.blocks_where(&rule, 4, |_, _| CellBounds::default(), &Settings::default());
         assert_eq!(unknown.unwrap(), Some(vec![true; 4]), "{text}");
     }
     // A condition that reads every row, or that can refuse one, leaves no block out.
@@ -615,10 +620,20 @@ fn a_block_that_its_bounds_leave_out_holds_no_row_of_a_filter() {
         "n > 4 && 1 / x > 2",
         "n > 4 && sqrt(x) > 2",
     ] {
-        let blocks = x.blocks_where(&rule(text), 4, |_, _| CellBounds::all_missing());
+        let blocks = x.blocks_where(
+            &rule(text),
+            4,
+            |_, _| CellBounds::all_missing(),
+            &Settings::default(),
+        );
         assert_eq!(blocks.unwrap(), None, "{text}");
     }
-    let refused = x.blocks_where(&rule("m > 4"), 4, |_, _| CellBounds::default());
+    let refused = x.blocks_where(
+        &rule("m > 4"),
+        4,
+        |_, _| CellBounds::default(),
+        &Settings::default(),
+    );
     let whole = x.filter(&rule("m > 4"), &settings);
     assert_eq!(refused.unwrap_err().code(), whole.unwrap_err().code());
 }

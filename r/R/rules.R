@@ -51,16 +51,24 @@
 #' columns. `pmin()` and `pmax()` are of the cells of a row.
 #'
 #' @section Missing values:
-#' A comparison with a missing cell or with `NaN` is missing, and `is.na()` is `TRUE`
-#' for both, `is.nan()` for `NaN` alone. An operation on numbers is missing where an
+#' A comparison with a missing cell is missing. An operation on numbers is missing where an
 #' operand is missing, and `NaN` where an operand is `NaN` and none is missing, or
-#' where it has no real value, such as `Inf - Inf`; a column that [calc()] computes
-#' keeps the `NaN` where its type admits a missing value. `FALSE && NA` is false and `TRUE || NA`
+#' where it has no real value, such as `Inf - Inf`. `FALSE && NA` is false and `TRUE || NA`
 #' is true, as in R. `x %in% c(1, 2)` is missing where `x` is, where R gives `FALSE`.
 #' One value on the right of `%in%` is a set of one: `x %in% "a"` is `x %in% c("a")`.
 #' The right side is a list of constants, a vector, or a factor, and never one text: `==`
 #' compares two texts. `%in%` finds a value where `==` is true, so both sides are of one type.
 #' A check fails where the rule is false, and a filter keeps the rows where it is true.
+#'
+#' @section `NaN`:
+#' R8 stores `NaN`, the result of a calculation such as `0 / 0`, apart from `NA`. An expression
+#' over a table, in [r8filter()] and in [calc()], takes it as R does: `x > 0` is missing for
+#' `NaN`, `is.na(x)` is `TRUE` for `NA` and `NaN`, `is.nan(x)` for `NaN` alone, and
+#' `na.rm = TRUE` leaves out both. `nan_to_missing(x)` gives `NA` for `NaN`.
+#'
+#' The rule of a type is one check in every language, where `NaN` is a number: a comparison
+#' with it is false, and `NaN != 1` is true, so `rule(x > 0)` refuses `NaN` and holds for
+#' `NA`. `is.na(x)` of such a rule is `TRUE` for `NA` alone.
 #'
 #' @section Vectors:
 #' `all(x, <condition>)` and `any(x, <condition>)` test a condition on each
@@ -96,7 +104,7 @@
 #' `minutes_between()`, `hours_between()`, `days_between()`, `years_between()`,
 #' `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
-#' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
+#' `nan_to_missing()`, `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
 #' `as_integer()`, `as_double()`,
 #' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
@@ -999,7 +1007,7 @@ each_call <- function(s) {
 #'   `NaN`, and a division of another number by 0 gives `Inf` or `-Inf`, as in R. One
 #'   message for each column counts the rows that are `NaN` and names the cause in the
 #'   first (`calculation_nan`, of the condition class `r8_cost`). A column whose type
-#'   admits no missing value refuses the `NaN`.
+#'   has a bound refuses the `NaN`.
 #' * An error in a row, such as an integer divided by `0L` with `%/%`, or a result
 #'   outside R's integers, is an `r8_value_error` that counts the rows.
 #'
@@ -1018,9 +1026,9 @@ each_call <- function(s) {
 #'
 #' * `n()`: the number of rows.
 #' * `count(cond)`: the rows where `cond` is true.
-#' * `na_count(x)`: the missing cells of `x`.
-#' * `n_distinct(x)`: the distinct values of `x`, the missing cells counted as one,
-#'   `NaN` among them.
+#' * `na_count(x)`: the missing cells of `x`, without `NaN`.
+#' * `n_distinct(x)`: the distinct values of `x`, the missing cells counted as one, and
+#'   every `NaN` as another.
 #' * `sum()`: of integers an integer, and of doubles the exact sum, rounded once.
 #' * `mean()`: that sum over the count.
 #' * `median()`: the middle value, or the mean of the two middle ones.
@@ -1046,15 +1054,18 @@ each_call <- function(s) {
 #' Missing cells:
 #'
 #' * An aggregate over a missing cell is missing, and so are `first()` and
-#'   `last()` of a missing first or last cell.
-#' * `na.rm = TRUE` leaves the missing cells out, and `na_count()` takes none. `cor()`
-#'   leaves out the rows where one of its two columns is missing or `NaN`.
+#'   `last()` of a missing first or last cell. An aggregate over a `NaN` and no missing cell
+#'   is `NaN`.
+#' * `na.rm = TRUE` leaves out the missing cells and every `NaN`, and `na_count()` takes none.
+#'   `cor()` leaves out the rows where one of its two columns has either.
 #' * `rank()` of a missing cell is missing, and that of `NaN` is `NaN`. Neither counts among
 #'   the places of the others, as with `na.last = "keep"` of R's `rank()`, so `rank()` takes
 #'   no `na.rm`.
-#' * With no cell left, `sum()`, `n_distinct()`, and `na_count()` are 0, and the
-#'   others are missing, as are `sd()` and `var()` of one cell. `cor()` is missing for
-#'   fewer than two rows, and where the numbers of a column are all equal.
+#' * With no cell left, `sum()`, `n_distinct()`, and `na_count()` are 0. `mean()`,
+#'   `median()`, `quantile()`, `sd()`, and `var()` are `NaN`, with the message
+#'   `calculation_nan`, and so are `sd()` and `var()` of one cell, and `cor()` of fewer than
+#'   two rows or of a column whose numbers are all equal. `min()`, `max()`, `first()`,
+#'   `last()`, and the median of no dates are missing.
 #'
 #' @section Typed functions:
 #' A call of a name that is no function of the dialect calls a typed function of

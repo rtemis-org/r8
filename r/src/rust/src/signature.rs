@@ -30,6 +30,7 @@ use std::sync::atomic::Ordering;
 use crate::checks::check_field_access;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
+use rtemis_r8::access::is_na_real;
 
 use crate::literal::DecodeError;
 use extendr_ffi::{
@@ -154,11 +155,11 @@ impl Test {
     fn run(&self, x: SEXP) -> c_int {
         match self {
             Test::Option(_) if is_null(x) => PASS,
-            // `NA` and `NaN` are missing values of a double.
+            // `NA` is the missing value of a double.
             Test::Option(t)
                 if matches!(**t, Test::Double(_))
                     && is_scalar(x, SEXPTYPE::REALSXP)
-                    && unsafe { *REAL(x) }.is_nan() =>
+                    && is_na_real(unsafe { *REAL(x) }) =>
             {
                 PASS
             }

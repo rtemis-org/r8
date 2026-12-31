@@ -475,6 +475,8 @@ pub fn read<'a, A: Access<'a>>(
                 .into_iter()
                 .map(|c| (c, 0))
                 .collect(),
+            nan: Vec::new(),
+            calculated_nan: 0,
         })
     });
     let unpivot = m.nested("unpivot").map(|u| UnpivotPart {

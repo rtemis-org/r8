@@ -422,7 +422,6 @@ r8read_table <- function(
       if (nominal) type_name(type) else "R8::Raven",
       "",
       table = TRUE,
-      flags = if (!nominal) "raven",
       label = file,
       attempt = "read"
     )

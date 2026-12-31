@@ -45,6 +45,7 @@ use crate::ir::closure::{ELEMENT, text_name};
 use crate::ir::logic::RESULT;
 use crate::ir::{Closure, Element, FieldPath, Logic, Operator, Spelling};
 use crate::problem::{Neutral, Notation, SUGGESTED, Syntax};
+use crate::rules::r_meaning::as_r_writes;
 use crate::rules::spelling::{self, Form};
 use rtemis_r8_parser::named_arguments;
 
@@ -56,6 +57,15 @@ pub fn text(e: &Logic) -> String {
 /// The text of `e` in the syntax `s`.
 pub fn text_in(e: &Logic, s: &dyn Syntax) -> String {
     Writer::new(s, false).write(e)
+}
+
+/// [`text_in`] of an expression of a call, as the host's user writes it: in R, without the
+/// `nan_to_missing()` that states R's meaning of a `NaN` ([`super::r_meaning`]).
+pub(crate) fn call_text_in(e: &Logic, s: &dyn Syntax) -> String {
+    match s.notation() {
+        Notation::R => text_in(&as_r_writes(e), s),
+        _ => text_in(e, s),
+    }
 }
 
 /// The most display columns of a text within an expression that a message writes.

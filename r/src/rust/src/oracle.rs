@@ -213,20 +213,8 @@ fn r8_representation(x: Robj) -> &'static str {
     }
 }
 
-/// The elements of vectors of doubles that R8 has read for a `NaN` that a type stores
-/// as `NA`, since the last call, which clears the count.
-///
-/// @return Integer: The number of elements.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_nan_cells_read() -> i32 {
-    crate::rview::NAN_CELLS_READ.with(|c| c.replace(0)) as i32
-}
-
 extendr_module! {
     mod oracle;
-    fn r8_nan_cells_read;
     fn r8_representation;
     fn r8_any_value;
     fn r8_new_value_json;

@@ -259,6 +259,25 @@ impl Form {
         Form::problem("na_value", present, Some(found))
     }
 
+    /// `ty -> Form`: the problem of a `NaN` that a host gives for a value of the type `ty`,
+    /// `not_integer` for a whole number and `nan_value` for a date or a date-time, whose
+    /// storage holds no `NaN`. `None` for a type that no host writes as a double, and for
+    /// a double, whose bounds alone refuse a `NaN`.
+    pub fn nan(ty: &crate::ir::FieldType) -> Option<Self> {
+        use crate::ir::FieldType as F;
+        use crate::problem::ValueKind as K;
+        let kind = match ty.present() {
+            F::Integer(_) | F::Position => return Some(not_integer(f64::NAN)),
+            F::Date => K::Date,
+            F::CivilDatetime => K::CIVIL_DATETIME,
+            t if t.is_posixct() => K::DATETIME,
+            _ => return None,
+        };
+        let problem = Problem::Kind { kind, form: None };
+        let found = crate::rules::Shown::number(f64::NAN);
+        Some(Form::problem("nan_value", problem, Some(found)))
+    }
+
     /// The message in the host-neutral syntax: the text of a problem stated
     /// as text, the sentence of its parts otherwise.
     pub fn message(&self) -> Cow<'_, str> {
@@ -3593,6 +3612,23 @@ mod tests {
     use serde_json::{Map, Value};
 
     use super::*;
+
+    #[test]
+    fn a_nan_is_a_double_and_no_integer_or_date() {
+        use crate::ir::FieldType;
+        let refused = |kind: &str| {
+            let ty: FieldType = crate::ir::json::test_support::from_value(
+                serde_json::json!({"kind": kind}),
+                &crate::rules::NoLookup,
+            )
+            .unwrap();
+            Form::nan(&ty).map(|f| f.code.to_string())
+        };
+        assert_eq!(refused("double"), None);
+        assert_eq!(refused("integer").as_deref(), Some("not_integer"));
+        assert_eq!(refused("date").as_deref(), Some("nan_value"));
+        assert_eq!(refused("civil_datetime").as_deref(), Some("nan_value"));
+    }
 
     /// Every count of whole microseconds in the range survives the round trip
     /// through seconds, including those whose product `s * 1e6` rounds to a

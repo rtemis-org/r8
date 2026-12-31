@@ -38,6 +38,7 @@ reference:
   - r8set
   - r8set_levels
   - r8rename_levels
+  - r8nan_to_missing
   - table_cells
   - r8sort
   - r8deduplicate

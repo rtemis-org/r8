@@ -258,83 +258,55 @@ test_that("class_dropped: a raven of data.table's dates states the class it drop
   expect_identical(x$seen, as.Date(c(20456, 20458)))
 })
 
-# A NaN of each kind of time, and a value of the kind: the type without missing
-# values, the NaN, the value, and the type with missing values.
+# A NaN of each kind of time, and a value of the kind, with its type.
 nan_times <- function() {
   list(
     list(
-      type_date(),
+      type_date(allow_missing = TRUE),
       as.Date(NaN),
-      as.Date("2020-01-01"),
-      type_date(allow_missing = TRUE)
+      as.Date("2020-01-01")
     ),
     list(
-      type_posixct(zone = "UTC"),
+      type_posixct(zone = "UTC", allow_missing = TRUE),
       .POSIXct(NaN, tz = "UTC"),
-      .POSIXct(0, tz = "UTC"),
-      type_posixct(zone = "UTC", allow_missing = TRUE)
+      .POSIXct(0, tz = "UTC")
     ),
     list(
-      type_civil_datetime(),
+      type_civil_datetime(allow_missing = TRUE),
       structure(NaN, class = "r8_civil_datetime"),
-      structure(0, class = "r8_civil_datetime"),
-      type_civil_datetime(allow_missing = TRUE)
+      structure(0, class = "r8_civil_datetime")
     )
   )
 }
 
-test_that("stored_as_missing: NaN in a date, a date-time, or a civil date-time", {
+test_that("nan_value: NaN is no date, date-time, or civil date-time", {
   cases <- nan_times()
   for (i in seq_along(cases)) {
-    type <- cases[[i]][[4L]]
-    nan <- cases[[i]][[2L]]
-    ok <- cases[[i]][[3L]]
-    na <- NA_real_
-    attributes(na) <- attributes(nan)
-    fields <- field_paths(paste0("ep20", i), type, nan, ok)
-    columns <- column_paths(paste0("ep20", i), type, nan, ok)
-    expect_paths(fields, fields_expect("stored_as_missing"), na)
-    expect_paths(columns, columns_expect("stored_as_missing"), na)
-    for (o in c(fields, columns)) {
-      expect_false(is.nan(unclass(o$value)))
-    }
-    # The vector given stays as it is.
-    expect_true(is.nan(unclass(nan)))
-    # A type without missing values refuses it as it refuses `NA`.
+    given <- c(list(paste0("ep20", i)), cases[[i]])
     expect_paths(
-      field_paths(paste0("ep75", i), cases[[i]][[1L]], nan, ok),
-      fields_expect("refused:na_value")
+      do.call(field_paths, given),
+      fields_expect("refused:nan_value")
     )
     expect_paths(
-      column_paths(paste0("ep75", i), cases[[i]][[1L]], nan, ok),
-      columns_expect("refused:missing_value")
+      do.call(column_paths, given),
+      columns_expect("refused:nan_value")
     )
   }
 })
 
-test_that("a NaN date is NA in a cell, a map, a bind, and the files", {
+test_that("a NaN date is refused in a cell, a map, and a vector, and an NA is stored", {
   dates <- as.Date(c(0, NaN, NA))
-  stored <- as.Date(c(0, NA, NA))
-  is_stored <- function(x) {
-    expect_identical(x, stored)
-    expect_false(any(is.nan(unclass(x))))
-  }
-  expect_message(
-    r <- r8to_raven(data.frame(seen = dates)),
-    "`seen`: a NaN stored as missing [stored_as_missing]",
-    fixed = TRUE,
-    class = "r8_conversion"
+  e <- expect_error(
+    r8to_raven(data.frame(seen = dates)),
+    class = "r8_error_value_problems"
   )
-  is_stored(r$seen)
-  expect_identical(is.nan(unclass(dates)), c(FALSE, TRUE, FALSE))
+  expect_match(conditionMessage(e), "row 2", fixed = TRUE)
+  r <- r8to_raven(data.frame(seen = dates[-2L]))
+  expect_identical(r$seen, as.Date(c(0, NA)))
   cell <- r
   got <- outcome(cell[1L, "seen"] <- as.Date(NaN))
-  expect_identical(got$changes, "stored_as_missing")
-  expect_identical(cell$seen, as.Date(c(NA, NA, NA)))
-  expect_false(any(is.nan(unclass(cell$seen))))
-  bound <- rbind(r, r)
-  expect_identical(bound$seen, c(stored, stored))
-  expect_false(any(is.nan(unclass(bound$seen))))
+  expect_identical(got$refused, "nan_value")
+  expect_identical(cell$seen, r$seen)
 
   M <- declare_in(
     "ep76",
@@ -346,54 +318,23 @@ test_that("a NaN date is NA in a cell, a map, a bind, and the files", {
       )
     )
   )
-  got <- outcome(M(at = c(a = as.Date(0), b = as.Date(NaN)), seen = dates))
-  expect_identical(unique(got$changes), "stored_as_missing")
-  m <- got$value
-  expect_true(is.na(m$at[["b"]]))
-  expect_false(is.nan(unclass(m$at[["b"]])))
-  is_stored(m$seen)
-  rds <- tempfile(fileext = ".rds")
-  r8d <- tempfile(fileext = ".r8d")
-  on.exit(unlink(c(rds, r8d)))
-  r8write_rds(r, rds, verbosity = 0L)
-  is_stored(r8read_rds(rds)$seen)
-  r8write(m, r8d, verbosity = 0L)
-  is_stored(r8read(r8d, verbosity = 0L)$seen)
+  at <- c(a = as.Date(0), b = as.Date(NaN))
+  got <- outcome(M(at = at, seen = dates))
+  expect_identical(unique(got$refused), "nan_value")
+  m <- M(at = replace(at, 2L, NA), seen = dates[-2L])
+  expect_identical(m$at[["b"]], as.Date(NA))
 })
 
-test_that("stored_as_missing: a NaN given for an integer that can be missing", {
+test_that("not_integer: NaN is no integer, also of a type with missing values", {
   type <- type_integer(allow_missing = TRUE)
   expect_paths(
     field_paths("ep71", type, NaN, 1L),
-    fields_expect("stored_as_missing"),
-    NA_integer_
-  )
-  # A column counts the double's storage as well, which the paths that name the
-  # type leave unsaid.
-  both <- c("stored_as_missing", "stored_as_integer")
-  got <- column_paths("ep71", type, NaN, 1L)
-  for (path in names(got)) {
-    lax <- !path %in% c("r8convert", "r8to_raven")
-    expect_identical(got[[path]]$refused, character(), info = path)
-    expect_identical(
-      got[[path]]$changes,
-      if (lax) both else "stored_as_missing",
-      info = path
-    )
-    expect_identical(got[[path]]$value, NA_integer_, info = path)
-  }
-  # Without `allow_missing = TRUE`, a NaN is refused as `NA` is.
-  expect_paths(
-    field_paths("ep72", type_integer(), NaN, 1L),
-    fields_expect("refused:na_value")
+    fields_expect("refused:not_integer")
   )
   expect_paths(
-    column_paths("ep72", type_integer(), NaN, 1L),
-    columns_expect("refused:missing_value")
+    column_paths("ep71", type, NaN, 1L),
+    columns_expect("refused:not_integer")
   )
-})
-
-test_that("stored_as_missing: the message counts the NaN and not the NA", {
   Visit <- declare_in(
     "ep73",
     new_struct(
@@ -404,17 +345,32 @@ test_that("stored_as_missing: the message counts the NaN and not the NA", {
       )
     )
   )
-  n <- c(1, NaN, NA, NaN)
-  expect_message(
-    x <- Visit(n = n, at = c(1L, 2L)),
-    "2 NaN values stored as missing",
-    fixed = TRUE,
-    class = "r8_conversion"
+  got <- outcome(Visit(n = c(1, NaN, NA, NaN), at = c(NaN, 2)))
+  expect_identical(unique(got$refused), "not_integer")
+  x <- converted(Visit(n = c(1, NA), at = c(NA, 2)))
+  expect_identical(x$n, c(1L, NA))
+})
+
+test_that("a NaN given for a double is stored on each path, and a bound refuses it", {
+  expect_paths(
+    field_paths("ep72", type_double(), NaN, 1),
+    fields_expect("silent"),
+    NaN
   )
-  expect_identical(x$n, c(1L, NA, NA, NA))
-  got <- outcome(r8conform(list(n = n, at = c(NaN, 2)), Visit))
-  expect_identical(got$changes, rep("stored_as_missing", 2L))
-  expect_identical(got$value$at, c(NA, 2L))
+  expect_paths(
+    column_paths("ep72", type_double(), NaN, 1),
+    columns_expect("silent"),
+    NaN
+  )
+  bounded <- type_double(min = 0, allow_missing = TRUE)
+  expect_paths(
+    field_paths("ep74", bounded, NaN, 1),
+    fields_expect("refused:nan_value")
+  )
+  expect_paths(
+    column_paths("ep74", bounded, NaN, 1),
+    columns_expect("refused:nan_value")
+  )
 })
 
 test_that("missing_value: a missing cell of a factor type without `allow_missing = TRUE`", {

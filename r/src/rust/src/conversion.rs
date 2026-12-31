@@ -70,6 +70,7 @@ use rtemis_r8::table::facts_dropped::FactsDropped;
 use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::table::join::{DefaultKeys, JoinMessages, MissingEndpoints, SortMemory};
 use rtemis_r8::table::levels::LevelsRemoved;
+use rtemis_r8::table::nan_to_missing::NanMadeMissing;
 use rtemis_r8::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use rtemis_r8::table::reshape::unpivot::{UniqueNotKept, UnpivotTypes};
 use rtemis_r8::table::summaries;
@@ -199,7 +200,8 @@ impl RulesNote {
 /// (`convert_replaced`), the unique columns that an unpivot takes apart
 /// (`unique_not_kept`), the type that a selection leaves (`type_changed`),
 /// the facts of columns that a write of whole columns drops (`facts_dropped`), or the
-/// levels that a call removes from a column (`levels_removed`).
+/// levels that a call removes from a column (`levels_removed`), or the `NaN` that a call
+/// makes missing (`nan_made_missing`).
 enum TypesNote {
     /// The types that a join's result changes.
     Join(JoinTypes),
@@ -218,6 +220,8 @@ enum TypesNote {
     Facts(FactsDropped),
     /// The levels without cells that a call removes from a column.
     Levels(LevelsRemoved),
+    /// The `NaN` of columns that a call makes missing.
+    Nan(NanMadeMissing),
 }
 
 impl TypesNote {
@@ -233,6 +237,7 @@ impl TypesNote {
             TypesNote::Changed(t) => Some(t.record(s)),
             TypesNote::Facts(f) => f.record(s),
             TypesNote::Levels(l) => Some(l.record(s)),
+            TypesNote::Nan(n) => Some(n.record(s)),
         }
     }
 }
@@ -588,6 +593,15 @@ pub(crate) fn note_levels_removed(l: LevelsRemoved) {
         return;
     }
     OWN.with(|p| p.borrow_mut().notes.remarked = Some(TypesNote::Levels(l)));
+}
+
+/// Notes the `NaN` that `r8nan_to_missing()` makes missing, for the call's message of the
+/// kind `types` (`nan_made_missing`), as [`note_levels_removed()`] notes levels.
+pub(crate) fn note_nan_made_missing(n: NanMadeMissing) {
+    if MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    OWN.with(|p| p.borrow_mut().notes.remarked = Some(TypesNote::Nan(n)));
 }
 
 /// Notes an argument given as the bare name of a column, whose variable names other

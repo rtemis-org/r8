@@ -332,17 +332,15 @@ test_that("a write states the file, what it holds, the format, and the size, and
   )
 })
 
-test_that("a NaN of a civil date-time column is a missing cell of the file", {
+test_that("a file keeps the missing cell of a civil date-time column, and NaN and NA of doubles", {
   file <- tempfile(fileext = ".r8d")
   on.exit(unlink(file), add = TRUE)
-  r <- suppressMessages(r8to_raven(data.frame(
-    t = structure(c(0, NaN), class = "r8_civil_datetime")
-  )))
+  t <- structure(c(0, 1, NA), class = "r8_civil_datetime")
+  r <- r8to_raven(data.frame(t = t, v = c(1, NaN, NA)))
   r8write(r, file, verbosity = 0L)
-  expect_identical(
-    r8read(file, verbosity = 0L)$t,
-    structure(c(0, NA), class = "r8_civil_datetime")
-  )
+  read <- r8read(file, verbosity = 0L)
+  expect_identical(read$t, t)
+  expect_identical(read$v, r$v)
 })
 
 test_that("a file of a value that its declarations refuse is refused with the problems at their rows", {

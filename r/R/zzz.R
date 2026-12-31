@@ -144,9 +144,9 @@ r8partial_cmp <- NULL
 #' the table lacks is dropped, which a message states (`rules_dropped`).
 #'
 #' A column of any other value takes the type of its R vector, which admits a
-#' missing value, `NaN` among them. A factor's type holds its levels, in their
+#' missing value. A factor's type holds its levels, in their
 #' order, and its ordered flag; a date-time's type holds its zone, or an unset
-#' zone; and the type of doubles admits `Inf`.
+#' zone; and the type of doubles admits `NaN` and `Inf`.
 #'
 #' `types` gives a column another column type, such as `type_double(allow_missing = TRUE)`,
 #' which refuses `Inf`, or `type_factor_open()`, a factor of any levels.

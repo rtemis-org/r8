@@ -58,6 +58,9 @@ test_that("R summarizes and maps the tables of the corpus as the crate does", {
           next
         }
         report$start(paste0("summarize/", file), case)
+        if (report$skip_listed()) {
+          next
+        }
         id <- case[["id"]]
         x <- corpus_value(case[["input"]], case[["type"]], versions)
         by <- as.character(unlist(case[["options"]][["by"]]))
@@ -353,11 +356,10 @@ test_that("a summary without keys is one row, also of no rows", {
   expect_identical(s$high, NA_integer_)
   expect_identical(s$high_present, 3L)
   none <- x[integer(), ]
-  z <- r8summarize(
-    none,
-    list(n = calc(n()), w = calc(sum(weight)), m = calc(mean(weight)))
-  )
-  expect_identical(c(z$n, z$w, z$m), c(0, 0, NA))
+  # The mean of no numbers is NaN, with a message, and their largest is missing.
+  sums <- calcs(n = n(), w = sum(weight), m = mean(weight), top = max(weight))
+  z <- computed_nan(r8summarize(none, sums))
+  expect_identical(c(z$n, z$w, z$m, z$top), c(0, 0, NaN, NA))
   expect_identical(
     nrow(r8summarize(none, list(n = calc(n())), by = "ward")),
     0L
@@ -441,8 +443,9 @@ test_that("the median, quantile, sd, and var of a column are those of an express
     sr = sd(v + 0, na.rm = TRUE),
     wr = var(v + 0, na.rm = TRUE)
   )
-  a <- r8summarize(x, of_column, by = "k")
-  b <- r8summarize(x, of_expression, by = "k")
+  # The spread of the one number of group 4 is NaN.
+  a <- computed_nan(r8summarize(x, of_column, by = "k"))
+  b <- computed_nan(r8summarize(x, of_expression, by = "k"))
   for (n in c("m", "q", "s", "w", "mr", "qr", "sr", "wr")) {
     expect_identical(a[[n]], b[[n]])
   }
@@ -450,7 +453,7 @@ test_that("the median, quantile, sd, and var of a column are those of an express
   # NaN; na.rm leaves both out.
   expect_identical(a$m, c(NA, NaN, 8, NA))
   expect_identical(a$mr, c(2, 5, 8, 2))
-  expect_identical(a$sr, c(sqrt(2), sqrt(2), 1, NA))
+  expect_identical(a$sr, c(sqrt(2), sqrt(2), 1, NaN))
   whole <- r8summarize(x, of_column)
   expect_identical(whole$m, NA_real_)
   expect_identical(whole$mr, stats::median(c(1, 3, 4, 6, 7, 8, 9, 2)))
@@ -1258,27 +1261,28 @@ test_that("a computed field takes calc()", {
   )
 })
 
-test_that("a key of NaN is of the group of the missing cells, after the numbers", {
+test_that("a key of NaN is a group of its own, after the numbers and before the missing cells", {
   x <- r8to_raven(
     data.frame(k = c(1, NaN, NA, NaN, -0, 0), v = c(1, 2, 3, 4, 5, 6))
   )
   sums <- list(n = calc(n()), total = calc(sum(v)))
   s <- r8summarize(x, sums, by = "k")
-  expect_identical(s$n, c(2L, 1L, 3L))
-  expect_identical(s$total, c(11, 1, 9))
-  # The group of 0 and -0 shows 0; that of NaN and NA shows NA.
+  expect_identical(s$n, c(2L, 1L, 2L, 1L))
+  expect_identical(s$total, c(11, 1, 6, 3))
+  # The group of 0 and -0 shows 0.
   expect_identical(1 / s$k[[1L]], Inf)
   expect_identical(s$k[[2L]], 1)
-  expect_true(is.na(s$k[[3L]]) && !is.nan(s$k[[3L]]))
+  expect_identical(is.nan(s$k), c(FALSE, FALSE, TRUE, FALSE))
+  expect_identical(is.na(s$k), c(FALSE, FALSE, TRUE, TRUE))
   expect_true(r8equal(s, r8summarize(x[6:1, ], sums, by = "k")))
   # The groups of r8set() and r8map() are the same.
   expect_identical(
     r8set(x, list(g = calc(sum(v))), by = "k")$g,
-    c(1, 9, 9, 9, 11, 11)
+    c(1, 6, 3, 6, 11, 11)
   )
   expect_identical(
     r8map(x, calc(sum(each("v"))), by = "k")$v,
-    c(11, 1, 9)
+    c(11, 1, 6, 3)
   )
 })
 
@@ -1681,18 +1685,18 @@ test_that("a column of numbers computed on several threads is the column of one 
     "in 2 of 300,000 rows, first in row 70,000",
     fixed = TRUE
   )
-  # A column whose type admits no missing value refuses the NaN by its cause.
+  # A column whose type has a bound refuses the NaN by its cause.
   e <- refuses(
-    r8set(z, list(q = calc(w / d, type = type_double()))),
+    r8set(z, list(q = calc(w / d, type = type_double(min = 0)))),
     "expression_no_value"
   )
   expect_match(
     conditionMessage(e),
-    "`q` must have a value in every row, and it is NaN in 2 of 300,000 rows",
+    "`q` must be at least 0 in every row, and it is NaN in 2 of 300,000 rows",
     fixed = TRUE
   )
   y <- expect_message(
-    r8set(z, list(q = calc(w / d, type = type_double(allow_missing = TRUE)))),
+    r8set(z, list(q = calc(w / d, type = type_double()))),
     class = "r8_info_calculation_nan"
   )
   # Infinities, which a computed column admits, found by any thread.

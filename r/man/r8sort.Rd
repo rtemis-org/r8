@@ -33,8 +33,8 @@ A value of the type of \code{x}.
 \description{
 Rows in the order of one or more columns: numbers, dates, date-times, and
 civil date-times by value, logicals from \code{FALSE}, strings by the code points of their characters, as in
-every host and locale, and factors by their levels. Missing cells, \code{NaN} among them, come
-last, also in a column that descends. Rows that are equal in every column of \code{by}
+every host and locale, and factors by their levels. \code{NaN} comes
+after every other number and missing cells last, also in a column that descends. Rows that are equal in every column of \code{by}
 stay in the order they are in.
 }
 \section{Names of columns}{

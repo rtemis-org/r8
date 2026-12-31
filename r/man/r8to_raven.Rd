@@ -92,9 +92,9 @@ become the raven's own. \code{types} and \code{rules} then change them; a unique
 the table lacks is dropped, which a message states (\code{rules_dropped}).
 
 A column of any other value takes the type of its R vector, which admits a
-missing value, \code{NaN} among them. A factor's type holds its levels, in their
+missing value. A factor's type holds its levels, in their
 order, and its ordered flag; a date-time's type holds its zone, or an unset
-zone; and the type of doubles admits \code{Inf}.
+zone; and the type of doubles admits \code{NaN} and \code{Inf}.
 
 \code{types} gives a column another column type, such as \code{type_double(allow_missing = TRUE)},
 which refuses \code{Inf}, or \code{type_factor_open()}, a factor of any levels.

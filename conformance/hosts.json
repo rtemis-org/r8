@@ -170,6 +170,7 @@
             "rename",
             "set_levels",
             "rename_levels",
+            "nan_to_missing",
             "bind",
             "convert",
             "summarize",
@@ -180,6 +181,12 @@
             "declared_again"
           ],
           "skips": {
+            "summarize/rank:ranks-by-group": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
+            "summarize/rank:ranks-of-the-table": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
+            "summarize/rank:numbers-of-the-rows": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
+            "summarize/summarize:nan-in-a-group": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
+            "summarize/summarize:n-unique-of-nan": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
+            "summarize/summarize:nan-of-aggregates": "`is.na()` and `na.rm = TRUE` take a NaN as missing in R, and the case states the result of `is_missing()` and `skip_missing = true` in r8",
             "declare/constant-types:one-in-a-vector": "R holds one value and a vector of one value as one object, whose type is that of the case `double`",
             "r8d/descriptor:describe-dates-of-integers": "R holds a date as a double, and the case's dates are stored as integers",
             "r8d/descriptor:an-open-factor-of-no-levels": "R refuses an open factor of no levels when it builds a table (factor_no_levels), so R holds no value of the case",

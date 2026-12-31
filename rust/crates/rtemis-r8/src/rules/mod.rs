@@ -59,6 +59,7 @@ pub mod parallel;
 pub(crate) mod parse;
 pub(crate) mod parse_fault;
 pub(crate) mod parsed;
+mod r_meaning;
 pub mod read;
 mod read_text;
 mod rewrite;

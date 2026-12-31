@@ -117,6 +117,16 @@ fn never_fails(e: &Expr) -> bool {
     }
 }
 
+/// The column whose cell `e` is, or whose cell it is with a missing value for `NaN`: a
+/// comparison of the second is missing for `NaN`, and otherwise that of the cell.
+fn cell_of(e: &Expr) -> Option<usize> {
+    match e {
+        Expr::Cell(k) => Some(*k),
+        Expr::Op(Op::NanToMissing, xs) => cell_of(&xs[0]),
+        _ => None,
+    }
+}
+
 /// The bounds of a block, by the places of the columns that a condition reads.
 struct Block<'a> {
     cells: &'a [Cell],
@@ -167,10 +177,13 @@ impl Block<'_> {
                         no: a.no && b.no,
                     })
                 }
-                (op, [Expr::Cell(k), Expr::Lit(x)]) => self.compared(*op, *k, x),
-                (op, [Expr::Lit(x), Expr::Cell(k)]) => match turned(*op) {
-                    Some(op) => self.compared(op, *k, x),
+                (op, [e, Expr::Lit(x)]) => match cell_of(e) {
+                    Some(k) => self.compared(*op, k, x),
                     None => Answers::EITHER,
+                },
+                (op, [Expr::Lit(x), e]) => match (turned(*op), cell_of(e)) {
+                    (Some(op), Some(k)) => self.compared(op, k, x),
+                    _ => Answers::EITHER,
                 },
                 _ => Answers::EITHER,
             },

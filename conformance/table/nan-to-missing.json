@@ -93,7 +93,8 @@
       "options": {
         "columns": [
           "crp"
-        ]
+        ],
+        "syntax": "R"
       },
       "expect": {
         "value": {
@@ -190,7 +191,9 @@
           }
         }
       },
-      "options": {},
+      "options": {
+        "syntax": "R"
+      },
       "expect": {
         "value": {
           "type": "R8::Raven",
@@ -332,7 +335,8 @@
       "options": {
         "columns": [
           "site"
-        ]
+        ],
+        "syntax": "R"
       },
       "expect": {
         "refused": {
@@ -340,7 +344,9 @@
           "headline": "`columns` must name columns of numbers, not `site`, a character column.",
           "suggestions": [
             "leave `site` out of `columns`, since only a column of doubles can hold NaN"
-          ]
+          ],
+          "expected": "columns of numbers",
+          "received": "`site`, a character column"
         }
       }
     },
@@ -360,12 +366,17 @@
           null
         ]
       },
-      "options": {},
+      "options": {
+        "syntax": "R"
+      },
       "expect": {
         "refused": {
           "code": "value_problems",
           "headline": "`tab::Labs` has 1 invalid value in 1 column.",
-          "suggestions": []
+          "suggestions": [
+            "admit a missing value with `allow_missing = TRUE` in the type"
+          ],
+          "detail": "  `crp`: 1 `NA` value at row 2 [missing_value]\n    Expected: a number in every row, as type_double() requires\n    Received: NA"
         }
       }
     },
@@ -383,7 +394,9 @@
           "NaN"
         ]
       },
-      "options": {},
+      "options": {
+        "syntax": "R"
+      },
       "expect": {
         "value": {
           "type": "tab::Labs",

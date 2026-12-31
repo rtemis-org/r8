@@ -88,7 +88,7 @@ of a factor is its label.
 \code{NaN}, and a division of another number by 0 gives \code{Inf} or \code{-Inf}, as in R. One
 message for each column counts the rows that are \code{NaN} and names the cause in the
 first (\code{calculation_nan}, of the condition class \code{r8_cost}). A column whose type
-admits no missing value refuses the \code{NaN}.
+has a bound refuses the \code{NaN}.
 \item An error in a row, such as an integer divided by \code{0L} with \code{\%/\%}, or a result
 outside R's integers, is an \code{r8_value_error} that counts the rows.
 }
@@ -111,9 +111,9 @@ with \code{by}.
 \itemize{
 \item \code{n()}: the number of rows.
 \item \code{count(cond)}: the rows where \code{cond} is true.
-\item \code{na_count(x)}: the missing cells of \code{x}.
-\item \code{n_distinct(x)}: the distinct values of \code{x}, the missing cells counted as one,
-\code{NaN} among them.
+\item \code{na_count(x)}: the missing cells of \code{x}, without \code{NaN}.
+\item \code{n_distinct(x)}: the distinct values of \code{x}, the missing cells counted as one, and
+every \code{NaN} as another.
 \item \code{sum()}: of integers an integer, and of doubles the exact sum, rounded once.
 \item \code{mean()}: that sum over the count.
 \item \code{median()}: the middle value, or the mean of the two middle ones.
@@ -140,15 +140,18 @@ column's kind.
 Missing cells:
 \itemize{
 \item An aggregate over a missing cell is missing, and so are \code{first()} and
-\code{last()} of a missing first or last cell.
-\item \code{na.rm = TRUE} leaves the missing cells out, and \code{na_count()} takes none. \code{cor()}
-leaves out the rows where one of its two columns is missing or \code{NaN}.
+\code{last()} of a missing first or last cell. An aggregate over a \code{NaN} and no missing cell
+is \code{NaN}.
+\item \code{na.rm = TRUE} leaves out the missing cells and every \code{NaN}, and \code{na_count()} takes none.
+\code{cor()} leaves out the rows where one of its two columns has either.
 \item \code{rank()} of a missing cell is missing, and that of \code{NaN} is \code{NaN}. Neither counts among
 the places of the others, as with \code{na.last = "keep"} of R's \code{rank()}, so \code{rank()} takes
 no \code{na.rm}.
-\item With no cell left, \code{sum()}, \code{n_distinct()}, and \code{na_count()} are 0, and the
-others are missing, as are \code{sd()} and \code{var()} of one cell. \code{cor()} is missing for
-fewer than two rows, and where the numbers of a column are all equal.
+\item With no cell left, \code{sum()}, \code{n_distinct()}, and \code{na_count()} are 0. \code{mean()},
+\code{median()}, \code{quantile()}, \code{sd()}, and \code{var()} are \code{NaN}, with the message
+\code{calculation_nan}, and so are \code{sd()} and \code{var()} of one cell, and \code{cor()} of fewer than
+two rows or of a column whose numbers are all equal. \code{min()}, \code{max()}, \code{first()},
+\code{last()}, and the median of no dates are missing.
 }
 }
 
