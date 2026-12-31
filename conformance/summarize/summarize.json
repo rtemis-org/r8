@@ -969,7 +969,498 @@
           }
         }
       }
+    },    {
+      "id": "an-aggregate-read-twice",
+      "description": "`coalesce` and `is_finite` of an aggregate, before and between others: each other aggregate keeps its own value. The mean of `sbp`, which holds missing cells, is missing.",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "after",
+            "expr": {
+              "+": [
+                {
+                  "coalesce": [
+                    {
+                      "mean": [
+                        {
+                          "val": [
+                            "sbp"
+                          ]
+                        }
+                      ]
+                    },
+                    0.0
+                  ]
+                },
+                {
+                  "max": [
+                    {
+                      "na_rm": [
+                        {
+                          "val": [
+                            "sbp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "between",
+            "expr": {
+              "+": [
+                {
+                  "+": [
+                    {
+                      "min": [
+                        {
+                          "na_rm": [
+                            {
+                              "val": [
+                                "sbp"
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "coalesce": [
+                        {
+                          "mean": [
+                            {
+                              "val": [
+                                "sbp"
+                              ]
+                            }
+                          ]
+                        },
+                        0.0
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "max": [
+                    {
+                      "na_rm": [
+                        {
+                          "val": [
+                            "sbp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "finite",
+            "expr": {
+              "if": [
+                {
+                  "is_finite": [
+                    {
+                      "mean": [
+                        {
+                          "val": [
+                            "sbp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "max": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "min": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "types": {
+          "after": "double [-Inf, Inf], NaN, or null",
+          "between": "double [-Inf, Inf], NaN, or null",
+          "finite": "integer or null"
+        },
+        "columns": {
+          "after": {
+            "kind": "double",
+            "cells": [
+              160.0
+            ],
+            "unit": "mmHg"
+          },
+          "between": {
+            "kind": "double",
+            "cells": [
+              278.0
+            ],
+            "unit": "mmHg"
+          },
+          "finite": {
+            "kind": "integer",
+            "cells": [
+              35
+            ],
+            "unit": "year"
+          }
+        }
+      }
     },
+    {
+      "id": "an-aggregate-read-twice-by-group",
+      "description": "The same aggregates in groups: the mean of `sbp` is 142.75 for \"F\", and missing for \"M\".",
+      "op": "summarize",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "by": [
+          "sex"
+        ],
+        "entries": [
+          {
+            "name": "after",
+            "expr": {
+              "+": [
+                {
+                  "coalesce": [
+                    {
+                      "mean": [
+                        {
+                          "val": [
+                            "sbp"
+                          ]
+                        }
+                      ]
+                    },
+                    0.0
+                  ]
+                },
+                {
+                  "max": [
+                    {
+                      "na_rm": [
+                        {
+                          "val": [
+                            "sbp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "between",
+            "expr": {
+              "+": [
+                {
+                  "+": [
+                    {
+                      "min": [
+                        {
+                          "na_rm": [
+                            {
+                              "val": [
+                                "sbp"
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "coalesce": [
+                        {
+                          "mean": [
+                            {
+                              "val": [
+                                "sbp"
+                              ]
+                            }
+                          ]
+                        },
+                        0.0
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "max": [
+                    {
+                      "na_rm": [
+                        {
+                          "val": [
+                            "sbp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "finite",
+            "expr": {
+              "if": [
+                {
+                  "is_finite": [
+                    {
+                      "mean": [
+                        {
+                          "val": [
+                            "sbp"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "max": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "min": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "keys": {
+          "sex": {
+            "cells": [
+              "F",
+              "M"
+            ]
+          }
+        },
+        "types": {
+          "sex": "character",
+          "after": "double [-Inf, Inf], NaN, or null",
+          "between": "double [-Inf, Inf], NaN, or null",
+          "finite": "integer or null"
+        },
+        "first": [
+          0,
+          1
+        ],
+        "columns": {
+          "after": {
+            "kind": "double",
+            "cells": [
+              302.75,
+              128.0
+            ],
+            "unit": "mmHg"
+          },
+          "between": {
+            "kind": "double",
+            "cells": [
+              420.75,
+              250.0
+            ],
+            "unit": "mmHg"
+          },
+          "finite": {
+            "kind": "integer",
+            "cells": [
+              82,
+              35
+            ],
+            "unit": "year"
+          }
+        }
+      }
+    },
+
     {
       "id": "summary-of-no-rows",
       "description": "A table of no rows without keys gives one row: `n()` and `sum()` are 0, a mean is missing; with keys, no row.",

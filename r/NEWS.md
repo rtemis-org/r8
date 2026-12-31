@@ -1,3 +1,7 @@
+# R8 0.7.4
+
+- `r8summarize()`, `r8set()`, `r8pivot()`, `r8filter()`, and `calc()` give the right value where `coalesce()` or `is.finite()` reads an aggregate and another aggregate stands in the same expression, as in `coalesce(mean(x), 0) + sd(y)`. R8 0.7.3 and earlier versions gave a later aggregate the value of an earlier one, without a message: check each result of such an expression.
+
 # R8 0.7.3
 
 - `r8update()` refuses a table with a column in another unit than the one that the type states for it (`unit_differs`). R8 0.7.2 gave the column of a unit that `r8set()` stated, such as `mg`, the declared one, such as `g`, with its numbers unchanged.
