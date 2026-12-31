@@ -2356,6 +2356,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             &calc::NoFunctions,
             None,
             None,
+            false,
             &mut |_, _, _| {},
         )
     }
@@ -2365,7 +2366,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// holds from it and the minimum and the maximum of a column that
     /// `extremes` holds from it, giving `done` the place `at` of each aggregate and call
     /// among the rule's, the time it started, and whether it gave a
-    /// value, as each ends.
+    /// value, as each ends. Where `of_no_rows`, each group is a cell without rows, in which
+    /// a mean, a spread, and a correlation are missing, also for an aggregate that reads one.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn with_functions(
         of: &Rows,
@@ -2376,6 +2378,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         functions: &dyn Functions,
         batch: Option<&SumBatch<'a>>,
         extremes: Option<&ExtremeBatch<'a>>,
+        of_no_rows: bool,
         done: &mut dyn FnMut(usize, std::time::Instant, bool),
     ) -> Result<Self, RowsNotEvaluated> {
         let columns = of
@@ -2404,6 +2407,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         };
         for (at, f) in aggregates_of(of) {
             let started = std::time::Instant::now();
+            // Whether no rows leave it without an answer.
+            let has_no_answer = matches!(
+                f,
+                Found::Aggregate(
+                    Op::Mean | Op::Median | Op::Quantile | Op::Sd | Op::Variance | Op::Cor,
+                    ..,
+                )
+            );
             let v = match f {
                 Found::Aggregate(op, operands, skip) => {
                     let batched = match (op, operands) {
@@ -2427,23 +2438,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
             };
             done(at, started, v.is_ok());
-            eval.aggregates.push(v?);
+            let mut v = v?;
+            if of_no_rows && has_no_answer {
+                v.states.fill(MISSING);
+            }
+            eval.aggregates.push(v);
         }
         Ok(eval)
-    }
-
-    /// Makes the aggregates of `of` missing that no rows leave without an answer: a mean, a
-    /// spread, and a correlation.
-    pub(super) fn answers_are_missing(&mut self, of: &Rows) {
-        for (at, f) in aggregates_of(of) {
-            if let Found::Aggregate(
-                Op::Mean | Op::Median | Op::Quantile | Op::Sd | Op::Variance | Op::Cor,
-                ..,
-            ) = f
-            {
-                self.aggregates[at].states.fill(MISSING);
-            }
-        }
     }
 
     /// The aggregates of `of` outside `is.na()` that keep their missing cells

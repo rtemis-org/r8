@@ -2658,10 +2658,11 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                         functions,
                         Some(&batch),
                         Some(&extremes),
+                        is_of_no_rows,
                         &mut done,
                     )
                 };
-                let mut eval = evaluated.map_err(|f| match f {
+                let eval = evaluated.map_err(|f| match f {
                     RowsNotEvaluated::Row(error) => {
                         if let Some(tm) = timer.as_mut() {
                             let i = tm.pending_call(at, None);
@@ -2700,9 +2701,6 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                     }
                     e => unread(e, rows),
                 })?;
-                if is_of_no_rows {
-                    eval.answers_are_missing(&calc.rows);
-                }
                 let n = if summary { eval.group_count() } else { rows };
                 // A summary of a table of no rows, without keys, is one row.
                 let n = if summary && groups.as_ref().is_some_and(|g| g.count == 0) {
