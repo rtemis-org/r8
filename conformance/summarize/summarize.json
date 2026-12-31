@@ -1102,7 +1102,7 @@
     },
     {
       "id": "summary-by-a-key-of-nan",
-      "description": "`NaN` is a missing key: its rows and those of the missing cells are one group, which shows the missing cell and orders after the numbers.",
+      "description": "`NaN` is one group, apart from the group of the missing cells, and orders after the numbers and before the missing group.",
       "op": "summarize",
       "type": "ns::Readings",
       "input": {
@@ -1150,6 +1150,7 @@
           "k": {
             "cells": [
               1.0,
+              "NaN",
               null
             ]
           }
@@ -1161,102 +1162,24 @@
         },
         "first": [
           0,
-          1
+          1,
+          2
         ],
         "columns": {
           "n": {
             "kind": "integer",
             "cells": [
               1,
-              3
-            ]
-          },
-          "total": {
-            "kind": "double",
-            "cells": [
-              1.0,
-              9.0
-            ]
-          }
-        }
-      }
-    },
-    {
-      "id": "summary-by-a-key-of-nan-alone",
-      "description": "A group whose missing keys are all `NaN` shows `NaN`.",
-      "op": "summarize",
-      "type": "ns::Readings",
-      "input": {
-        "$length": 4,
-        "k": [
-          1.0,
-          "NaN",
-          1.0,
-          "NaN"
-        ],
-        "v": [
-          1.0,
-          2.0,
-          3.0,
-          4.0
-        ]
-      },
-      "options": {
-        "by": [
-          "k"
-        ],
-        "entries": [
-          {
-            "name": "n",
-            "expr": {
-              "n": []
-            }
-          },
-          {
-            "name": "total",
-            "expr": {
-              "sum": [
-                {
-                  "val": [
-                    "v"
-                  ]
-                }
-              ]
-            }
-          }
-        ]
-      },
-      "expect": {
-        "keys": {
-          "k": {
-            "cells": [
-              1.0,
-              "NaN"
-            ]
-          }
-        },
-        "types": {
-          "k": "double or missing",
-          "n": "integer or missing",
-          "total": "double or missing"
-        },
-        "first": [
-          0,
-          1
-        ],
-        "columns": {
-          "n": {
-            "kind": "integer",
-            "cells": [
               2,
-              2
+              1
             ]
           },
           "total": {
             "kind": "double",
             "cells": [
-              4.0,
-              6.0
+              1.0,
+              6.0,
+              3.0
             ]
           }
         }
@@ -1264,7 +1187,7 @@
     },
     {
       "id": "summary-by-a-key-of-zeros-and-nan",
-      "description": "`-0` and `0` are one group; the groups order as the numbers, then the missing cells, `NaN` among them, whatever the order of the rows.",
+      "description": "`-0` and `0` are one group; the groups order as the numbers, then `NaN`, then the missing cells, whatever the order of the rows.",
       "op": "summarize",
       "type": "ns::Readings",
       "input": {
@@ -1315,6 +1238,7 @@
             "cells": [
               0.0,
               2.5,
+              "NaN",
               null
             ]
           }
@@ -1327,6 +1251,7 @@
         "first": [
           2,
           4,
+          1,
           0
         ],
         "columns": {
@@ -1335,7 +1260,8 @@
             "cells": [
               2,
               1,
-              2
+              1,
+              1
             ]
           },
           "total": {
@@ -1343,7 +1269,8 @@
             "cells": [
               7.0,
               5.0,
-              3.0
+              2.0,
+              1.0
             ]
           }
         }

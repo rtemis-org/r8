@@ -44,11 +44,7 @@ impl Table {
                 held: cells.kind(),
             }));
         }
-        let mut ranks = average_ranks(&keys, settings.threads)?;
-        if let OwnedColumn::Double(x) = cells {
-            let nans = ranks.iter_mut().zip(x.iter()).filter(|(_, x)| x.is_nan());
-            nans.for_each(|(rank, &x)| *rank = x);
-        }
+        let ranks = average_ranks(&keys, settings.threads)?;
         Ok(OwnedColumn::Double(ranks.into()))
     }
 

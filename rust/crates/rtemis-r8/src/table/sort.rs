@@ -3,7 +3,7 @@
 //! [`logical_keys()`], [`level_keys()`], and [`text_keys()`]), and a stable
 //! order of the rows by them ([`order()`]). Numbers, dates, and date-times
 //! order by value, logicals from `FALSE`, factors by level, and texts by their
-//! code points in UTF-8; a missing cell, `NaN` among them, comes last, also in a
+//! code points in UTF-8; `NaN` and then a missing cell come last, also in a
 //! column that descends. [`order_rows()`] orders a table's rows by its key
 //! columns ([`KeyColumns`]), each read by the kind of its type
 //! ([`column_keys()`]) in the direction that [`directions()`] gives it; the
@@ -14,7 +14,9 @@ use std::borrow::Cow;
 use hashbrown::hash_map::Entry;
 use hashbrown::{HashMap, HashSet};
 
-use super::keys::{MISSING_KEY, double_key, integer_key, level_key, logical_key, text_ranks};
+use super::keys::{
+    MISSING_KEY, NAN_KEY, double_key, integer_key, level_key, logical_key, text_ranks,
+};
 use crate::access::Access;
 use crate::diagnostic::tables::TableRefusal;
 use crate::memory::{
@@ -55,8 +57,8 @@ pub fn order(
 pub const ORDER: &str = "the order of the rows";
 
 /// The keys of a column of doubles, dates, date-times, or civil date-times
-/// that descends: every key of a value reversed, and the key of a missing cell
-/// above them as in a column that ascends.
+/// that descends: every key of a value reversed, and the keys of `NaN` and of
+/// a missing cell above them as in a column that ascends.
 fn descend(keys: &mut [u64]) {
     keys.iter_mut().for_each(|k| *k = descended(*k));
 }
@@ -64,11 +66,7 @@ fn descend(keys: &mut [u64]) {
 /// The key `k` in a column that descends ([`descend()`]).
 #[inline]
 fn descended(k: u64) -> u64 {
-    if k < MISSING_KEY {
-        MISSING_KEY - 1 - k
-    } else {
-        k
-    }
+    if k < NAN_KEY { NAN_KEY - 1 - k } else { k }
 }
 
 /// The keys of a column of doubles ([`double_key()`]).
@@ -975,14 +973,14 @@ mod tests {
             (f64::MAX, 7),
             (inf, 8),
         ];
-        let last = [(f64::NAN, 100), (-f64::NAN, 100), (na, 100)];
+        let last = [(f64::NAN, 100), (-f64::NAN, 100), (na, 101)];
         for n in 1..60 {
             let cells: Vec<(f64, i32)> = (0..n)
                 .map(|i| *ranked.iter().chain(&last).nth(i * 5 % 13).unwrap())
                 .collect();
             for descending in [false, true] {
                 let keys = double_keys(cells.iter().map(|c| c.0), descending).unwrap();
-                // The missing cells, `NaN` among them, are last in both directions.
+                // The missing cells and `NaN` are last in both directions.
                 let rank = |r: i32| if descending && r < 100 { -r } else { r };
                 for (a, x) in keys.iter().zip(&cells) {
                     for (b, y) in keys.iter().zip(&cells) {
@@ -1101,13 +1099,13 @@ mod tests {
     }
 
     #[test]
-    fn numbers_order_by_value_then_the_missing_cells_in_both_directions() {
+    fn numbers_order_by_value_then_nan_then_missing_in_both_directions() {
         let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
         let x = [2.0, na, f64::NAN, -0.0, -1.0, 0.0, f64::INFINITY];
         let up = by_one(x.len(), 1, double_keys(x.into_iter(), false).unwrap());
-        assert_eq!(up, [4, 3, 5, 0, 6, 1, 2]);
+        assert_eq!(up, [4, 3, 5, 0, 6, 2, 1]);
         let down = by_one(x.len(), 1, double_keys(x.into_iter(), true).unwrap());
-        assert_eq!(down, [6, 0, 3, 5, 4, 1, 2]);
+        assert_eq!(down, [6, 0, 3, 5, 4, 2, 1]);
         let i = [3, i32::MIN, -2, 0, i32::MAX, i32::MIN + 1];
         assert_eq!(
             by_one(i.len(), 1, integer_keys(i.into_iter(), false).unwrap()),
@@ -1321,7 +1319,7 @@ mod tests {
             "day": ["2026-01-02", null, "1969-12-31", "2026-01-02", "2026-01-01", null],
             "at": ["2026-01-02T00:00:00.000001Z", "2026-01-02T00:00:00.000000Z", null, "1969-12-31T23:59:59.999999Z", "2026-01-02T00:00:00.000001Z", null]
         });
-        // Ties keep their order; a missing cell comes last, `NaN` among them, in
+        // Ties keep their order; a missing cell comes last, after `NaN`, in
         // both directions; `-0` and `0` are one key; a factor orders by its
         // levels; texts by their code points.
         assert_eq!(rows_of(&t, &v, &["i"], &[]), [2, 5, 4, 0, 3, 1]);

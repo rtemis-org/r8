@@ -1,6 +1,6 @@
 //! The first row of each combination of the cells of a table's columns, by the
-//! equality of [`super::keys`]: `-0` equals `0`, the missing cells are one
-//! value, `NaN` among them, and texts are equal by their characters.
+//! equality of [`super::keys`]: `-0` equals `0`, `NaN` is one value, a missing
+//! cell another, and texts are equal by their characters.
 //!
 //! Each column is folded into one hash of 64 bits a row, so the memory does not
 //! grow with the number of columns. The rows of equal hashes are then compared

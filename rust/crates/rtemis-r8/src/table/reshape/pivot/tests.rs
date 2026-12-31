@@ -1150,7 +1150,7 @@ fn the_index_of_the_groups_of_the_ids_is_admitted_beside_the_grouping() {
     let (def, v) = labs();
     let need = labs_need();
     // At the grouping's need, the direct index of the ids 1 to 3, one group
-    // so far times 4 places of 4 bytes, is above the limit.
+    // so far times 5 places of 4 bytes, is above the limit.
     let c = Pivot {
         memory_limit: MemoryLimit::Bytes(need),
         ..call("test", &["value"])
@@ -1166,12 +1166,12 @@ fn the_index_of_the_groups_of_the_ids_is_admitted_beside_the_grouping() {
     let d = crate::diagnostic::Diagnostic::refusal(&r, &RSyntax);
     assert_eq!(
         d.headline,
-        "The pivot needs about 196 B of memory, more than the 180 B that the setting \"memory_limit\" admits."
+        "The pivot needs about 200 B of memory, more than the 180 B that the setting \"memory_limit\" admits."
     );
     let received = d.received.as_ref().and_then(|r| r.text.clone()).unwrap();
     assert_eq!(
         received,
-        "about 196 B: 180 B for the grouping of the rows and 16 B for the index of the groups; the 5 rows of `x`"
+        "about 200 B: 180 B for the grouping of the rows and 20 B for the index of the groups; the 5 rows of `x`"
     );
 }
 

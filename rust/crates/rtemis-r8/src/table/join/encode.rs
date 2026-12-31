@@ -257,14 +257,25 @@ struct Numbers {
 }
 
 /// The key of the double `v` in the space of integers, and whether `v` has
-/// one: a whole number below 2^53 in magnitude, or a missing value,
-/// whose key is its own.
+/// one: a whole number below 2^53 in magnitude, or a missing cell and `NaN`,
+/// whose key is that of a missing cell.
 #[inline]
 fn whole_key(v: f64) -> (u64, bool) {
     if v.is_nan() {
         (MISSING_KEY, true)
     } else {
         (integer_key(v as i64), v.fract() == 0.0 && v.abs() < EXACT)
+    }
+}
+
+/// The key of the double `v` in the space of doubles: that of a missing cell for `NaN`,
+/// which matches none.
+#[inline]
+fn match_key(v: f64) -> u64 {
+    if v.is_nan() {
+        MISSING_KEY
+    } else {
+        double_key(v)
     }
 }
 
@@ -361,7 +372,7 @@ fn number_keys<'a>(
                 tick_block();
                 let at = lo + b * BLOCK;
                 for (o, &v) in chunk.iter_mut().zip(&x[at..]) {
-                    *o = double_key(v);
+                    *o = match_key(v);
                 }
             }
         });
@@ -388,7 +399,7 @@ fn number_keys<'a>(
         for (lo, cells) in blocks(c) {
             if let KeyCells::Numbers(x) = cells {
                 for (o, &v) in keys[lo..].iter_mut().zip(x.iter()) {
-                    *o = double_key(v);
+                    *o = match_key(v);
                 }
             }
         }

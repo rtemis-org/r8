@@ -274,13 +274,13 @@ fn the_threads_of_a_direct_index_admit_the_counts_of_each_thread() {
 
 #[test]
 fn the_direct_index_of_several_keys_is_admitted_at_the_groups_times_the_places() {
-    // The first key: one group so far times 3 places, 2 values and a missing
-    // key; the second: its 2 groups times 502 places.
+    // The first key: one group so far times 4 places, 2 values, `NaN`, and a
+    // missing key; the second: its 2 groups times 503 places.
     let keys = [vec![10u64, 11, 10, 11], vec![0, 500, 500, 0]];
     let (needs, groups, _) = needs_until_it_runs(|b| group_ids(&keys, 4, &Index::new(b)));
     assert_eq!(
         needs,
-        [vec![(GROUP_INDEX, 3 * 4)], vec![(GROUP_INDEX, 2 * 502 * 4)]]
+        [vec![(GROUP_INDEX, 4 * 4)], vec![(GROUP_INDEX, 2 * 503 * 4)]]
     );
     assert_eq!(groups.ids, [0, 3, 1, 2]);
 }

@@ -3,8 +3,9 @@
 //! of the set functions, and of joins. Numbers order by value, with `-0` and
 //! `0` one key; logicals from `FALSE`; dates and date-times by instant, as
 //! integers; factors by level; texts by their code points in UTF-8, as ranks
-//! ([`text_ranks`]). The key of every value lies below [`MISSING_KEY`], the key
-//! of a missing cell and of a `NaN`, which is a missing value here.
+//! ([`text_ranks`]). The key of every value lies below [`NAN_KEY`], the key of
+//! a `NaN` that is no `NA`, and [`MISSING_KEY`], the key of a missing cell,
+//! orders last.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -43,9 +44,14 @@ pub type KeyMap<K, V> = HashMap<K, V, BuildHasherDefault<KeyHasher>>;
 /// The key of a missing cell, which orders last.
 pub const MISSING_KEY: u64 = u64::MAX;
 
-/// The key of a double: the numbers by value, `-0` and `0` one key, then every
-/// `NaN`, R's `NA` among them ([`MISSING_KEY`]). A cell whose state is missing
-/// takes [`MISSING_KEY`] whatever its bits.
+/// The key of a `NaN` that is no `NA`, which orders after every value and
+/// before a missing cell.
+pub const NAN_KEY: u64 = u64::MAX - 1;
+
+/// The key of a double: the numbers by value, `-0` and `0` one key, then `NaN`
+/// ([`NAN_KEY`]), then R's `NA` ([`crate::access::is_na_real()`],
+/// [`MISSING_KEY`]). A cell whose state is missing takes [`MISSING_KEY`]
+/// whatever its bits.
 #[inline]
 pub fn double_key(x: f64) -> u64 {
     let bits = (x + 0.0).to_bits();
@@ -53,13 +59,18 @@ pub fn double_key(x: f64) -> u64 {
     // compiles to vectors: every bit of a negative number turns, and the sign of
     // another.
     let key = bits ^ ((bits as i64 >> 63) as u64 | 1 << 63);
-    if x.is_nan() { MISSING_KEY } else { key }
+    let key = if x.is_nan() { NAN_KEY } else { key };
+    if crate::access::is_na_real(x) {
+        MISSING_KEY
+    } else {
+        key
+    }
 }
 
 /// The key of an integer, a count of days, or a count of microseconds: the
 /// integer plus 2^63, so that consecutive integers have consecutive keys.
-/// `i64::MAX` has the key [`MISSING_KEY`]; a caller whose integers reach it keys
-/// it apart.
+/// `i64::MAX - 1` and `i64::MAX` have the keys [`NAN_KEY`] and [`MISSING_KEY`];
+/// a caller whose integers reach them keys them apart.
 pub fn integer_key(x: i64) -> u64 {
     (x as u64) ^ (1 << 63)
 }
@@ -149,18 +160,19 @@ pub fn text_ranks<T: AsRef<str>>(
 pub(crate) const RANKS: &str = "the ranks of the cells";
 
 /// `(keys, threads) -> ranks`: the place of each cell in ascending order from 1, by its
-/// key. Equal cells have the mean of their places. A cell of the key
-/// [`MISSING_KEY`] has no rank, R's missing double, and is not counted.
+/// key. Equal cells have the mean of their places. A missing cell
+/// stays missing and `NaN` stays `NaN`, and neither is counted.
 pub fn average_ranks(keys: &[u64], threads: usize) -> Result<Vec<f64>, MemoryRefusal> {
     let mut at: Vec<u32> = try_collect(0..keys.len() as u32, RANKS)?;
     super::sort::try_sort_by_keys(&mut at, keys, threads, RANKS)?;
     let missing = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
     let mut ranks = try_vec(keys.len(), missing, RANKS)?;
     let mut before = 0;
-    // The missing cells are the last in the order.
+    // `NaN` and the missing cells are the last in the order.
     for equal in at.chunk_by(|&a, &b| keys[a as usize] == keys[b as usize]) {
         let rank = match keys[equal[0] as usize] {
             MISSING_KEY => break,
+            NAN_KEY => f64::NAN,
             // The mean of the places `before + 1` to `before + equal.len()`.
             _ => before as f64 + (equal.len() + 1) as f64 / 2.0,
         };
@@ -180,19 +192,19 @@ mod tests {
     }
 
     #[test]
-    fn keys_order_the_values_then_the_missing_cells() {
+    fn keys_order_the_values_then_nan_then_missing() {
         let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
         let x = [f64::NEG_INFINITY, -1.5, -0.0, 0.0, 2.0, f64::INFINITY];
         let k: Vec<u64> = x.iter().map(|&v| double_key(v)).collect();
         assert!(k.windows(2).all(|w| w[0] <= w[1]));
         assert_eq!(double_key(-0.0), double_key(0.0));
-        assert!(double_key(f64::INFINITY) < MISSING_KEY);
-        assert_eq!(double_key(f64::NAN), MISSING_KEY);
-        assert_eq!(double_key(-f64::NAN), MISSING_KEY);
+        assert!(double_key(f64::INFINITY) < NAN_KEY);
+        assert_eq!(double_key(f64::NAN), NAN_KEY);
+        assert_eq!(double_key(-f64::NAN), NAN_KEY);
         assert_eq!(double_key(na), MISSING_KEY);
         assert_eq!(integer_key(-1) + 1, integer_key(0));
-        assert!(integer_key(i64::MIN) < integer_key(i64::MAX - 1));
-        assert_eq!(integer_key(i64::MAX - 1), MISSING_KEY - 1);
+        assert!(integer_key(i64::MIN) < integer_key(i64::MAX - 2));
+        assert_eq!(integer_key(i64::MAX - 2), NAN_KEY - 1);
         assert_eq!(logical_key(Some(false)), 0);
         assert_eq!(logical_key(Some(true)), 1);
         assert_eq!(logical_key(None), MISSING_KEY);
