@@ -12,6 +12,7 @@ use crate::access::{column_type, is_sensitive};
 use crate::diagnostic::calculation_nan::{NanPlaces, NanSubject};
 use crate::diagnostic::comparison_nan::ComparisonNan;
 use crate::diagnostic::tables::{IndexRefusal, Part};
+use crate::diagnostic::types::TypeChanged;
 use crate::diagnostic::{Object, Received};
 use crate::index::{IndexFault, positions_found};
 use crate::ir::Logic;
@@ -22,7 +23,9 @@ use crate::rules::calc::r_meanings;
 use crate::rules::key_cells::key_columns;
 use crate::rules::{CellBounds, ChosenFor, ExprPlace, NotChosen, choose_rows, row_rule};
 use crate::table::distinct::{first_rows, has_compared};
-use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns, unique_columns};
+use crate::table::extract::{
+    ExtractCall, Extracted, Rows, as_raven, extract, kept_columns, unique_columns,
+};
 use crate::table::facts::suggest_unmarking;
 use crate::table::gather::{GatherColumn, GatherPositions};
 use crate::table::join::MAX_ROWS;
@@ -430,6 +433,32 @@ impl Table {
             call,
         )
         .expect("a table type finds `R8::Raven`")
+    }
+
+    /// The table as a raven of the same columns, for the result of `function` whose columns
+    /// `takes_missing` admit missing values, which the table's type does not allow, and its
+    /// change of type.
+    pub(super) fn as_raven(
+        &self,
+        function: &str,
+        takes_missing: Vec<String>,
+    ) -> (Table, Option<TypeChanged>) {
+        let x = self;
+        let e = as_raven(
+            self.def(),
+            x.type_name(),
+            self.table_type(),
+            x.metadata(),
+            &|name| x.names().find(name).first(),
+            &|i| Cow::Borrowed(x.names().get(i)),
+            function,
+            takes_missing,
+        )
+        .expect("a table type finds `R8::Raven`");
+        let kept = e.columns.iter().map(|&i| x.columns()[i].clone()).collect();
+        let names = e.columns.iter().map(|&i| x.names().get(i));
+        let made = table(None, x.rows(), names, kept, e.meta.into_owned());
+        (made, e.type_changed)
     }
 
     /// The columns at `columns`, which the result shares, with its notes.

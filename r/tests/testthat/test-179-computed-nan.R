@@ -321,8 +321,23 @@ test_that("r8nan_to_missing() gives a missing value for each NaN of the columns"
     )
   })
   v <- Labs(crp = c(NaN, 1), ratio = c(1, 2))
-  y <- r8nan_to_missing(v, verbosity = 0L)
+  y <- r8nan_to_missing(v, "crp", verbosity = 0L)
   expect_s3_class(y, class(v)[[1L]])
   expect_identical(kinds(y$crp), c("NA", "value"))
-  refuses(r8nan_to_missing(Labs(crp = 1, ratio = NaN)), "value_problems")
+  # A type that admits no missing value in a column does not take the result, with a `NaN`
+  # in the column and without.
+  for (ratio in c(NaN, 1)) {
+    m <- expect_message(
+      y <- r8nan_to_missing(Labs(crp = 1, ratio = ratio), "ratio"),
+      class = "r8_info_type_changed"
+    ) |>
+      suppressMessages(classes = "r8_info_nan_made_missing")
+    expect_match(
+      conditionMessage(m),
+      "its column `ratio` can hold",
+      fixed = TRUE
+    )
+    expect_s3_class(y, "R8::Raven")
+    expect_identical(r8columns(y)$type, rep("double or NA", 2L))
+  }
 })

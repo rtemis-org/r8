@@ -12,12 +12,12 @@ use std::borrow::Cow;
 
 use crate::access::{Access, Read, column_type};
 use crate::diagnostic::rules_dropped::RulesDropped;
-use crate::diagnostic::types::TypeChanged;
+use crate::diagnostic::types::{TypeChanged, TypeLoss};
 use crate::ir::dispatch::RAVEN;
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, TableDef, TypeDef};
 use crate::memory::try_zeros;
-use crate::metadata::{Distinct, TableMetadata, select};
+use crate::metadata::{Distinct, TableMetadata, select, select_as_raven};
 use crate::name::QualifiedName;
 use crate::name_index::{HostNames, NameIndex, find_at};
 use crate::rules::TypeLookup;
@@ -224,6 +224,48 @@ pub fn extract<'m, 'n>(
     })
 }
 
+/// The raven of every column of a value `x` of the table type `ty`, declared `def`, that the
+/// call of `function` makes where its result gives the columns `takes_missing` a type that
+/// admits missing values, which `def` does not allow. The other arguments are those of
+/// [`extract()`].
+#[allow(clippy::too_many_arguments)]
+pub fn as_raven<'n>(
+    def: &TableDef,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    meta: &TableMetadata,
+    position: &dyn Fn(&str) -> Option<usize>,
+    name_at: &dyn Fn(usize) -> Cow<'n, str>,
+    function: &str,
+    takes_missing: Vec<String>,
+) -> Result<Extracted<'static>, RavenUnregistered> {
+    let raven = QualifiedName::parse(RAVEN).expect("a qualified name");
+    let Some(TypeDef::Table(raven)) = lookup.find(&raven) else {
+        return Err(RavenUnregistered);
+    };
+    let names = HostNames::new(meta.len(), position, name_at);
+    let s = select_as_raven(def, raven, &|i| names.name(i), meta);
+    let unique = unique_columns(def, meta, |j, name| names.find_at(j, name));
+    let columns = s.order;
+    Ok(Extracted {
+        keeps_columns: false,
+        keeps_type: false,
+        meta: Cow::Owned((s.meta).keep_unique_of(
+            &unique,
+            |k| Some(columns[k]),
+            Distinct::RowsOnce,
+        )),
+        columns,
+        rules_dropped: None,
+        type_changed: Some(TypeChanged {
+            function: function.to_string(),
+            type_name: ty.to_string(),
+            why: TypeLoss::TakesMissing(takes_missing),
+        }),
+        unique: Vec::new(),
+    })
+}
+
 /// The unique columns of `x`, a value of the table `def` with the metadata
 /// `meta`, that `kept` admits by position, where the rows `rows` repeat a row, and
 /// none otherwise ([`Extracted::unique`]). Only rows that may repeat one are
@@ -372,7 +414,6 @@ pub fn dry_run<'a, A: Access<'a>, S: AsRef<str>>(
 mod tests {
     use super::*;
     use crate::diagnostic::rules_dropped::{DroppedRule, Lacking};
-    use crate::diagnostic::types::TypeLoss;
     use crate::ir::{
         ColumnDef, DoubleType, FieldDef, FieldPath, FieldType, Logic, Operator, RuleDef,
     };

@@ -352,7 +352,7 @@
     },
     {
       "id": "a-declared-column",
-      "description": "A column that the type declares without missing values takes none.",
+      "description": "A column that the type declares without missing values can hold them after the call: the result leaves the type.",
       "op": "nan_to_missing",
       "type": "tab::Labs",
       "input": {
@@ -370,14 +370,101 @@
         "syntax": "R"
       },
       "expect": {
-        "refused": {
-          "code": "value_problems",
-          "headline": "`tab::Labs` has 1 invalid value in 1 column.",
-          "suggestions": [
-            "admit a missing value with `allow_missing = TRUE` in the type"
-          ],
-          "detail": "  `crp`: 1 `NA` value at row 2 [missing_value]\n    Expected: a number in every row, as type_double() requires\n    Received: NA"
-        }
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "crp": [
+              4.2,
+              null
+            ],
+            "ratio": [
+              1.5,
+              null
+            ],
+            "$order": [
+              "crp",
+              "ratio"
+            ],
+            "$columns": {
+              "crp": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "ratio": {
+                "kind": "double",
+                "allow_missing": true
+              }
+            }
+          },
+          "hash": "sha256:3ebf37b8c28a57d51ae7b2488125876f2ca3f5cb8a131a56531129be6d9892bb"
+        },
+        "messages": [
+          {
+            "code": "nan_made_missing",
+            "headline": "NaN became missing in 1 of 2 rows of `crp`.",
+            "suggestions": []
+          },
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: its column `crp` can hold missing values, which `tab::Labs` does not allow.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-declared-column-without-nan",
+      "description": "The type of the result follows from the call and the declaration alone, whether or not a cell is NaN.",
+      "op": "nan_to_missing",
+      "type": "tab::Labs",
+      "input": {
+        "$length": 1,
+        "crp": [
+          1.5
+        ],
+        "ratio": [
+          null
+        ]
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "crp": [
+              1.5
+            ],
+            "ratio": [
+              null
+            ],
+            "$order": [
+              "crp",
+              "ratio"
+            ],
+            "$columns": {
+              "crp": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "ratio": {
+                "kind": "double",
+                "allow_missing": true
+              }
+            }
+          },
+          "hash": "sha256:a91373f836da38f203b5a6fb25df2b16d8b698553fcd3ac8e40d9aa0991d0e5e"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: its column `crp` can hold missing values, which `tab::Labs` does not allow.",
+            "suggestions": []
+          }
+        ]
       }
     },
     {
@@ -395,6 +482,9 @@
         ]
       },
       "options": {
+        "columns": [
+          "ratio"
+        ],
         "syntax": "R"
       },
       "expect": {

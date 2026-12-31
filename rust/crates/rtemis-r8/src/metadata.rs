@@ -636,21 +636,37 @@ pub fn select<'n>(
         };
     }
     let names: Vec<Cow<'n, str>> = at.iter().map(|&i| name_at(i)).collect();
-    selected(def, raven, &names, meta, at)
+    selected(def, raven, &names, meta, at, false)
 }
 
-/// [`select`] of the columns at `at`, named `kept`, which reads each name.
+/// The raven of every column of a value of the table `def`, as [`select()`] makes one of a
+/// value that lacks a required column of `def`: a call uses it that gives a column a type
+/// that `def` does not allow.
+pub fn select_as_raven<'n>(
+    def: &TableDef,
+    raven: &TableDef,
+    name_at: &dyn Fn(usize) -> Cow<'n, str>,
+    meta: &TableMetadata,
+) -> Selected {
+    let at: Vec<usize> = (0..meta.len()).collect();
+    let names: Vec<Cow<'n, str>> = at.iter().map(|&i| name_at(i)).collect();
+    selected(def, raven, &names, meta, &at, true)
+}
+
+/// [`select`] of the columns at `at`, named `kept`, which reads each name, and a raven where
+/// `leaves`, whatever the columns.
 fn selected(
     def: &TableDef,
     raven: &TableDef,
     kept: &[Cow<'_, str>],
     meta: &TableMetadata,
     at: &[usize],
+    leaves: bool,
 ) -> Selected {
     let kept: Vec<&str> = kept.iter().map(|n| &**n).collect();
     // Each kept name is hashed once, by the hasher of `crate::name_index`.
     let set: hashbrown::HashSet<&str> = kept.iter().copied().collect();
-    let keeps_type = satisfies(def, &|n| set.contains(n));
+    let keeps_type = !leaves && satisfies(def, &|n| set.contains(n));
     let to = if keeps_type { def } else { raven };
     let order = column_order(&to.columns, &kept);
     // Each kept column is found among the columns of each type at its place
@@ -2162,7 +2178,7 @@ mod tests {
         for (def, raven) in unread {
             reads.set(0);
             let s = select(&def, &raven, &name_at, &stored, &at);
-            let r = selected(&def, &raven, &kept, &stored, &at);
+            let r = selected(&def, &raven, &kept, &stored, &at, false);
             assert_eq!(reads.get(), 0);
             assert_eq!(
                 (s.keeps_type, s.order, s.meta, s.rules, s.dropped),

@@ -19,10 +19,12 @@ use crate::problem::{Syntax, and_list};
 
 /// The type that a call over a value of a named table type leaves: the result is a
 /// raven, and the message names the type and the columns that decide it, those that a
-/// selection lacks or the keys of a join that are sensitive:
+/// selection lacks, those whose type a call changes, or the keys of a join that are
+/// sensitive:
 ///
 /// ```text
 /// The result is a raven: it lacks column `id`, which `global::Visit` requires. [type_changed]
+/// The result is a raven: its column `crp` can hold missing values, which `global::Visit` does not allow. [type_changed]
 /// The result is a raven: the key `site` is sensitive in `y`, and `global::Visit` does not declare it as sensitive. [type_changed]
 /// ```
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +42,8 @@ pub struct TypeChanged {
 pub enum TypeLoss {
     /// The required columns of the type that the result lacks, in declared order.
     Lacking(Vec<String>),
+    /// The columns whose type admits missing values in the result and not in the type.
+    TakesMissing(Vec<String>),
     /// The keys of a join that are sensitive in `y`, where the type declares a column
     /// that takes the mark without it.
     KeysSensitive(Vec<SensitiveKey>),
@@ -104,6 +108,13 @@ impl TypeChanged {
                 let columns = if one { "column" } else { "columns" };
                 format!("The result is a raven: it lacks {columns} {names}, which `{ty}` requires.")
             }
+            TypeLoss::TakesMissing(columns) => {
+                let (names, one) = list(&mut columns.iter());
+                let columns = if one { "column" } else { "columns" };
+                format!(
+                    "The result is a raven: its {columns} {names} can hold missing values, which `{ty}` does not allow."
+                )
+            }
             TypeLoss::KeysSensitive(keys) => {
                 let (names, one) = list(&mut keys.iter().map(|k| &k.name));
                 let (keys, them) = if one { ("key", "it") } else { ("keys", "them") };
@@ -116,7 +127,7 @@ impl TypeChanged {
         };
         // The declaration under which the join keeps the type.
         let suggestions = match &self.why {
-            TypeLoss::Lacking(_) => Vec::new(),
+            TypeLoss::Lacking(_) | TypeLoss::TakesMissing(_) => Vec::new(),
             TypeLoss::KeysSensitive(keys) => (keys.iter())
                 .filter_map(|k| Some((&k.name, field_type(k.ty.as_ref()?)?)))
                 .map(|(name, of)| {

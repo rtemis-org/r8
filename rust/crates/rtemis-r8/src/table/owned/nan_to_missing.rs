@@ -1,5 +1,7 @@
 //! The method of a table of the core that makes `NaN` a missing value.
 
+use std::borrow::Cow;
+
 use super::assign::{Assignment, Values};
 use super::correlation::refused;
 use super::extract::columns_at;
@@ -24,14 +26,14 @@ impl Table {
     /// of the columns `columns`, or of every column of doubles for `None`.
     ///
     /// The type of each of these columns admits missing values in the result, also of one
-    /// that holds no `NaN`, unless the table's type declares the column. A column keeps its
-    /// facts and its marks. The notes hold the number of the cells changed in each column
+    /// that holds no `NaN`. A table whose type declares one of them without missing values
+    /// gives a table without that type, and the notes state it (`type_changed`). A column
+    /// keeps its facts and its marks. The notes hold the number of the cells changed in each column
     /// (`nan_made_missing`). A column of integers holds no `NaN` and stays as it is.
     ///
     /// The refusals: a name that no column has or that `columns` repeats; a column that
-    /// holds no numbers (`nan_column_type`); a column that the table's type declares
-    /// without missing values and that holds a `NaN`, and a rule that the result does not
-    /// satisfy (`value_problems`); and the memory.
+    /// holds no numbers (`nan_column_type`); a rule that the result does not satisfy
+    /// (`value_problems`); and the memory.
     ///
     /// ```
     /// use std::sync::Arc;
@@ -99,11 +101,27 @@ impl Table {
             };
             made.push((at, name, OwnedColumn::Double(new)));
         }
-        let declared = |name: &str| self.def().columns.iter().any(|c| c.name.as_str() == name);
+        // The columns that the table's type declares without missing values.
+        let refusing = |name: &str| {
+            let declared = self.def().columns.iter().find(|c| c.name.as_str() == name);
+            declared.is_some_and(|c| !c.ty.admits_missing())
+        };
+        let refusing: Vec<String> = (made.iter().map(|(_, name, _)| *name))
+            .filter(|name| refusing(name))
+            .map(str::to_string)
+            .collect();
+        let (x, type_changed) = match refusing.is_empty() {
+            true => (Cow::Borrowed(self), None),
+            false => {
+                let (x, changed) = self.as_raven(FUNCTION, refusing);
+                (Cow::Owned(x), changed)
+            }
+        };
+        let declared = |name: &str| x.def().columns.iter().any(|c| c.name.as_str() == name);
         let types: Vec<Option<FieldType>> = (made.iter())
             .map(|(at, name, _)| match declared(name) {
                 true => None,
-                false => optional(self.metadata().stored_type(*at).cloned()),
+                false => optional(x.metadata().stored_type(*at).cloned()),
             })
             .collect();
         let assignments: Vec<Assignment<'_>> = (made.iter().zip(&types))
@@ -114,9 +132,9 @@ impl Table {
             })
             .collect();
         let options = ConvertOptions::default();
-        let (x, mut notes) = match assignments.is_empty() {
+        let (made, mut notes) = match assignments.is_empty() {
             true => (self.clone(), Notes::default()),
-            false => self.assigned(&assignments, &[], &[], &options, settings)?,
+            false => x.assigned(&assignments, &[], &[], &options, settings)?,
         };
         if notes.facts_dropped.function.is_some() {
             notes.facts_dropped.function = Some(FUNCTION.to_string());
@@ -126,7 +144,8 @@ impl Table {
             columns: counts,
             rows: self.rows() as u64,
         });
-        Ok((x, notes))
+        notes.type_changed = type_changed;
+        Ok((made, notes))
     }
 }
 

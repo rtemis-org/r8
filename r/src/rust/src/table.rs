@@ -21,6 +21,7 @@ use rtemis_r8::diagnostic::calculation_nan::{CalculationNan, NanPlaces};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
+use rtemis_r8::diagnostic::types::TypeChanged;
 use rtemis_r8::diagnostic::tables::{
     Altered, Check, ExpressionNoValue, IndexRefusal, Internal, ObjectAltered, Part as IndexPart,
     Taking, expression_problems,
@@ -47,7 +48,7 @@ use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, ass
 use rtemis_r8::table::bind::CombinedLevels;
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, columns};
 use rtemis_r8::table::extract::{
-    ExtractCall, KeptColumn, Rows, extract, kept_columns, unique_columns,
+    ExtractCall, KeptColumn, Rows, as_raven, extract, kept_columns, unique_columns,
 };
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{
@@ -1516,6 +1517,34 @@ fn extracted_value(h: &Held, columns: &[usize], rows: Rows<'_>, call: ExtractCal
         Rf_unprotect(1);
         out
     }
+}
+
+/// The columns of `h` as a raven, for the result of `function` whose columns
+/// `takes_missing` admit missing values, which the type of `h` does not allow, and its
+/// change of type (`rtemis_r8::table::extract::as_raven()`).
+fn value_as_raven(
+    h: &Held,
+    function: &str,
+    takes_missing: Vec<String>,
+) -> Result<(Robj, Option<TypeChanged>)> {
+    let e = as_raven(
+        h.def(),
+        &h.q,
+        &*h.docs,
+        &h.meta,
+        &|t| h.position(t),
+        &|k| h.name(k),
+        function,
+        takes_missing,
+    )
+    .map_err(|e| fail(e.to_string()))?;
+    let columns: Vec<SEXP> = e.columns.iter().map(|&k| h.column(k)).collect();
+    // SAFETY: a raven has the columns of `h` in their order, so the names are those of `h`,
+    // which holds the columns and the names.
+    let made = unsafe {
+        value_of(&raven(), &columns, h.names_of, e.meta.into_owned(), &*h.docs, h.rows)
+    }?;
+    Ok((made, e.type_changed))
 }
 
 /// The elements that `indx` asks for of the numbers of `v`, for `x[indx]` of a view
