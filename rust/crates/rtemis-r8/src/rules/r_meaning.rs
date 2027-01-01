@@ -169,6 +169,8 @@ mod tests {
                 "mean(nan_to_missing(x), skip_missing = true)",
             ),
             ("x / n > x", "nan_to_missing(x / n) > nan_to_missing(x)"),
+            ("mean(omit_missing(x))", "mean(omit_missing(x))"),
+            ("require_nonmissing(x)", "require_nonmissing(x)"),
             ("1 < x", "1 < nan_to_missing(x)"),
             ("x != 2", "nan_to_missing(x) != 2"),
             (

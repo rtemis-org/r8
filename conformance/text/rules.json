@@ -1502,6 +1502,8 @@
         "text": "c == \"a\\u{202e}\\u{2069}\u200e\u200f\u061c\"",
         "r": "c == \"a\\u202e\\u2069\u200e\u200f\u061c\""
       }
-    }
+    },
+    {"id": "omit-missing", "description": "The functions of the values that are not missing have one name in both texts.", "op": "text", "input": {">": [{"mean": [{"omit_missing": [{"val": ["x"]}]}]}, {"n_nonmissing": [{"val": ["x"]}]}]}, "expect": {"text": "mean(omit_missing(x)) > n_nonmissing(x)", "r": "mean(omit_missing(x)) > n_nonmissing(x)"}},
+    {"id": "require-nonmissing", "description": "The value that must not be missing.", "op": "text", "input": {">": [{"require_nonmissing": [{"val": ["x"]}]}, {"$integer": 0}]}, "expect": {"text": "require_nonmissing(x) > 0", "r": "require_nonmissing(x) > 0L"}}
   ]
 }
