@@ -698,7 +698,7 @@ fn a_stated_type_of_a_count_or_a_sum_holds_where_a_cell_has_no_row() {
     let said = p.types.record(&RSyntax).unwrap();
     assert_eq!(
         said.headline,
-        "`most_hba1c` can hold missing values: a cell that no row gives is missing, and 0 for a count or a sum."
+        "`most_hba1c` can hold missing values: a cell that no row gives is missing in it, and 0 in `n_hba1c` and `total_hba1c`."
     );
 }
 

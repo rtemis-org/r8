@@ -855,7 +855,7 @@ test_that("an entry of a count or a sum keeps its stated type where a cell has n
   expect_length(out$types, 1L)
   expect_match(
     out$types,
-    "`top_b` can hold missing values: a cell that no row gives is missing, and 0 for a count or a sum. [pivot_types]",
+    "`top_b` can hold missing values: a cell that no row gives is missing in it, and 0 in `n_b`. [pivot_types]",
     fixed = TRUE
   )
   expect_match(out$types, "`top_b` of `top`", fixed = TRUE)

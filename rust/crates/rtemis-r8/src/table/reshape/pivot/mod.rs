@@ -1495,6 +1495,7 @@ fn check<'a, A: Access<'a>>(
         });
     }
     let mut changes: Vec<TypeChange> = Vec::new();
+    let mut zero: Vec<String> = Vec::new();
     let mut fill_changes: Vec<crate::validate::Change> = Vec::new();
     let mut cache = RuleCache::default();
     // Whether the aggregate of no rows of each entry is a value: a count or a
@@ -1564,7 +1565,11 @@ fn check<'a, A: Access<'a>>(
                 }
             }
         }
-        let ty = if absent[*j] && fill.is_none() && !counted.get(*v).copied().unwrap_or(false) {
+        let is_counted = counted.get(*v).copied().unwrap_or(false);
+        if absent[*j] && fill.is_none() && is_counted {
+            zero.push(name.clone());
+        }
+        let ty = if absent[*j] && fill.is_none() && !is_counted {
             let to = optional(ty.clone());
             if to != ty
                 && let Some(to) = &to
@@ -1661,7 +1666,7 @@ fn check<'a, A: Access<'a>>(
         types: PivotTypes {
             function: "R8::pivot".to_string(),
             changes,
-            aggregates: matches!(values, Values::Aggregates(_)),
+            zero,
             sensitive: has_sensitive,
         },
         by_default,

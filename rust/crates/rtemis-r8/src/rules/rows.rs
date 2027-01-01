@@ -93,7 +93,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 24] = [
+pub(super) const CAUSES: [Option<Undefined>; 25] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -118,6 +118,7 @@ pub(super) const CAUSES: [Option<Undefined>; 24] = [
     Some(Undefined::NoNumbers),
     Some(Undefined::TooFewNumbers),
     Some(Undefined::NoCorrelation),
+    Some(Undefined::IntegerOfNan),
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -131,6 +132,7 @@ pub(super) const INFINITE_STATE: u8 = 19;
 /// A comparison with a `NaN` that the table holds, where these are sought
 /// ([`OnNan::Compares`]).
 pub(super) const NAN_STATE: u8 = 20;
+const INTEGER_OF_NAN_STATE: u8 = 24;
 
 /// The logical of a cell in state `s`: 0 is false and 1 true, so that the
 /// result of an `and` without a false operand, and of an `or` without a true
@@ -4575,14 +4577,18 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     Op::AsInteger => {
                         let whole = |x: f64| x.is_finite() && x.fract() != 0.0;
                         states = mark(states, &x.each(n, whole), NOT_WHOLE_STATE);
-                        // A `NaN` is beyond the integers, and a missing double is missing.
-                        let is_in_range = |x: f64| x.abs() <= INTEGER_MAX || is_na_real(x);
-                        let mut is_beyond = x.each(n, |x| !is_in_range(x));
+                        states = mark(
+                            states,
+                            &x.each(n, |x| x.abs() > INTEGER_MAX),
+                            OVERFLOW_STATE,
+                        );
+                        // A missing double is missing, and not `NaN`.
+                        let mut is_nan = x.each(n, |x| x.is_nan() && !is_na_real(x));
                         // A cell whose state is missing holds a `NaN` too.
-                        for (is, &s) in is_beyond.iter_mut().zip(states.iter().flatten()) {
+                        for (is, &s) in is_nan.iter_mut().zip(states.iter().flatten()) {
                             *is &= s == 0;
                         }
-                        states = mark(states, &is_beyond, OVERFLOW_STATE);
+                        states = mark(states, &is_nan, INTEGER_OF_NAN_STATE);
                         x.numbers_each(n, |x| x)
                     }
                     _ => x.numbers_each(n, |x| x),

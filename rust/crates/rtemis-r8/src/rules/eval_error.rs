@@ -45,6 +45,8 @@ pub enum Undefined {
     IntegerOverflow,
     /// `as_integer` of a number that is not whole.
     NotWhole,
+    /// `as_integer` of `NaN`.
+    IntegerOfNan,
     /// `parse_double` of a text that is not a number.
     NotNumber,
     /// `parse_date` of a text that is not a date in the form that the call reads.
@@ -81,6 +83,7 @@ impl Undefined {
             Undefined::NoCorrelation => "no_correlation",
             Undefined::IntegerOverflow => "integer_overflow",
             Undefined::NotWhole => "not_whole",
+            Undefined::IntegerOfNan => "integer_of_nan",
             Undefined::NotNumber => "not_number",
             Undefined::NotDate => "not_date",
             Undefined::NotLogical => "not_logical",
@@ -108,6 +111,7 @@ impl Undefined {
             Undefined::NoCorrelation,
             Undefined::IntegerOverflow,
             Undefined::NotWhole,
+            Undefined::IntegerOfNan,
             Undefined::NotNumber,
             Undefined::NotDate,
             Undefined::NotLogical,
@@ -142,6 +146,7 @@ impl Undefined {
                 "an integer outside the range from -2,147,483,647 to 2,147,483,647"
             }
             Undefined::NotWhole => "an integer made of a number that is not whole",
+            Undefined::IntegerOfNan => "an integer made of NaN",
             Undefined::NotNumber => "a string that is not a number",
             Undefined::NotDate => "a string that does not read as a date",
             Undefined::NotLogical => "a string that does not read as true or false",
@@ -219,6 +224,10 @@ impl Undefined {
         }
         if self == Undefined::DivisionByZero {
             return None;
+        }
+        if self == Undefined::IntegerOfNan {
+            let function = in_backticks(&operator_in(op, s));
+            return Some(format!("{function} must be given a number, not NaN."));
         }
         let [Logic::String(given), ..] = operands else {
             return None;

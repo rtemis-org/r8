@@ -519,6 +519,9 @@ impl Refusal for ExpressionNoValue {
             Undefined::NotWhole => out.push(Suggestion::words(
                 "round the number first, as in `as_integer(round(x))`",
             )),
+            Undefined::IntegerOfNan => out.push(Suggestion::words(
+                "make NaN missing first, as in `as_integer(nan_to_missing(x))`",
+            )),
             Undefined::NotNumber
             | Undefined::NotDate
             | Undefined::NotLogical

@@ -2495,11 +2495,12 @@ pub(super) fn floor_div(x: f64, y: f64) -> f64 {
 /// The largest magnitude of R's integers; `i32::MIN` is R's missing integer.
 pub(super) const INTEGER_MAX: f64 = i32::MAX as f64;
 
-/// The error of `x` as an integer: `x` is not whole, or is outside R's
-/// integers, as `NaN` is.
+/// The error of `x` as an integer: `x` is not whole, is outside R's integers, or is `NaN`.
 pub(super) fn integer_error(x: f64) -> Option<Undefined> {
     if x.is_finite() && x.fract() != 0.0 {
         Some(Undefined::NotWhole)
+    } else if x.is_nan() {
+        Some(Undefined::IntegerOfNan)
     } else if x.abs() <= INTEGER_MAX {
         None
     } else {
