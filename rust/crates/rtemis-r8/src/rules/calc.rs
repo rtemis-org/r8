@@ -3061,7 +3061,7 @@ pub fn kinds<'a, 't, A: Access<'a>>(
 
 /// `(table, expressions of R) -> the core's forms`: each expression of `exprs`, a filter's
 /// condition or a calculation by `place`, over the columns of a valid value of the table
-/// `def`, with the meaning that R gives a `NaN` written out ([`super::r_meaning`]). No cell is
+/// `def`, with the meaning that R gives a `NaN` written out (`r_meaning()`). No cell is
 /// read, and an expression that does not compile is given back as it is.
 pub fn r_meanings<'a, A: Access<'a>>(
     table: A,
