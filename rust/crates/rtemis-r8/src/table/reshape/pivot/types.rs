@@ -12,7 +12,7 @@
 //! and the kind `types`, whose condition class is `r8_types`:
 //!
 //! ```text
-//! `v2` and `v3` can hold missing values: a cell that no row gives is missing. [pivot_types]
+//! Where the table has no row for a cell of the pivot, `v2` and `v3` are missing. [pivot_types]
 //!   `v2` and `v3` of `sbp`: double [0, 300] to option(double [0, 300])
 //!   `fill` gives those cells a value, and the columns keep their types.
 //! ```
@@ -20,7 +20,7 @@
 //! Where a column of a count or a sum has such a cell too, the message names it:
 //!
 //! ```text
-//! `top_b` can hold missing values: a cell that no row gives is missing in it, and 0 in `n_b`. [pivot_types]
+//! Where the table has no row for a cell of the pivot, `top_b` is missing and `n_b` is 0. [pivot_types]
 //! ```
 //!
 //! A call without `by` takes as id columns every column outside
@@ -92,14 +92,18 @@ impl PivotTypes {
         };
         let names: Vec<String> = self.changes.iter().map(|c| s.name(&c.column)).collect();
         let zero: Vec<String> = self.zero.iter().map(|c| s.name(c)).collect();
-        let (columns, those) = (new_columns(&names), counted_word(names.len()));
-        let headline = match zero.len() {
-            0 => format!("{columns} can hold missing values: a cell that no row gives is missing."),
-            _ => format!(
-                "{columns} can hold missing values: a cell that no row gives is missing in {those}, and 0 in {}.",
-                new_columns(&zero)
-            ),
+        let are = |names: &[String]| {
+            let verb = if names.len() == 1 { "is" } else { "are" };
+            format!("{} {verb}", new_columns(names))
         };
+        let mut headline = format!(
+            "Where the table has no row for a cell of the pivot, {} missing",
+            are(&names)
+        );
+        if !zero.is_empty() {
+            headline += &format!(" and {} 0", are(&zero));
+        }
+        headline.push('.');
         // One line for each source and pair of types, in order of first
         // appearance.
         let mut lines: Vec<(&str, &FieldType, &FieldType, Vec<String>)> = Vec::new();
@@ -133,14 +137,6 @@ impl PivotTypes {
             detail: Some(detail.join("\n")),
             ..Diagnostic::new("pivot_types", Kind::Types, Severity::Info, headline)
         }))
-    }
-}
-
-/// The word for `n` columns that the sentence has named.
-fn counted_word(n: usize) -> &'static str {
-    match n {
-        1 => "it",
-        _ => "them",
     }
 }
 

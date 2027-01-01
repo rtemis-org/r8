@@ -107,7 +107,7 @@ r8> filter(nan_to_missing(x), .x > 1)
 r8> nan_to_missing(0 / 0)
 missing
 r8> as_integer(0 / 0)
-`as_integer()` must be given a number, not NaN. [expression_no_value]
+`as_integer()` must be given a whole number, not NaN. [expression_no_value]
     as_integer(0 / 0)
     ^^^^^^^^^^^^^^^^^
   Suggestion: make NaN missing first, with `nan_to_missing()`

@@ -199,7 +199,7 @@ impl Undefined {
     pub fn sentence(self, s: &dyn Syntax) -> Option<String> {
         (self == Undefined::IntegerOfNan).then(|| {
             let function = in_backticks(&operator_in(Operator::AsInteger, s));
-            format!("{function} must be given a number, not NaN.")
+            format!("{function} must be given a whole number, not NaN.")
         })
     }
 

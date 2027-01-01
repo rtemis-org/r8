@@ -800,7 +800,7 @@ test_that("the messages name the id columns taken by default, the optional types
   expect_length(out$types, 1L)
   expect_match(
     out$types,
-    "`v2` can hold missing values: a cell that no row gives is missing. [pivot_types]",
+    "Where the table has no row for a cell of the pivot, `v2` is missing. [pivot_types]",
     fixed = TRUE
   )
   expect_match(
@@ -855,7 +855,7 @@ test_that("an entry of a count or a sum keeps its stated type where a cell has n
   expect_length(out$types, 1L)
   expect_match(
     out$types,
-    "`top_b` can hold missing values: a cell that no row gives is missing in it, and 0 in `n_b`. [pivot_types]",
+    "Where the table has no row for a cell of the pivot, `top_b` is missing and `n_b` is 0. [pivot_types]",
     fixed = TRUE
   )
   expect_match(out$types, "`top_b` of `top`", fixed = TRUE)

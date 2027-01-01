@@ -180,7 +180,7 @@ fn a_column_with_a_cell_that_no_row_gives_stores_the_optional_form() {
     assert_eq!(d.code, "pivot_types");
     assert_eq!(
         d.headline,
-        "`hba1c` can hold missing values: a cell that no row gives is missing."
+        "Where the table has no row for a cell of the pivot, `hba1c` is missing."
     );
     assert!(
         d.detail
@@ -698,7 +698,7 @@ fn a_stated_type_of_a_count_or_a_sum_holds_where_a_cell_has_no_row() {
     let said = p.types.record(&RSyntax).unwrap();
     assert_eq!(
         said.headline,
-        "`most_hba1c` can hold missing values: a cell that no row gives is missing in it, and 0 in `n_hba1c` and `total_hba1c`."
+        "Where the table has no row for a cell of the pivot, `most_hba1c` is missing and `n_hba1c` and `total_hba1c` are 0."
     );
 }
 
