@@ -369,10 +369,19 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             if groups.is_empty() {
                 continue;
             }
-            let is_read = |row: usize| groups[self.group_at(row)];
             let operands: Vec<&Expr> = match f {
                 Found::Aggregate(_, operands, _) => operands.iter().collect(),
                 Found::Call(_, args, _) => cells_of_args(args),
+            };
+            let giving = match f {
+                Found::Aggregate(op @ (Op::First | Op::Last), [x], skip) => {
+                    Some(self.rows_giving(op, x, skip)?)
+                }
+                _ => None,
+            };
+            let is_read = |row: usize| {
+                let group = self.group_at(row);
+                groups[group] && giving.as_ref().is_none_or(|of| of[group] == row)
             };
             let mut places = ComparedNan::of(self.rows);
             self.with_mode(OnNan::Compares, || {
@@ -394,6 +403,28 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
         found.reverse();
         Ok(found)
+    }
+
+    /// For each group, the row that gives the value of `first()`, or of `last()`, of `x`,
+    /// as `op` states: of the rows with a value where `skip`. A group without such a row has
+    /// `usize::MAX`.
+    fn rows_giving(&self, op: Op, x: &Expr, skip: bool) -> Result<Vec<usize>, RowsNotEvaluated> {
+        let mut giving: Vec<usize> = try_vec(self.group_count(), usize::MAX, STATES)?;
+        self.with_mode(OnNan::Computes, || {
+            for lo in (0..self.rows).step_by(BLOCK) {
+                let hi = (lo + BLOCK).min(self.rows);
+                let b = self.block(x, lo, hi)?;
+                for row in lo..hi {
+                    let of = &mut giving[self.group_at(row)];
+                    if (op == Op::Last || *of == usize::MAX)
+                        && !(skip && calc::cell_state(&b, row - lo) == MISSING)
+                    {
+                        *of = row;
+                    }
+                }
+            }
+            Ok(giving)
+        })
     }
 
     /// Marks in `read` the groups in which a row reads the value of each aggregate and call
@@ -516,6 +547,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         if is_counted {
             places.count = count;
         }
+        // A comparison evaluated for a cause is none of the next block.
+        self.compares_nan.store(false, Ordering::Relaxed);
         Ok(())
     }
 
@@ -562,8 +595,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// For each row of the table, the cause of a `NaN` in a cell of `operands` as a state,
     /// `MISSING` for a `NaN` that the table holds, 0 for a row without one, and [`LEFT_OUT`]
     /// for a row with a missing cell where `skip`; and whether the cells of the row are
-    /// finite numbers, infinite ones, or none. A cell that is missing has no cause, also
-    /// where an operand of it is `NaN`.
+    /// finite numbers, infinite ones, or none. A cell that is missing or a number, as
+    /// `NaN ^ 0` is, has no cause, also where an operand of it is `NaN`.
     fn states_of_rows(
         &self,
         operands: &[&Expr],
@@ -583,19 +616,20 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         true => Some(self.with_mode(OnNan::Computes, || self.block(e, lo, hi))?),
                         false => None,
                     };
-                    let is_missing = |i: usize| {
-                        let cells = cells.as_ref();
-                        cells.is_some_and(|c| calc::cell_state(c, i) == MISSING)
-                    };
                     let rows = states[lo..hi].iter_mut().zip(&mut held[lo..hi]);
                     for (i, (state, held)) in rows.enumerate() {
-                        let s = match calc::cell_state(&b, i) {
-                            s if s > MISSING && is_missing(i) => MISSING,
-                            s => s,
+                        // The cell, and the state of its cause.
+                        let (b, s) = match (calc::cell_state(&b, i), &cells) {
+                            (s, Some(c)) if s > MISSING => match calc::cell_state(c, i) {
+                                0 if c.is_number() && !is_nan_value(c, i) => (c, 0),
+                                MISSING => (c, MISSING),
+                                _ => (&b, s),
+                            },
+                            (s, _) => (&b, s),
                         };
                         *held = (*held).max(match s {
                             0 if !b.is_number() => Held::Finite,
-                            0 => match calc::number(&b, i) {
+                            0 => match calc::number(b, i) {
                                 x if x.is_infinite() => Held::Infinite,
                                 x if x.is_nan() => Held::Nothing,
                                 _ => Held::Finite,
@@ -605,7 +639,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         *state = (*state).max(match s {
                             s if s > MISSING => s,
                             MISSING if skip => LEFT_OUT,
-                            _ => u8::from(is_nan_value(&b, i)) * MISSING,
+                            _ => u8::from(is_nan_value(b, i)) * MISSING,
                         });
                     }
                 }

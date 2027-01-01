@@ -5,7 +5,9 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use super::test_support::{made, snapshot};
-use super::{Aggregate, Assignment, ColumnNames, ConvertOptions, Error, FactorColumn, Notes};
+use super::{
+    Aggregate, Assignment, ColumnNames, ConvertOptions, ConvertedCells, Error, FactorColumn, Notes,
+};
 use super::{OwnedColumn, OwnedView, Settings, Table, Values};
 use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
@@ -341,6 +343,22 @@ fn a_write_checks_a_marked_column_and_a_replacement_drops_its_mark() {
 
 /// `x` joined to `y` by `id`, in the kind `how`, where each row matches as `relationship`
 /// states.
+/// The cells of a conversion that a caller gives are checked, and drop or refuse the mark as
+/// other cells do.
+#[test]
+fn converted_cells_of_a_caller_keep_no_mark_unchecked() {
+    let same = OwnedColumn::Integer(vec![7, 7, 7].into());
+    let id = Assignment {
+        column: "id",
+        values: Values::Converted(ConvertedCells::new(&same)),
+        ty: None,
+    };
+    match labs().assign(&[id], &[], &Settings::default()) {
+        Ok((x, _)) => assert!(!unique(&x).contains(&"id")),
+        Err(e) => assert!(format!("{e:?}").contains("epeat"), "{e:?}"),
+    }
+}
+
 fn joined(x: &Table, y: &Table, how: How, relationship: Relationship) -> Table {
     let call = Join::default().by(&["id"]).how(how).suffix_y("_y");
     of(x.join(y, &call.relationship(relationship), &Settings::default()))

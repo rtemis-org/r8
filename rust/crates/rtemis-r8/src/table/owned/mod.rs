@@ -86,7 +86,7 @@ mod write;
 pub use arc_slice::ArcSlice;
 pub use arrays::ArrayValue;
 pub use arrow::{ArrowBuffers, ArrowValues, GivenBuffers, GivenValues};
-pub use assign::{Assignment, Values};
+pub use assign::{Assignment, ConvertedCells, Values};
 pub use builder::ColumnBuilder;
 pub use call::{Notes, Settings};
 pub use column::{ArrayCells, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn};

@@ -53,16 +53,38 @@ pub enum Values<'a> {
     Held,
     /// These cells, to which the call converts those that the table has in the column of
     /// this name, which keeps its facts.
-    Converted {
-        /// The cells.
-        cells: &'a OwnedColumn,
-        /// Whether distinct cells of the table give distinct ones, missing cells aside, so
-        /// that a unique column stays unique.
-        keeps_distinct: bool,
-    },
+    Converted(ConvertedCells<'a>),
     /// The value of this expression in each row; with an `each()`, a column for each
     /// column of its selection, named after that column and the assignment's name.
     Expr(&'a Logic),
+}
+
+/// The cells to which a call converts those of a column. A conversion of this crate alone
+/// states that distinct cells stay distinct, so that a unique column keeps its mark without
+/// a check of its cells.
+#[derive(Debug, Clone, Copy)]
+pub struct ConvertedCells<'a> {
+    pub(super) cells: &'a OwnedColumn,
+    pub(super) keeps_distinct: bool,
+}
+
+impl<'a> ConvertedCells<'a> {
+    /// The cells `cells`, of which two may be equal where those of the table are distinct.
+    pub fn new(cells: &'a OwnedColumn) -> ConvertedCells<'a> {
+        ConvertedCells {
+            cells,
+            keeps_distinct: false,
+        }
+    }
+
+    /// The cells `cells` of a conversion that gives distinct cells for distinct ones,
+    /// missing cells aside, so that a unique column stays unique.
+    pub(super) fn distinct(cells: &'a OwnedColumn) -> ConvertedCells<'a> {
+        ConvertedCells {
+            cells,
+            keeps_distinct: true,
+        }
+    }
 }
 
 /// The buffers of the core for the computed columns of doubles, one for each
@@ -281,7 +303,7 @@ impl Table {
         let index = NameIndex::new(given.len());
         let is_text = |i: usize| match index.find(facts.names()[i], |j| given[j].name).first() {
             Some(j) => match assignments[j].values {
-                Values::Cells(c) | Values::Converted { cells: c, .. } => {
+                Values::Cells(c) | Values::Converted(ConvertedCells { cells: c, .. }) => {
                     matches!(c, OwnedColumn::Character(_))
                 }
                 Values::Held | Values::Expr(_) => is_texts(&given[j]),
@@ -512,7 +534,9 @@ impl Table {
                 .into_iter();
         }
         let cells = |a: &Assignment<'a>| match a.values {
-            Values::Cells(x) | Values::Converted { cells: x, .. } => (a.column, x.clone()),
+            Values::Cells(x) | Values::Converted(ConvertedCells { cells: x, .. }) => {
+                (a.column, x.clone())
+            }
             Values::Held => {
                 let at = self.names().find(a.column).first().expect("a column");
                 (a.column, self.columns()[at].clone())
@@ -651,7 +675,7 @@ fn given_column<'a>(
         (None, Numbers::Data, None, false, own)
     };
     let (computed_type, numbers, unit, sensitive, own) = match a.values {
-        Values::Cells(c) | Values::Converted { cells: c, .. } => of_cells(c),
+        Values::Cells(c) | Values::Converted(ConvertedCells { cells: c, .. }) => of_cells(c),
         Values::Held => match x.names().find(a.column).first() {
             Some(at) => of_cells(&x.columns()[at]),
             None => {
@@ -676,14 +700,8 @@ fn given_column<'a>(
     };
     Ok(GivenColumn {
         name: a.column,
-        converts: matches!(a.values, Values::Held | Values::Converted { .. }),
-        keeps_distinct: matches!(
-            a.values,
-            Values::Converted {
-                keeps_distinct: true,
-                ..
-            }
-        ),
+        converts: matches!(a.values, Values::Held | Values::Converted(_)),
+        keeps_distinct: matches!(a.values, Values::Converted(c) if c.keeps_distinct),
         stated_type: a.ty.cloned(),
         computed_type,
         numbers,

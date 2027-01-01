@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use super::assign::{Assignment, Values};
+use super::assign::{Assignment, ConvertedCells, Values};
 use super::correlation::refused;
 use super::extract::columns_at;
 use super::{ConvertOptions, Error, Notes, OwnedColumn, Settings, Table, TableError};
@@ -129,10 +129,7 @@ impl Table {
             .map(|((_, name, new), ty)| Assignment {
                 column: name,
                 // A unique column holds one `NaN` at most, and missing cells may repeat.
-                values: Values::Converted {
-                    cells: new,
-                    keeps_distinct: true,
-                },
+                values: Values::Converted(ConvertedCells::distinct(new)),
                 ty: ty.as_ref(),
             })
             .collect();

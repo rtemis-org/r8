@@ -2209,8 +2209,8 @@ pub(super) enum Found<'e> {
 pub(super) struct Aggregated {
     pub(super) values: Values,
     pub(super) states: Vec<u8>,
-    /// Whether a cell that each group reads is `NaN`; empty where the aggregate does not
-    /// record it.
+    /// Whether a cell that each group reads is `NaN`; empty where none is, and where the
+    /// aggregate does not record it.
     pub(super) reads_nan: Vec<bool>,
 }
 
@@ -3666,10 +3666,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         p: f64,
         skip: bool,
     ) -> Result<Aggregated, RowsNotEvaluated> {
+        let has_nan = AtomicBool::new(false);
         let parts: Vec<(f64, u8, bool)> = match self.groups.as_deref() {
             None => {
                 let mut cells = Vec::new();
-                vec![gathered_value(op, p, skip, x, 0..self.rows, &mut cells)?]
+                let made = gathered_value(op, p, skip, x, 0..self.rows, &mut cells)?;
+                has_nan.store(made.2, Ordering::Relaxed);
+                vec![made]
             }
             Some(groups) => {
                 let g = groups.count;
@@ -3691,7 +3694,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             read = 0;
                         }
                         let rows = rows.iter().map(|&r| r as usize);
-                        out.push(gathered_value(op, p, skip, x, rows, &mut cells)?);
+                        let made = gathered_value(op, p, skip, x, rows, &mut cells)?;
+                        if made.2 {
+                            has_nan.store(true, Ordering::Relaxed);
+                        }
+                        out.push(made);
                     }
                     Ok(out)
                 });
@@ -3701,7 +3708,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(Aggregated {
             values: Values::Numbers(try_collect(parts.iter().map(|p| p.0), STATES)?),
             states: try_collect(parts.iter().map(|p| p.1), STATES)?,
-            reads_nan: try_collect(parts.iter().map(|p| p.2), STATES)?,
+            reads_nan: match has_nan.into_inner() {
+                true => try_collect(parts.iter().map(|p| p.2), STATES)?,
+                false => Vec::new(),
+            },
         })
     }
 

@@ -694,3 +694,81 @@ fn an_aggregate_of_a_column_states_what_that_of_a_calculation_does() {
         }
     }
 }
+
+/// A comparison within the operand of another one, evaluated for the cause of a `NaN`, adds
+/// no place to the blocks after it.
+#[test]
+fn a_filter_counts_the_comparisons_of_each_block_alone() {
+    let n = 1_025;
+    let x = (0..n).map(|i| if i < 1_024 { NAN } else { 1.0 });
+    let y = (0..n).map(|i| match i < 1_024 {
+        true => -1.0,
+        false => f64::from_bits(crate::abi::NA_DOUBLE_BITS),
+    });
+    let table = doubles(&[("x", x.collect()), ("y", y.collect())]);
+    let condition = "mean(if x > 0 { 1.0 } else { sqrt(y) }) > y";
+    let e = logic(condition, ExprPlace::Filter);
+    let (_, notes) = table.filter(&e, &Settings::default()).unwrap();
+    let said = messages(&notes).join("\n");
+    assert!(!said.contains("2,048"), "{said}");
+    assert!(said.contains("1,024"), "{said}");
+}
+
+/// A table of the columns of doubles `columns`.
+fn doubles(columns: &[(&str, Vec<f64>)]) -> Table {
+    let mut metadata = TableMetadata::builder(columns.len());
+    let held = columns.iter().map(|(_, x)| {
+        let column = OwnedColumn::Double(x.clone().into());
+        metadata.push(column.stored_type(), Default::default());
+        column
+    });
+    let held: Vec<OwnedColumn> = held.collect();
+    let names = Arc::new(ColumnNames::from_iter(columns.iter().map(|(k, _)| *k)));
+    let rows = columns[0].1.len();
+    Table::new(rows, names, held, Arc::new(metadata.finish())).unwrap()
+}
+
+/// The first messages' lines of the summary `text` of the column `x` of the cells `x`.
+fn said_of(x: &[f64], text: &str) -> Vec<String> {
+    let table = doubles(&[("x", x.to_vec())]);
+    let e = logic(text, ExprPlace::Calculation);
+    let aggregates = [Aggregate {
+        name: "a",
+        expr: &e,
+        ty: None,
+    }];
+    let (_, notes) = table
+        .summarize(&aggregates, &[], &Settings::default())
+        .unwrap();
+    messages(&notes)
+}
+
+#[test]
+fn first_and_last_state_the_comparison_of_the_row_that_gives_their_value() {
+    let missing = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+    for (x, text, is_stated) in [
+        (&[1.0, NAN][..], "first(x > 0)", false),
+        (&[NAN, 1.0], "first(x > 0)", true),
+        (&[NAN, 1.0], "last(x > 0)", false),
+        (&[1.0, NAN], "last(x > 0)", true),
+        (&[missing, NAN], "first(x > 0, skip_missing = true)", true),
+        (&[NAN, missing], "last(x > 0, skip_missing = true)", true),
+        (
+            &[1.0, missing, NAN],
+            "first(x > 0, skip_missing = true)",
+            false,
+        ),
+    ] {
+        let said = said_of(x, text);
+        assert_eq!(!said.is_empty(), is_stated, "{text} of {x:?}: {said:?}");
+    }
+}
+
+/// The root of -1 is `NaN`, whose power by 0 is the number 1, so that the deviation has one
+/// number.
+#[test]
+fn a_number_made_of_a_nan_is_no_cause() {
+    let said = said_of(&[-1.0], "sd(sqrt(x) ^ 0)").join("\n");
+    assert!(said.contains("fewer than two numbers"), "{said}");
+    assert!(!said.contains("square root"), "{said}");
+}

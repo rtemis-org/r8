@@ -1,6 +1,6 @@
 //! The methods of a table of the core that set or rename the levels of a column by name.
 
-use super::assign::{Assignment, Values};
+use super::assign::{Assignment, ConvertedCells, Values};
 use super::{
     ArcSlice, ConvertOptions, Error, FactorColumn, Notes, OwnedColumn, Settings, Table, TableError,
 };
@@ -131,10 +131,7 @@ impl Table {
         let new = OwnedColumn::Factor(new.map_err(TableError::Parts)?);
         let assignment = Assignment {
             column: name,
-            values: Values::Converted {
-                cells: &new,
-                keeps_distinct: false,
-            },
+            values: Values::Converted(ConvertedCells::new(&new)),
             ty: declared.is_none().then_some(&ty),
         };
         let options = ConvertOptions::default();

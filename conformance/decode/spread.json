@@ -276,6 +276,14 @@
       },
       {
         "kind": "struct",
+        "name": "Missing",
+        "description": "",
+        "version": 1,
+        "fields": [{"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}}, "description": ""}],
+        "rules": [{"id": "MEAN", "invariant": {">": [{"nan_to_missing": [{"mean": [{"val": ["x"]}]}]}, 0]}}]
+      },
+      {
+        "kind": "struct",
         "name": "Tested",
         "description": "",
         "version": 1,
@@ -680,6 +688,14 @@
       "description": "`is_nan()`, `is_na()`, `is_finite()`, and `nan_to_missing()` ask for the answer of a calculation: the mean, the median, a quantile, and the standard deviation of no numbers are `NaN`, and the greatest and the first of none are missing.",
       "op": "decode",
       "type": "ns::Tested",
+      "input": {"x": []},
+      "expect": {"valid": true}
+    },
+    {
+      "id": "a-mean-made-missing",
+      "description": "The mean of no numbers is `NaN`, which `nan_to_missing()` makes missing, so that a rule that compares it has no answer.",
+      "op": "decode",
+      "type": "ns::Missing",
       "input": {"x": []},
       "expect": {"valid": true}
     },
