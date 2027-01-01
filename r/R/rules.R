@@ -1393,8 +1393,8 @@ val_value <- function(e, env, calcs = FALSE) {
   ok <- (is.logical(v) || is.integer(v) || is.double(v) || is.character(v)) &&
     is.null(attr(v, "class", exact = TRUE)) &&
     length(v) >= 1L &&
-    !anyNA(v) &&
-    (!is.double(v) || all(is.finite(v)))
+    # `NaN` and an infinity are numbers, of which is.na() takes `NaN` as missing.
+    !any(is.na(v) & !is.nan(v))
   if (!ok) {
     r8_fail("val_not_constant", text = text)
   }

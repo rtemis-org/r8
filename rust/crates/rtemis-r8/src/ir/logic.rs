@@ -327,7 +327,9 @@ fn path_key(e: &Logic) -> &'static str {
 
 /// Writes a constant in R8's JSON form to a human-readable format, such as
 /// JSON text, an integer as `{"$integer": n}` and a double as a plain number
-/// in its shortest text, and in its kind to a host's form, such as R's lists.
+/// in its shortest text, and in its kind to a host's form, such as R's lists. A double that
+/// is not finite is `{"$double": "NaN"}` in both, since a host's reader of a declaration
+/// takes finite numbers alone.
 impl Serialize for Logic {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         Within(self, &[]).serialize(s)
@@ -359,15 +361,15 @@ impl Serialize for Within<'_> {
                 m.end()
             }
             Logic::Integer(i) => s.serialize_i32(*i),
-            Logic::Double(d) if s.is_human_readable() => match double_name(d.get()) {
+            Logic::Double(d) => match double_name(d.get()) {
                 Some(name) => {
                     let mut m = s.serialize_map(Some(1))?;
                     m.serialize_entry(DOUBLE_TAG, name)?;
                     m.end()
                 }
-                None => Number::of_f64(d.get()).serialize(s),
+                None if s.is_human_readable() => Number::of_f64(d.get()).serialize(s),
+                None => s.serialize_f64(d.get()),
             },
-            Logic::Double(d) => s.serialize_f64(d.get()),
             Logic::String(t) => s.serialize_str(t),
             Logic::Array(items) => {
                 let mut seq = s.serialize_seq(Some(items.len()))?;

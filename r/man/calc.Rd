@@ -70,7 +70,7 @@ A number's kind follows R's arithmetic and is known before the expression runs:
 \item Integer: an integer column, an integer constant (\code{1L}), \code{n()}, \code{count()},
 \code{n_distinct()}, \code{na_count()}, \code{nchar()}, and \code{as_integer()}; and, of integers,
 \code{+}, \code{-}, \code{*}, \code{\%\%}, \code{abs()}, \code{sum()}, and a choice (\code{min()}, \code{max()}, \code{first()},
-\code{last()}, \code{pmin()}, \code{pmax()}, \code{if}, and \code{??}).
+\code{last()}, \code{pmin()}, \code{pmax()}, \code{if}, and \verb{??}).
 \item Double: a double operand, a double constant (\code{1}), \code{/}, \code{^}, a root, a
 logarithm, \code{exp()}, the roundings, \code{mean()}, \code{median()}, \code{quantile()},
 \code{sd()}, \code{var()}, \code{cor()}, \code{rank()}, \code{as_double()}, and \code{parse_double()}.
@@ -98,7 +98,7 @@ The unit of a result is the one the compiler infers:
 \item The common unit of the operands: \code{sum()}, \code{mean()}, \code{median()},
 \code{quantile()}, \code{sd()}, \code{min()}, \code{max()}, \code{first()}, \code{last()}, \code{+}, \code{-},
 \code{abs()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()}, \code{pmin()}, \code{pmax()},
-\code{if}, and \code{??}.
+\code{if}, and \verb{??}.
 \item No unit: \code{*}, \code{/}, \code{^}, \code{sqrt()}, the logarithms, \code{exp()}, \code{sign()},
 \code{var()}, \code{cor()}, \code{rank()}, \code{row_number()}, and the counts.
 }

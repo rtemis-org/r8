@@ -606,26 +606,30 @@ test_that("`??` takes what stands on each side, groups from the right, and print
     expect_identical(r8_rule_text(e), text, info = text)
   }
   expect_identical(
-    r8_logic(quote(a ?? b ?? c)),
-    r8_logic(quote(a ?? (b ?? c)))
+    r8_logic(quote(a??b??c)),
+    r8_logic(quote(a??(b??c)))
   )
+  declare <- function(e) eval(bquote(rule(.(e))))
   refuses <- function(e, readings) {
     expect_error(
-      r8_logic(e),
+      declare(e),
       paste("must have parentheses; write", readings),
       fixed = TRUE,
       class = "r8_error_rule_coalesce_ambiguous"
     )
   }
-  refuses(quote(a ?? 0 + 1), "`(a ?? 0) + 1` or `a ?? (0 + 1)`.")
-  refuses(quote(a / b ?? 0), "`(a / b) ?? 0` or `a / (b ?? 0)`.")
-  refuses(quote(a ?? 0 + b ?? 0), "`(a ?? 0) + (b ?? 0)`.")
-  refuses(quote(a ?? (b + 1) * 2), "`(a ?? (b + 1)) * 2` or `a ?? ((b + 1) * 2)`.")
-  for (e in expression(a ? b, ?a)) {
-    expect_error(r8_logic(e), class = "r8_error_rule_operand_invalid")
+  refuses(quote(a??0 + 1), "`(a ?? 0) + 1` or `a ?? (0 + 1)`.")
+  refuses(quote(a / b??0), "`(a / b) ?? 0` or `a / (b ?? 0)`.")
+  refuses(quote(a??0 + b??0), "`(a ?? 0) + (b ?? 0)`.")
+  refuses(
+    quote(a??(b + 1) * 2),
+    "`(a ?? (b + 1)) * 2` or `a ?? ((b + 1) * 2)`."
+  )
+  for (e in expression(a?b, ?a)) {
+    expect_error(declare(e), class = "r8_error_rule_operand_invalid")
   }
-  for (e in expression(coalesce(a, b, 0), ifnull(a, b ?? 0), nvl(a, b ?? 0))) {
-    expect_error(r8_logic(e), "write `a ?? b ?? 0`", fixed = TRUE)
+  for (e in expression(coalesce(a, b, 0), ifnull(a, b??0), nvl(a, b??0))) {
+    expect_error(declare(e), "write `a ?? b ?? 0`", fixed = TRUE)
   }
 })
 

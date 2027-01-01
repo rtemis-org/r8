@@ -128,7 +128,7 @@ error that names \code{is.nan()}.
 
 Comparisons (\code{==}, \code{!=}, \code{<}, \code{<=}, \code{>}, \code{>=}), arithmetic (\code{+}, \code{-},
 \code{*}, \code{/}, \code{\%/\%}, \code{\%\%}, \code{^}), logical operators (\code{&&}, \code{||}, \code{!}; \code{&} and \code{|} are the
-same as \code{&&} and \code{||}), \code{\%in\%}, \code{??}, \code{if}, \code{is.na()}, \code{is.nan()}, \code{is.null()},
+same as \code{&&} and \code{||}), \code{\%in\%}, \verb{??}, \code{if}, \code{is.na()}, \code{is.nan()}, \code{is.null()},
 \code{is_variant()}, \code{is.finite()}, \code{length()}, \code{nchar()} or \code{n_chars()},
 \code{contains()}, \code{starts_with()}, \code{ends_with()}, \code{matches()},
 \code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{replace()}, \code{replace_matches()},

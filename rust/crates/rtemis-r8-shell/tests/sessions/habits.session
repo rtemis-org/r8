@@ -456,6 +456,7 @@ r8> labs |> set({z: crp ?? "a"})
 `z` cannot be computed: `??` must give values of one type, not a number and a string. [expression_problems]
     labs |> set({z: crp ?? "a"})
                     ^^^^^^^^^^
+  Suggestion: give a number, such as `0`
 r8> labs |> filter(crp ?? 0 > 1)
 `??` must give values of one type, not a number and a logical. [expression_problems]
     labs |> filter(crp ?? 0 > 1)
@@ -470,6 +471,16 @@ r8> labs |> filter(crp ?? 0 + 1 > 1)
 `??` must give values of one type, not a number and a logical. [expression_problems]
     labs |> filter(crp ?? 0 + 1 > 1)
                    ^^^^^^^^^^^^^^^^
+r8> labs |> set({z: site ?? 0})
+`z` cannot be computed: `??` must give values of one type, not a string and a number. [expression_problems]
+    labs |> set({z: site ?? 0})
+                    ^^^^^^^^^
+  Suggestion: give a string, such as `"unknown"`
+r8> labs |> set({z: crp ?? false})
+`z` cannot be computed: `??` must give values of one type, not a number and a logical. [expression_problems]
+    labs |> set({z: crp ?? false})
+                    ^^^^^^^^^^^^
+  Suggestion: give a number, such as `0`
 r8> labs |> select(-id, crp)
 `select()` must take its columns as one list, not `crp` apart. [call_arguments_unmatched]
     labs |> select(-id, crp)

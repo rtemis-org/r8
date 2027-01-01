@@ -1057,6 +1057,17 @@ fn test_of_calculated(op: Operator, of: &Logic, test: &Logic) -> Option<Logic> {
     found.then(|| Logic::quantifier(op, of.clone(), test))
 }
 
+/// The suggestion of a value of the type `first` after `??`, for a string and a number.
+fn value_like(first: &Ty) -> Option<Phrase> {
+    let (what, example) = match first {
+        Ty::String => ("a string", Logic::String("unknown".into())),
+        Ty::Number { .. } => ("a number", Logic::Integer(0)),
+        _ => return None,
+    };
+    let example = Part::Expr(Box::new(example));
+    Some(phrase!["give ", what, ", such as ", example])
+}
+
 /// `(age ?? 0) > 1` of `age` and `0 > 1`, the two operands of `age ?? 0 > 1`: the
 /// comparison that begins the second takes the first value or its replacement. `None`
 /// where the second begins with no comparison, or with arithmetic, which could take the
@@ -3534,14 +3545,18 @@ impl Compiler<'_> {
                     if result == Ty::Any {
                         result = t.clone();
                     } else if *t != Ty::Any {
-                        let hint = (*t == Ty::Bool)
-                            .then(|| first_before_comparison(args[0], args[1]))
-                            .flatten();
+                        let hint = match first_before_comparison(args[0], args[1]) {
+                            Some(e) if *t == Ty::Bool => {
+                                Some(phrase!["write ", Part::Expr(Box::new(e))])
+                            }
+                            _ if *t == Ty::Bool && !matches!(args[1], Logic::Bool(_)) => None,
+                            _ => value_like(&result),
+                        };
                         result = self.one_value_type(
                             Operator::Coalesce,
                             (&result, t),
                             &format!("{path}/{i}"),
-                            hint.map(|e| phrase!["write ", Part::Expr(Box::new(e))]),
+                            hint,
                         );
                     }
                 }

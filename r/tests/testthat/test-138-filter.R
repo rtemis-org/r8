@@ -648,11 +648,18 @@ test_that("Inf, -Inf, and NaN are constants of a rule and a calculation", {
     c(1, Inf)
   )
   expect_identical(rule(y < 1e400), rule(y < Inf))
-  expect_output(print(rule(y %in% c(1, -Inf))), "y %in% c(1, -Inf)", fixed = TRUE)
+  expect_output(
+    print(rule(y %in% c(1, -Inf))),
+    "y %in% c(1, -Inf)",
+    fixed = TRUE
+  )
   made <- r8set(x, calcs(a = NaN, b = if (y > 0) Inf else y), verbosity = 0L)
   expect_identical(made$a, rep(NaN, 4L))
   # R's `if` of a comparison with NaN is missing.
   expect_identical(made$b, c(Inf, Inf, -Inf, NA))
+  limit <- Inf
+  expect_identical(rule(y < val(limit)), rule(y < Inf))
+  expect_identical(rule(y %in% val(c(1, -limit))), rule(y %in% c(1, -Inf)))
   limit <- NaN
   expect_error(
     r8filter(x, rule(y > val(limit))),
@@ -663,10 +670,11 @@ test_that("Inf, -Inf, and NaN are constants of a rule and a calculation", {
 test_that("`??` decides a row whose condition is missing", {
   x <- r8to_raven(list(y = c(1, NA, -1, NaN), z = 1:4), verbosity = 0L)
   at <- function(rule) r8filter(x, rule, verbosity = 1L)$z
-  expect_silent(expect_identical(at(rule(y > 0 ?? FALSE)), 1L))
-  expect_silent(expect_identical(at(rule(y > 0 ?? TRUE)), c(1L, 2L, 4L)))
+  expect_silent(expect_identical(at(rule(y > 0??FALSE)), 1L))
+  expect_silent(expect_identical(at(rule(y > 0??TRUE)), c(1L, 2L, 4L)))
   none <- 0
-  expect_identical(at(rule((y ?? val(none)) == 0)), 2L)
+  given <- rule((y??val(none)) == 0)
+  expect_identical(r8filter(x, given, verbosity = 0L)$z, 2L)
 })
 
 test_that("a rule is checked against the columns before a row is read", {
