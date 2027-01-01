@@ -396,19 +396,19 @@ License:     MIT OR Apache-2.0
 Repository:  https://github.com/rust-lang/regex
 
 Name:        rtemis-r8
-Version:     0.7.2
+Version:     0.7.4
 Authors:     E.D. Gennatas
 License:     BSD-3-Clause
 Repository:  https://github.com/rtemis-org/r8
 
 Name:        rtemis-r8-io
-Version:     0.7.2
+Version:     0.7.4
 Authors:     E.D. Gennatas
 License:     BSD-3-Clause
 Repository:  https://github.com/rtemis-org/r8
 
 Name:        rtemis-r8-parser
-Version:     0.7.2
+Version:     0.7.4
 Authors:     E.D. Gennatas
 License:     BSD-3-Clause
 Repository:  https://github.com/rtemis-org/r8
@@ -450,7 +450,7 @@ License:     MIT OR Apache-2.0
 Repository:  https://github.com/serde-rs/serde
 
 Name:        serde_json
-Version:     1.0.154
+Version:     1.0.157
 Authors:     The serde-rs contributors
 License:     MIT OR Apache-2.0
 Repository:  https://github.com/serde-rs/json
