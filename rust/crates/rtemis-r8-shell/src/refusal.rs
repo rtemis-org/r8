@@ -1235,8 +1235,7 @@ pub(crate) fn no_value(
             Some("write a number with a point, such as `2.0`, to calculate in doubles")
         }
         Undefined::NotWhole => Some("round the number first, as in `as_integer(round(3.5))`"),
-        Undefined::IntegerOfNan => Some("make NaN missing first, with `nan_to_missing()`"),
-        _ => None,
+        _ => cause.remedy(),
     };
     if let Some(sentence) = sentence.or_else(|| cause.sentence(&rtemis_r8::problem::R8Syntax)) {
         return without_value(sentence, None, hint, at);

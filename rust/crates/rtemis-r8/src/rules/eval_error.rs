@@ -187,12 +187,20 @@ impl Undefined {
         }
     }
 
+    /// What to do about this error, in the same words for every expression: about `NaN`
+    /// given to `as_integer()`.
+    pub fn remedy(self) -> Option<&'static str> {
+        (self == Undefined::IntegerOfNan)
+            .then_some("make NaN missing first, with `nan_to_missing()`")
+    }
+
     /// The sentence of this error where it says all without the operands: that of
     /// `as_integer()` of `NaN`.
     pub fn sentence(self, s: &dyn Syntax) -> Option<String> {
-        let function = || in_backticks(&operator_in(Operator::AsInteger, s));
-        (self == Undefined::IntegerOfNan)
-            .then(|| format!("{} must be given a number, not NaN.", function()))
+        (self == Undefined::IntegerOfNan).then(|| {
+            let function = in_backticks(&operator_in(Operator::AsInteger, s));
+            format!("{function} must be given a number, not NaN.")
+        })
     }
 
     /// `(operation, operands) -> sentence`: the sentence of this error of `op` over
