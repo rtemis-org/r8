@@ -20,6 +20,7 @@ use crate::diagnostic::comparison_nan::ComparisonNan;
 use crate::ir::build::is_constant;
 use crate::ir::closure::ELEMENT;
 use crate::ir::{CLOSURE_BODY, Double, FieldDef, FieldPath, FieldType, Logic, Operator};
+use crate::message::{group_digits, in_backticks};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::Name;
 use crate::problem::{Syntax, pointer_token};
@@ -27,7 +28,7 @@ use crate::rules::calc::NotComputed;
 use crate::rules::fault::{Part, expr, phrase};
 use crate::rules::guarded::guarded;
 use crate::rules::shapes::{
-    ArrayShape, Reading, of_single_values, operand_path, reading, shape_of,
+    ArrayShape, Reading, of_single_values, one_length, operand_path, reading, shape_of,
 };
 use crate::rules::text::shown_in;
 use crate::rules::{
@@ -179,6 +180,13 @@ impl ArrayValue {
                 | Operator::Any
         ) {
             return None;
+        }
+        if let (Operator::RequireNonmissing, Undefined::MissingValue, [x]) =
+            (op, error.cause, &args[..])
+            && let Ok((of, _)) = ArrayValue::calculate(x, names, settings)
+        {
+            let of = (shown_in(x, s), of.is_array());
+            return Some(required_value(of, error));
         }
         // The operation that fails is the innermost: each of its operands has a value.
         let mut operands = Vec::new();
@@ -360,6 +368,21 @@ fn outside_a_table(e: Error) -> Error {
 fn refused(e: &Logic, why: RuleError) -> Error {
     let errors = vec![why];
     not_computed(e, NotComputed::Rule { at: 0, errors })
+}
+
+/// The sentence of `require_nonmissing()` of the calculation `text`, an array where
+/// `is_array`, whose items or whose value `error` states as missing.
+fn required_value((text, is_array): (String, bool), error: &RowError) -> String {
+    let text = in_backticks(&text);
+    if !is_array {
+        return format!("{text} must have a value, not a missing one.");
+    }
+    let [count, first] = [error.count, error.row + 1].map(|n| group_digits(n as u64));
+    let found = match error.count {
+        0 | 1 => format!("a missing one in item {first}"),
+        _ => format!("{count} missing ones, the first in item {first}"),
+    };
+    format!("{text} must have a value in every item, not {found}.")
 }
 
 /// The refusal of `filter()`, whose condition `f` at `place` is missing for `missing` of `n`
@@ -557,6 +580,13 @@ impl Operands {
         read
     }
 
+    /// The table of the operands of `e`, the part at `at`, whose arrays must have one length.
+    fn table_of(self, e: &Logic, at: &str) -> Result<Table, Error> {
+        let shapes: Vec<_> = self.values.iter().map(Items::shape).collect();
+        one_length(e, &shapes, at).map_err(|why| refused(e, why))?;
+        self.table()
+    }
+
     /// The table of the operands, a row for each item, and a single value in each row.
     fn table(self) -> Result<Table, Error> {
         let array = self.values.iter().find(|x| x.shape().is_array());
@@ -721,7 +751,9 @@ impl Calculation<'_> {
             values: Values::Expr(&logic),
             ty: None,
         };
-        let made = operands.table()?.assign(&[values], &[], self.settings);
+        let made = operands
+            .table_of(e, at)?
+            .assign(&[values], &[], self.settings);
         let (made, notes) = made.map_err(|why| below(with_element(as_written(why, e)), at))?;
         let places = match is_array {
             true => NanPlaces::Items,
@@ -813,7 +845,9 @@ impl Calculation<'_> {
             expr: &logic,
             ty: None,
         };
-        let made = operands.table()?.summarize(&[summary], &[], self.settings);
+        let made = operands
+            .table_of(e, at)?
+            .summarize(&[summary], &[], self.settings);
         let (made, notes) = made.map_err(|e| below(e, at))?;
         self.note_nan(notes, (e, at), &NanPlaces::One);
         Ok(Items::Single(made.columns()[0].clone()))

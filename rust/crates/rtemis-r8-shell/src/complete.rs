@@ -1152,6 +1152,7 @@ mod tests {
                 "rank(",
                 "replace(",
                 "replace_matches(",
+                "require_nonmissing(",
                 "round("
             ]
         );

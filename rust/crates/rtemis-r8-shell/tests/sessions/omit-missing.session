@@ -1,0 +1,198 @@
+The values that are not missing: `omit_missing()`, `require_nonmissing()`, and `n_nonmissing()` of an array and in the call of a table.
+
+r8> x = [12.0, missing, 5.0, 10.0]
+x: 4 values
+r8> omit_missing(x)
+[12.0, 5.0, 10.0]
+r8> mean(omit_missing(x))
+9.0
+r8> [n_nonmissing(x), n_missing(x), length(x)]
+[3, 1, 4]
+r8> n_missing(omit_missing(x))
+0
+r8> mean(omit_missing(x) + 1)
+10.0
+r8> max(omit_missing(x), 20)
+20.0
+r8> omit_missing(["a", missing])
+["a"]
+r8> omit_missing([1, 2])
+[1, 2]
+r8> filter(x, .x > mean(omit_missing(x)) ?? false)
+[12.0, 10.0]
+r8> omit_missing(4)
+`4` must be an array for `omit_missing()`, not one value. [rule_type]
+    omit_missing(4)
+    ^^^^^^^^^^^^^^^
+r8> omit_missing()
+`omit_missing()` must take one array, not 0 arguments. [rule_arity]
+    omit_missing()
+    ^^^^^^^^^^^^^^
+r8> omit_missing(x, 2)
+`omit_missing()` must take one array, not 2 arguments. [rule_arity]
+    omit_missing(x, 2)
+    ^^^^^^^^^^^^^^^^^^
+r8> omit_missing(x) + x
+The arrays of `omit_missing(x) + x` must have the same length, not 3 items and 4 items. [rule_type]
+    omit_missing(x) + x
+    ^^^^^^^^^^^^^^^^^^^
+r8> cor(omit_missing(x), x)
+The arrays of `cor(omit_missing(x), x)` must have the same length, not 3 items and 4 items. [rule_type]
+    cor(omit_missing(x), x)
+    ^^^^^^^^^^^^^^^^^^^^^^^
+r8> map(x, mean(omit_missing(.x)))
+`.x` must be an array for `omit_missing()`, not one value. [rule_type]
+    map(x, mean(omit_missing(.x)))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> require_nonmissing(x)
+`x` must have a value in every item, not a missing one in item 2. [expression_no_value]
+    require_nonmissing(x)
+    ^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: replace each missing value first, as in `x ?? 0`
+r8> require_nonmissing([missing, 1, missing]) * 2
+`[missing, 1, missing]` must have a value in every item, not 2 missing ones, the first in item 1. [expression_no_value]
+    require_nonmissing([missing, 1, missing]) * 2
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: replace each missing value first, as in `x ?? 0`
+r8> require_nonmissing(x ?? 0)
+[12.0, 0.0, 5.0, 10.0]
+r8> require_nonmissing(sum(x))
+`sum(x)` must have a value, not a missing one. [expression_no_value]
+    require_nonmissing(sum(x))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: replace each missing value first, as in `x ?? 0`
+r8> map(x, require_nonmissing(.x))
+`require_nonmissing()` must be given a value, not a missing one. [expression_no_value]
+    map(x, require_nonmissing(.x))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: replace each missing value first, as in `x ?? 0`
+r8> ratio = [0, 1] / 0
+`[0, 1] / 0` is NaN in 1 of 2 items, in item 1: division of 0 by 0.
+ratio: 2 values
+r8> omit_missing(ratio)
+[NaN, Inf]
+r8> n_nonmissing(ratio)
+2
+r8> require_nonmissing(ratio)
+[NaN, Inf]
+r8> labs = read_table("labs.csv")
+labs: 8 rows × 5 columns
+r8> labs |> summarize({mean(omit_missing(crp)), n_nonmissing(crp)}, by = site)
+<raven table> 3 rows × 3 columns
+┌───┬────────┬──────────┬──────────────────┐
+│   │ site   │ crp_mean │ crp_n_nonmissing │
+│   │ string │   double │          integer │
+├───┼────────┼──────────┼──────────────────┤
+│ 1 │ east   │    16.55 │                2 │
+│ 2 │ north  │    18.80 │                2 │
+│ 3 │ south  │    13.67 │                3 │
+└───┴────────┴──────────┴──────────────────┘
+r8> labs |> summarize({a: mean(omit_missing(crp)), b: mean(crp, skip_missing = true), q: quantile(omit_missing(crp), 0.9), d: first(omit_missing(crp)), e: n_distinct(omit_missing(site))})
+<raven table> 1 row × 5 columns
+┌───┬────────┬────────┬────────┬────────┬─────────┐
+│   │      a │      b │      q │      d │       e │
+│   │ double │ double │ double │ double │ integer │
+├───┼────────┼────────┼────────┼────────┼─────────┤
+│ 1 │  15.96 │  15.96 │  29.62 │    4.2 │       3 │
+└───┴────────┴────────┴────────┴────────┴─────────┘
+r8> labs |> summarize({a: max(omit_missing(crp), omit_missing(age)), n: n_missing(omit_missing(crp)), c: count(omit_missing(crp > 10))})
+<raven table> 1 row × 3 columns
+┌───┬────────┬─────────┬─────────┐
+│   │      a │       n │       c │
+│   │ double │ integer │ integer │
+├───┼────────┼─────────┼─────────┤
+│ 1 │     70 │       0 │       4 │
+└───┴────────┴─────────┴─────────┘
+r8> labs |> summarize({mean(omit_missing(each(crp, age)))})
+<raven table> 1 row × 2 columns
+┌───┬──────────┬──────────┐
+│   │ crp_mean │ age_mean │
+│   │   double │   double │
+├───┼──────────┼──────────┤
+│ 1 │    15.96 │       55 │
+└───┴──────────┴──────────┘
+r8> labs |> summarize({a: max(omit_missing(crp), age)})
+`a` cannot be computed: `max(omit_missing(crp), age)` must leave out the missing values of all its columns, or of none. [expression_problems]
+    labs |> summarize({a: max(omit_missing(crp), age)})
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to leave them out of each, write `max(omit_missing(crp), omit_missing(age))`
+r8> labs |> summarize({a: cor(omit_missing(crp), omit_missing(age))})
+`a` cannot be computed: `cor(omit_missing(crp), omit_missing(age))` must take two columns of the same rows. [expression_problems]
+    labs |> summarize({a: cor(omit_missing(crp), omit_missing(age))})
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to leave out the rows where either is missing, write `cor(crp, age, skip_missing = true)`
+r8> labs |> summarize({a: n_nonmissing(crp, skip_missing = true)})
+`n_nonmissing()` must be written without `skip_missing`. [rule_na_rm]
+    labs |> summarize({a: n_nonmissing(crp, skip_missing = true)})
+                                            ^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({a: rank(omit_missing(crp))})
+`a` cannot be computed: `rank(omit_missing(crp))` must take a column. [expression_problems]
+    labs |> set({a: rank(omit_missing(crp))})
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `rank(crp)`, which gives a missing value no rank
+r8> labs |> set({a: omit_missing(crp)})
+`a` cannot be computed: `omit_missing(crp)` must stand directly in a function of a whole column, such as `mean()`. [expression_problems]
+    labs |> set({a: omit_missing(crp)})
+                    ^^^^^^^^^^^^^^^^^
+  Suggestion: for the mean of the values that it keeps, write `mean(omit_missing(crp))`
+r8> labs |> set({a: mean(omit_missing(crp) + 1)})
+`a` cannot be computed: `omit_missing(crp)` must stand directly in a function of a whole column, such as `mean()`. [expression_problems]
+    labs |> set({a: mean(omit_missing(crp) + 1)})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: for the mean of the values that it keeps, write `mean(omit_missing(crp))`
+r8> labs |> set({a: mean(omit_missing(crp + "a"))})
+`a` cannot be computed: `"a"` must be a number, not a string. [expression_problems]
+    labs |> set({a: mean(omit_missing(crp + "a"))})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({a: mean(omit_missing(site))})
+`a` cannot be computed: `site` must be a number, not a string. [expression_problems]
+    labs |> set({a: mean(omit_missing(site))})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({a: require_nonmissing(crp) * 2})
+`a` has no value in row 3, where `require_nonmissing()` was given a missing value. [expression_no_value]
+    labs |> set({a: require_nonmissing(crp) * 2})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: replace each missing value first, as in `x ?? 0`
+r8> labs |> set({a: require_nonmissing(site)}) |> select(a) |> inspect(head = 1)
+<raven table> 8 rows × 1 column
+  a  string  "north" ...
+r8> labs |> summarize({a: mean(require_nonmissing(crp))}, by = site)
+`a` has no value in the group `site` = "north", where `require_nonmissing()` was given a missing value. [expression_no_value]
+    labs |> summarize({a: mean(require_nonmissing(crp))}, by = site)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: replace each missing value first, as in `x ?? 0`
+r8> labs |> filter(crp > mean(crp))
+The condition `crp > mean(crp)` is missing in all 8 rows because `mean(crp)` is missing: `crp` has missing values. [condition_missing]
+    labs |> filter(crp > mean(crp))
+                   ^^^^^^^^^^^^^^^
+  Suggestion: leave out the missing values of the calculation with `mean(omit_missing(crp))`;
+              leave these rows out with `crp > mean(crp) ?? false`
+r8> labs |> filter(crp > mean(omit_missing(crp)) ?? false)
+<raven table> 3 rows × 5 columns
+┌───┬────────┬────────┬────────────┬────────┬─────────┐
+│   │ id     │ site   │ visit      │    crp │     age │
+│   │ string │ string │ date       │ double │ integer │
+├───┼────────┼────────┼────────────┼────────┼─────────┤
+│ 1 │ p02    │ south  │ 2026-01-13 │   18.5 │      63 │
+│ 2 │ p04    │ east   │ 2026-01-15 │   27.1 │      70 │
+│ 3 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
+└───┴────────┴────────┴────────────┴────────┴─────────┘
+r8> labs |> filter(require_nonmissing(crp) > 10)
+The rule has no value in row 3, where `require_nonmissing()` was given a missing value. [expression_no_value]
+    labs |> filter(require_nonmissing(crp) > 10)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: replace each missing value first, as in `x ?? 0`
+r8> labs |> set({a: require_nonmissing(crp, age)})
+`a` cannot be computed: `require_nonmissing()` must take 1 argument, not 2. [expression_problems]
+    labs |> set({a: require_nonmissing(crp, age)})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> assert labs { n_nonmissing(crp) == n() }
+`labs` failed the condition of this block. [assertion_failed]
+    assert labs { n_nonmissing(crp) == n() }
+                  ^^^^^^^^^^^^^^^^^^^^^^^^
+    Received: `n_nonmissing(crp) == n()` is false: `n_nonmissing(crp)` is 7 and `n()` is 8
+r8> omit_missing(labs, crp)
+`labs` must be given to a function that takes a table. [statement_unsupported]
+    omit_missing(labs, crp)
+                 ^^^^
+  Suggestion: write it as in `labs |> summarize({n: n()})`

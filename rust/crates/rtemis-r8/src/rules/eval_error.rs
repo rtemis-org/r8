@@ -197,7 +197,7 @@ impl Undefined {
     pub fn remedy(self) -> Option<&'static str> {
         match self {
             Undefined::IntegerOfNan => Some("make NaN missing first, with `nan_to_missing()`"),
-            Undefined::MissingValue => Some("give a value for each missing one with `??`"),
+            Undefined::MissingValue => Some("replace each missing value first, as in `x ?? 0`"),
             _ => None,
         }
     }
@@ -216,11 +216,12 @@ impl Undefined {
     pub fn sentence(self, s: &dyn Syntax) -> Option<String> {
         let (op, given) = self.given()?;
         let function = in_backticks(&operator_in(op, s));
-        let takes = match op {
-            Operator::AsInteger => "a whole number",
-            _ => "a value",
-        };
-        Some(format!("{function} must be given {takes}, not {given}."))
+        Some(match op {
+            Operator::AsInteger => {
+                format!("{function} must be given a whole number, not {given}.")
+            }
+            _ => format!("{function} must be given a value, not a missing one."),
+        })
     }
 
     /// `(operation, operands) -> sentence`: the sentence of this error of `op` over

@@ -2432,6 +2432,12 @@ impl Compiler<'_> {
         }
         let keeps = |x: &Logic| !omits(x) && (*x == Logic::Null || !x.is_constant());
         let whole = || crate::ir::build::call(op, args.iter().map(|x| (*x).clone()).collect());
+        let ranked = || {
+            expr(&crate::ir::build::call(
+                op,
+                args.iter().filter_map(|x| omitted(x)).cloned().collect(),
+            ))
+        };
         let refused = match code {
             Op::Cor => {
                 let of = args
@@ -2440,12 +2446,15 @@ impl Compiler<'_> {
                     .collect();
                 let pairs = crate::ir::build::call(Operator::NaRm, of);
                 let pairs = crate::ir::build::call(op, vec![pairs]);
-                let hint = phrase!["leave out the rows where either is missing: ", expr(&pairs)];
+                let hint = phrase![
+                    "to leave out the rows where either is missing, write ",
+                    expr(&pairs)
+                ];
                 Some(("two columns of the same rows", hint))
             }
             Op::Rank => Some((
                 "a column",
-                phrase!["a missing cell has no rank and is not counted"],
+                phrase!["write ", ranked(), ", which gives a missing value no rank"],
             )),
             // The other operands of `max(omit_missing(x), y)` keep their missing cells.
             _ if args.iter().any(|x| keeps(x)) => {
@@ -2454,7 +2463,7 @@ impl Compiler<'_> {
                     _ => (*x).clone(),
                 });
                 let all = crate::ir::build::call(op, all.collect());
-                let hint = phrase!["leave out those of each, with ", expr(&all)];
+                let hint = phrase!["to leave them out of each, write ", expr(&all)];
                 Some(("the missing values of all its columns, or of none", hint))
             }
             _ => None,
@@ -2494,7 +2503,6 @@ impl Compiler<'_> {
         }
         let call = crate::ir::build::call;
         let omits = call(op, vec![args[0].clone()]);
-        let within = call(Operator::NNonmissing, vec![args[0].clone()]);
         let fault = Fault::wrong(
             Shape::Place,
             expr(&omits),
@@ -2504,12 +2512,15 @@ impl Compiler<'_> {
                 Operator::Mean
             ],
         );
-        let hint = phrase![
-            "to give each missing cell a value, write ",
-            Operator::Coalesce,
-            "; to count the cells that have one, write ",
-            expr(&within)
+        let counted = expr(&call(Operator::NNonmissing, vec![args[0].clone()]));
+        let mut hint = phrase![
+            "for the number of the values that it keeps, write ",
+            counted
         ];
+        if let Some(Ty::Number { .. }) = self.type_of(args[0], path) {
+            let mean = expr(&call(Operator::Mean, vec![omits]));
+            hint = phrase!["for the mean of the values that it keeps, write ", mean];
+        }
         self.error("rule_aggregate", path, fault.hint(hint))
     }
 

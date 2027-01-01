@@ -124,7 +124,7 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
         let of = without_missing(&args[i]);
         Fault::wrong(Shape::Operand, expr(of), verb, expected).found(found)
     };
-    if op == Operator::Range && args.len() != 1 {
+    if matches!(op, Operator::Range | Operator::OmitMissing) && args.len() != 1 {
         let given = pluralize(args.len() as u64, "argument", "arguments");
         let fault = Fault::wrong(Shape::Arity, op, "must take", "one array");
         return Err(RuleError::new(
@@ -287,7 +287,12 @@ pub(crate) fn without_missing(e: &Logic) -> &Logic {
 }
 
 /// The shape of the items of `e` over operands of `shapes`, whose arrays have one length.
-fn one_length(e: &Logic, shapes: &[ArrayShape], at: &str) -> Result<ArrayShape, RuleError> {
+/// The length of some arrays, such as that of `filter()`, is known after they are computed.
+pub(crate) fn one_length(
+    e: &Logic,
+    shapes: &[ArrayShape],
+    at: &str,
+) -> Result<ArrayShape, RuleError> {
     let items = |n: usize| Part::Cause(pluralize(n as u64, "item", "items"));
     let mut length = None;
     let mut found = ArrayShape::Single;
