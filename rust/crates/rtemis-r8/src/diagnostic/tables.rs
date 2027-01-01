@@ -19,11 +19,12 @@ use super::{
 };
 use crate::index::IndexFault;
 use crate::ir::notation::notation;
-use crate::ir::{FieldPath, FieldType, Logic, RuleDef};
-use crate::message::{group_digits, pluralize};
+use crate::ir::{FieldPath, FieldType, Logic, Operator, RuleDef};
+use crate::message::{group_digits, in_backticks, pluralize};
 use crate::name::QualifiedName;
 use crate::problem::{Lit, Neutral, Segment, Syntax};
 use crate::rules::each::{SelectItem, SelectItemsFault};
+use crate::rules::text::operator_in;
 use crate::rules::{Fault, OperandFault, RowsNotEvaluated, RuleError, TableNotRead, Undefined};
 
 /// The parts of a table, or of a vector, that an index asks for.
@@ -336,6 +337,21 @@ impl ExpressionNoValue {
             ("row", "rows")
         }
     }
+
+    /// The first place without a value, as a sentence names it.
+    fn first_place(&self) -> String {
+        match self.groups {
+            true => format!("the group {}", self.first),
+            false => format!("row {}", self.first),
+        }
+    }
+
+    /// Whether the headline states the cause, which the lines after it then leave out: that
+    /// `as_integer()` was given `NaN` in the first place. Another place can have another
+    /// cause.
+    fn leads_with_cause(&self) -> bool {
+        self.cause == Undefined::IntegerOfNan && !self.no_rows
+    }
 }
 
 /// How the suggestion of a template string begins, which a field of a viewer leaves out.
@@ -468,6 +484,17 @@ impl Refusal for ExpressionNoValue {
         if self.no_rows {
             return format!("{subject} has no value over no rows.");
         }
+        if self.leads_with_cause() {
+            let (first, function) = (self.first_place(), operator_in(Operator::AsInteger, s));
+            let given = format!("{} was given NaN", in_backticks(&function));
+            return match self.count {
+                0 | 1 => format!("{subject} has no value in {first}, where {given}."),
+                n => format!(
+                    "{subject} has no value in {}: {given} in {first}, the first of them.",
+                    pluralize(n, one, many)
+                ),
+            };
+        }
         format!(
             "{subject} has no value in {}.",
             pluralize(self.count, one, many)
@@ -479,6 +506,9 @@ impl Refusal for ExpressionNoValue {
         }
         format!("a value in every {}", self.place().0)
     }
+    fn detail(&self, _s: &dyn Syntax) -> Option<String> {
+        self.leads_with_cause().then(String::new)
+    }
     fn received(&self, _s: &dyn Syntax) -> Received {
         if self.no_rows {
             return Received {
@@ -487,11 +517,7 @@ impl Refusal for ExpressionNoValue {
             };
         }
         let (one, many) = self.place();
-        let at = if self.groups {
-            format!("in the group {}", self.first)
-        } else {
-            format!("in row {}", self.first)
-        };
+        let at = format!("in {}", self.first_place());
         let others = match self.count {
             0 | 1 => String::new(),
             n => format!(
@@ -3621,6 +3647,41 @@ mod tests {
              Received: division of 0 by 0 in row 3, and in 4 other rows\n  \
              Suggestion: to give a missing value in place of division of 0 by 0, write `if (n == 0L) NA else x / n`"
         );
+    }
+
+    /// The first sentence names the function that was given `NaN` and where, and claims no
+    /// cause of the other places.
+    #[test]
+    fn an_integer_of_nan_leads_with_its_cause() {
+        let record = |name: Option<&str>, groups: bool, first: &str, count| {
+            let r = ExpressionNoValue {
+                name: name.map(String::from),
+                groups,
+                first: first.into(),
+                count,
+                cause: Undefined::IntegerOfNan,
+                no_rows: false,
+                guarded: None,
+            };
+            Diagnostic::refusal(&r, &R8Syntax).render(&R8Syntax)
+        };
+        assert_eq!(
+            record(Some("whole"), false, "1", 7),
+            "`whole` has no value in 7 rows: `as_integer()` was given NaN in row 1, the first of them. [expression_no_value]\n  \
+             Suggestion: make NaN missing first, with `nan_to_missing()`"
+        );
+        for (name, groups, first, expected) in [
+            (
+                Some("m"),
+                true,
+                "sex = \"f\"",
+                "`m` has no value in the group sex = \"f\", where",
+            ),
+            (None, false, "2", "The rule has no value in row 2, where"),
+        ] {
+            let said = record(name, groups, first, 1);
+            assert!(said.starts_with(expected), "{said}");
+        }
     }
 
     /// The suggestions of a text that is no number, in the syntax of R and of r8, state

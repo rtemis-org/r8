@@ -112,11 +112,9 @@ r8> as_integer(0 / 0)
     ^^^^^^^^^^^^^^^^^
   Suggestion: make NaN missing first, with `nan_to_missing()`
 r8> set(labs, {whole: as_integer(ratio)})
-`whole` has no value in 7 rows. [expression_no_value]
+`whole` has no value in 7 rows: `as_integer()` was given NaN in row 1, the first of them. [expression_no_value]
     set(labs, {whole: as_integer(ratio)})
                       ^^^^^^^^^^^^^^^^^
-    Expected: a value in every row
-    Received: an integer made of NaN in row 1, and in 6 other rows
   Suggestion: make NaN missing first, with `nan_to_missing()`
 r8> nan_to_missing(labs, crp, ratio)
 `nan_to_missing()` must take its columns as one list, not `ratio` apart. [call_arguments_unmatched]

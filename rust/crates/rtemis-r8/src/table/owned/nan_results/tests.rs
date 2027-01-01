@@ -349,7 +349,7 @@ fn as_integer_refuses_nan_in_every_calculation() {
         // The ratio of the first row is a number that is not whole.
         let cause = match text.contains('/') {
             true => "an integer made of a number that is not whole in row 1, and in 3 other rows",
-            false => "an integer made of NaN in row 2",
+            false => "`as_integer()` was given NaN in row 2, the first of them.",
         };
         assert!(said.contains(cause), "{text}: {said}");
     }
@@ -431,7 +431,7 @@ fn as_integer_refuses_the_same_rows_wherever_they_stand() {
                     let count = if left_out.is_none() {
                         "in 2 rows"
                     } else {
-                        "in 1 row."
+                        ", where `as_integer()` was given NaN."
                     };
                     assert!(said.contains(count), "{what}: {said}");
                     for threads in [2, 4] {
