@@ -128,10 +128,7 @@ fn node(t: &Tree, path: &mut String, r: &mut Reading) -> Logic {
 fn number(n: Number, path: &str, r: &mut Reading) -> Logic {
     let whole = match n {
         Number::F64(x) => {
-            return match Double::constant(x) {
-                Ok(d) => Logic::Double(d),
-                Err(_) => refuse(r, path, ReadFault::NotFinite(x)),
-            };
+            return Logic::Double(Double::of_expression(x));
         }
         Number::I64(i) => i128::from(i),
         Number::U64(u) => i128::from(u),
@@ -174,6 +171,10 @@ fn member(key: &str, operand: &Tree, at: &mut String, r: &mut Reading) -> Logic 
         crate::semi_structured::INTEGER_TAG => match crate::semi_structured::tag_member(operand) {
             Some(i) => Logic::Integer(i),
             None => refuse(r, at, ReadFault::IntegerTag(TagFound::of(operand))),
+        },
+        crate::ir::logic::DOUBLE_TAG => match crate::ir::logic::named_double(operand) {
+            Some(x) => Logic::Double(x),
+            None => refuse(r, at, ReadFault::DoubleTag(TagFound::of(operand))),
         },
         "%" => refuse(r, at, ReadFault::TruncatedRemainder),
         "var" => refuse(
@@ -487,14 +488,15 @@ pub enum ReadFault {
     Path(PathFound),
     /// A function inside a call (`rule_closure`).
     Closure(ClosureFault),
-    /// A number that is not finite (`rule_number`).
-    NotFinite(f64),
     /// A whole number outside R8's integers, from -2147483647 to 2147483647
     /// (`rule_number`).
     Whole(i128),
     /// `{"$integer": n}`, R8's JSON form of an integer, whose `n` is no
     /// whole number from -2147483647 to 2147483647 (`rule_number`).
     IntegerTag(TagFound),
+    /// `{"$double": name}`, R8's JSON form of a double that JSON has no number for, whose
+    /// `name` is none of `"NaN"`, `"Infinity"`, and `"-Infinity"` (`rule_number`).
+    DoubleTag(TagFound),
 }
 
 impl ReadFault {
@@ -517,7 +519,7 @@ impl ReadFault {
             ReadFault::OperandsForm { .. } => "rule_operands_form",
             ReadFault::Path(_) => "rule_path",
             ReadFault::Closure(_) => "rule_closure",
-            ReadFault::NotFinite(_) | ReadFault::Whole(_) | ReadFault::IntegerTag(_) => {
+            ReadFault::Whole(_) | ReadFault::IntegerTag(_) | ReadFault::DoubleTag(_) => {
                 "rule_number"
             }
         }
@@ -654,9 +656,23 @@ impl ReadFault {
                 .found(found)
             }
             ReadFault::Closure(found) => found.fault(),
-            ReadFault::NotFinite(x) => {
-                Fault::wrong(Shape::Form, "a number of a rule", "must be", "finite")
-                    .found(Part::Double(*x))
+            ReadFault::DoubleTag(found) => {
+                let fault = Fault::wrong(
+                    Shape::Form,
+                    phrase![
+                        "the value of ",
+                        key(crate::ir::logic::DOUBLE_TAG),
+                        " in a rule"
+                    ],
+                    "must be",
+                    r#""NaN", "Infinity", or "-Infinity""#,
+                );
+                match found {
+                    TagFound::Number(Number::F64(x)) => fault.found(Part::Double(*x)),
+                    TagFound::Number(Number::I64(i)) => fault.found(Part::Integer(i128::from(*i))),
+                    TagFound::Number(Number::U64(u)) => fault.found(Part::Integer(i128::from(*u))),
+                    TagFound::Kind(k) => fault.found(k.phrase()),
+                }
             }
             ReadFault::Whole(w) => Fault::wrong(
                 Shape::Form,

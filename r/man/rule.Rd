@@ -120,7 +120,8 @@ A bare name in a rule is always a field. \code{val(expr)} is the value of the
 R expression \code{expr}, evaluated once when \code{rule()} runs: \code{cost <= val(max_cost)}.
 The argument of \code{val()} is R; every other bare name is a field or a column. \code{NA} is the missing
 constant, as a value of \code{if}; a comparison with \code{NA} is an error that names
-\code{is.na()}.
+\code{is.na()}. \code{Inf}, \code{-Inf}, and \code{NaN} are constants too; a comparison with \code{NaN} is an
+error that names \code{is.nan()}.
 }
 
 \section{Operators and functions}{

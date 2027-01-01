@@ -42,7 +42,7 @@
     },
     {
       "name": "variable.other.constant.r8",
-      "match": "(?:true|false|missing|nothing)(?![A-Za-z0-9_])"
+      "match": "(?:true|false|missing|nothing|Inf|NaN)(?![A-Za-z0-9_])"
     },
     {
       "name": "keyword.control.r8",

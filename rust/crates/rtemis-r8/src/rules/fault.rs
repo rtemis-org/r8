@@ -670,8 +670,11 @@ pub enum Fault {
         hint: Phrase,
     },
     /// A comparison with the missing constant, which is missing whatever the other
-    /// operand is. The hint is the test of a missing value, `is_missing(crp)`.
+    /// operand is, or with the constant `NaN`, which is false for every number, and true
+    /// by `!=`. The hint is the test of such a value, `is_missing(crp)` or `is_nan(crp)`.
     ComparesMissing {
+        /// Whether the constant is `NaN`.
+        is_nan: bool,
         /// The comparison.
         op: Operator,
         /// The other operand, or `x` where that is a constant too.
@@ -994,6 +997,22 @@ impl Fault {
                 format!("{} is not available {place}", what.text(s))
             }
             Fault::ComparesMissing {
+                is_nan: true, op, ..
+            } => {
+                let nan = Part::Double(f64::NAN);
+                match op {
+                    Operator::StrictNe => phrase![
+                        "a comparison with ",
+                        nan,
+                        " by ",
+                        *op,
+                        " is true for every number"
+                    ],
+                    _ => phrase!["a comparison with ", nan, " is false for every number"],
+                }
+                .text(s)
+            }
+            Fault::ComparesMissing {
                 place, is_of_rows, ..
             } => {
                 let missing = Part::Expr(Box::new(Logic::Null));
@@ -1088,6 +1107,7 @@ impl Fault {
             Fault::Unknown { name, .. } => s.name(name),
             Fault::Wrong { subject, found, .. } => found.as_ref().unwrap_or(subject).text(s),
             Fault::Unavailable { what, .. } => what.text(s),
+            Fault::ComparesMissing { is_nan: true, .. } => phrase![Part::Double(f64::NAN)].text(s),
             Fault::ComparesMissing { .. } => phrase![expr(&Logic::Null)].text(s),
             Fault::NoFields { held, .. } => held.text(s),
             Fault::Read(r) => r.fault().received(s),
@@ -1101,6 +1121,23 @@ impl Fault {
             Fault::Wrong { hint, .. } => hint.as_ref().map(|h| h.text(s)),
             Fault::Unavailable { hint, .. } => Some(hint.text(s)),
             Fault::ComparesMissing {
+                is_nan: true,
+                op: comparison,
+                other,
+                ..
+            } => {
+                let is_nan = op(Operator::IsNan, vec![(**other).clone()]);
+                let hint = match comparison {
+                    Operator::StrictNe => phrase![
+                        "to find the values that are not NaN, write ",
+                        expr(&op(Operator::Not, vec![is_nan]))
+                    ],
+                    _ => phrase!["to find the values that are NaN, write ", expr(&is_nan)],
+                };
+                Some(hint.text(s))
+            }
+            Fault::ComparesMissing {
+                is_nan: false,
                 op: comparison,
                 other,
                 place,

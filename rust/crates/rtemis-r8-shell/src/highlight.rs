@@ -380,7 +380,7 @@ fn paint_tokens(
                 Highlight::SessionValue
             }
             Token::Name(n) => match n.as_str() {
-                "true" | "false" | "missing" | "nothing" => Highlight::Constant,
+                "true" | "false" | "missing" | "nothing" | "Inf" | "NaN" => Highlight::Constant,
                 "if" | "else" | "in" => Highlight::Word,
                 "metadata" | ARGS if next.is("{") && matches!(before, Token::LineEnd) => {
                     Highlight::Word

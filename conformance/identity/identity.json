@@ -264,6 +264,69 @@
       },
       {
         "kind": "struct",
+        "name": "RuleUnbounded",
+        "description": "Rules whose constants are `Inf`, `-Inf`, and `NaN`.",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "invariant": {
+              "<": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "$double": "Infinity"
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "$double": "-Infinity"
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "is_nan": [
+                {
+                  "+": [
+                    {
+                      "val": [
+                        "a"
+                      ]
+                    },
+                    {
+                      "$double": "NaN"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
         "name": "Times",
         "description": "Dates, times, and containers.",
         "version": 1,
@@ -1003,6 +1066,18 @@
         "preimage": "52385444010a0000000000000052756c65446f75626c6501000000010000000000000001000000000000006104000000000000000001000000000000000701000000000000003c0200000000000000060100000000000000010000000000000061030000000000002440000000",
         "hash": "sha256:673c82d5125fe2b349994f3750d4efa29102d36dd6a2f4a56c1e132fd0ca741a",
         "value_hash": "sha256:65e1db3cbbfc43be40aed97c6d659202efb7cf285ccffa77d658078b4f3e03e5"
+      }
+    },
+    {
+      "id": "ruleunbounded",
+      "description": "The constants `Inf`, `-Inf`, and `NaN` of rules, each by its bits, NaN as the quiet NaN of positive sign.",
+      "op": "identity",
+      "type": "golden::RuleUnbounded",
+      "input": null,
+      "expect": {
+        "preimage": "52385444010d0000000000000052756c65556e626f756e64656401000000010000000000000001000000000000006104000000000000000003000000000000000701000000000000003c020000000000000006010000000000000001000000000000006103000000000000f07f0000000701000000000000003e020000000000000006010000000000000001000000000000006103000000000000f0ff00000007060000000000000069735f6e616e01000000000000000701000000000000002b020000000000000006010000000000000001000000000000006103000000000000f87f000000",
+        "hash": "sha256:2bdbafd1513a130b510c4285a08852c60e5c493d4cb5d2773ab96fb4214998d2",
+        "value_hash": "sha256:7025a92848fd069d05680c17c88759589d18f0c032779670028de107d1ace37c"
       }
     },
     {

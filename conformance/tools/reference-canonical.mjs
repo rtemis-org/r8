@@ -530,7 +530,7 @@ class Form extends Bytes {
   }
 
   // An expression: a plain number is a double held as a constant (`-0` as
-  // `+0`), and `{"$integer": n}` an integer. The operands of `cor` leave out
+  // `+0`), `{"$double": name}` NaN or an infinity, and `{"$integer": n}` an integer. The operands of `cor` leave out
   // `"pearson"`, the coefficient of a call that states none.
   logic(x) {
     if (x === null) return this.u8(0);
@@ -540,6 +540,8 @@ class Form extends Bytes {
     if (typeof x === "string") { this.u8(4); return this.str(x); }
     if (Array.isArray(x)) { this.u8(5); return this.seq(x, (y) => this.logic(y)); }
     const [op] = Object.keys(x);
+    // A double that JSON has no number for, by its name.
+    if (op === "$double") { this.u8(3); return this.bits(Number(x.$double)); }
     if (op === "val") { this.u8(6); return this.strs(x.val); }
     // A function of an element, whose name is no part of the identity: the element is
     // the count of the functions between it and its own, and the names of a member.

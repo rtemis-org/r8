@@ -1,0 +1,90 @@
+The constants `Inf`, `-Inf`, and `NaN`: in an array, a calculation, a condition, and a column, and a comparison with `NaN`.
+
+r8> [1, Inf, -Inf, NaN, missing]
+[1.0, Inf, -Inf, NaN, missing]
+r8> 1.0 / 0.0
+Inf
+r8> -Inf
+-Inf
+r8> mean([1.0, NaN])
+NaN
+r8> min([2.5, Inf])
+2.5
+r8> Inf - Inf
+`Inf - Inf` is NaN: a calculation with an infinite value that has no result.
+NaN
+r8> as_integer(Inf)
+`as_integer(Inf)` must have a value, not an integer outside the range from -2,147,483,647 to 2,147,483,647. [expression_no_value]
+    as_integer(Inf)
+    ^^^^^^^^^^^^^^^
+  Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
+r8> labs = read_table("labs.csv") |> select([id, crp, age])
+labs: 8 rows × 3 columns
+r8> labs |> filter(crp < Inf) |> summarize({n: n()})
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp < Inf || is_missing(crp)`;
+              leave it out without this message with the condition `crp < Inf && !is_missing(crp)`
+<raven table> 1 row × 1 column
+┌───┬─────────┐
+│   │       n │
+│   │ integer │
+├───┼─────────┤
+│ 1 │       7 │
+└───┴─────────┘
+r8> labs |> filter(crp == Inf)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp == Inf || is_missing(crp)`;
+              leave it out without this message with the condition `crp == Inf && !is_missing(crp)`
+<raven table> 0 rows × 3 columns
+┌────────┬────────┬─────────┐
+│ id     │    crp │     age │
+│ string │ double │ integer │
+└────────┴────────┴─────────┘
+r8> labs |> filter(crp > NaN)
+A comparison with NaN is false for every number. [expression_problems]
+    labs |> filter(crp > NaN)
+                   ^^^^^^^^^
+  Suggestion: to find the values that are NaN, write `is_nan(crp)`
+r8> labs |> filter(crp != NaN)
+A comparison with NaN by `!=` is true for every number. [expression_problems]
+    labs |> filter(crp != NaN)
+                   ^^^^^^^^^^
+  Suggestion: to find the values that are not NaN, write `!is_nan(crp)`
+r8> labs |> filter(crp in [4.2, NaN])
+A comparison with NaN is false for every number. [expression_problems]
+    labs |> filter(crp in [4.2, NaN])
+                   ^^^^^^^^^^^^^^^^^
+  Suggestion: to find the values that are NaN, write `is_nan(crp)`
+r8> limit = NaN
+limit: NaN
+r8> labs |> filter(crp > @limit)
+A comparison with NaN is false for every number. [expression_problems]
+    labs |> filter(crp > @limit)
+                   ^^^^^^^^^^^^
+  Suggestion: to find the values that are NaN, write `is_nan(crp)`
+r8> labs |> set({score: if age > 60 { NaN } else { crp }}) |> inspect(head = 8)
+<raven table> 8 rows × 4 columns
+  id     string   "p01" "p02" "p03" "p04" "p05" "p06" "p07" "p08"
+  crp    double   4.2 18.5 missing 27.1 9.8 33.4 6 12.7
+  age    integer  41 63 58 70 missing 66 35 52
+  score  double   4.2 NaN missing NaN missing NaN 6 12.7
+r8> labs |> set({age: Inf})
+The table has 1 invalid column. [value_problems]
+    labs |> set({age: Inf})
+            ^^^
+  `age` [column_type_changed]
+    Expected: integer, the column's type
+    Received: a double computed by the expression
+  Suggestion: give the result a new name, such as `age_new`, since a column keeps its type
+r8> x = 1.5
+x: 1.5
+r8> x == NaN
+A comparison with NaN is false for every number. [rule_nan_constant]
+    x == NaN
+    ^^^^^^^^
+  Suggestion: to find the values that are NaN, write `is_nan(x)`
+r8> Inf = 3
+The name `Inf` must be another word, since r8 reserves this one. [name_not_identifier]
+    Inf = 3
+    ^^^
+  Suggestion: choose another name

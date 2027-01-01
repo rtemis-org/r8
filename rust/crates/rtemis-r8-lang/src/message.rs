@@ -101,13 +101,6 @@ impl SyntaxError {
             K::Expression(e) if text[e.span().start as usize..].starts_with('$') => {
                 (e.kind().code(), dollar())
             }
-            K::Expression(e) if matches!(e.kind(), P::NameBackticksRequired { name } if matches!(&**name, "Inf" | "NaN")) =>
-            {
-                let written =
-                    Part::Name(text[e.span().start as usize..e.span().end as usize].into());
-                let fault = must("a number", "must be", "finite in r8's text");
-                (e.kind().code(), fault.found(written))
-            }
             K::Expression(e) => {
                 let worded = ParseFault::of(e, ExprPlace::Calculation);
                 (worded.code, *worded.fault)

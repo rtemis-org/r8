@@ -37,7 +37,7 @@ day = datetime.date(2026, 1, 2)
 whole = np.int64(60)
 saved = r8.rule("age > 50 || sbp > 140")
 named = r8.rule("age > 50", when="sbp > 140")
-nan, huge, big = float("nan"), 1e400, 2**40
+nan, big = float("nan"), 2**40
 masked = np.ma.array([1, 2], mask=[False, True])
 moment = np.datetime64("2026-01-01")
 
@@ -97,8 +97,7 @@ def test_every_text_takes_a_template_string() -> None:
         (t"age > {limit!r}", ["`{limit!r}` must stand", "write `{limit}`"]),
         (t"sbp > {b:.2f}", ["`{b:.2f}` must stand", "write `{b}`"]),
         (t'site == "{site}"', ["`{site}` must stand outside a string"]),
-        (t"age > {nan}", ["`{nan}` must hold one value", "not NaN"]),
-        (t"age > {huge}", ["`{huge}` must hold one value"]),
+        (t"age > {nan}", ["comparison with NaN", "`is_nan(age)`"]),
         (t"age > {big}", ["-2,147,483,647 to 2,147,483,647"]),
         (t"age > {None}", ["`{None}` must hold one value", "not None"]),
         (t"age in {[[1], 2]}", ["a list that holds a list of 1 element"]),

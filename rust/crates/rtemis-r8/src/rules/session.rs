@@ -93,23 +93,7 @@ pub(crate) fn enter(
         None => return Err(refusal("session_value_unknown", at, unknown(names, values))),
         Some(SessionValue::Constant(l)) if is_constant(&l) => l,
         Some(SessionValue::Constant(l)) => {
-            let is_nan = matches!(&l, Logic::Double(x) if x.get().is_nan());
-            let found = match &l {
-                Logic::Double(x) => Part::Double(x.get()),
-                Logic::Array(items) if !items.iter().any(is_nested) => {
-                    Part::Words("a list with a number that is not finite")
-                }
-                _ => Part::Expr(Box::new(l)),
-            };
-            let fault = not_constant(names, found);
-            let fault = match is_nan {
-                true => fault.hint(phrase![
-                    "give a number; ",
-                    Part::Op(Operator::IsNan),
-                    " finds the rows where a column is NaN"
-                ]),
-                false => fault,
-            };
+            let fault = not_constant(names, Part::Expr(Box::new(l)));
             return Err(refusal(NOT_CONSTANT, at, fault));
         }
         Some(SessionValue::Other(r)) => {
@@ -157,19 +141,13 @@ fn is_constant(l: &Logic) -> bool {
     match l {
         Logic::Array(items) => items.iter().all(is_constant),
         Logic::Integer(i) => *i >= INTEGER_MIN,
-        Logic::Double(x) => x.get().is_finite(),
-        Logic::Null | Logic::Bool(_) | Logic::String(_) => true,
+        Logic::Null | Logic::Bool(_) | Logic::Double(_) | Logic::String(_) => true,
         Logic::Path(_)
         | Logic::Call { .. }
         | Logic::Closure(_)
         | Logic::Element(_)
         | Logic::Source(_) => false,
     }
-}
-
-/// Whether `l` is an expression or an array, and no single constant.
-fn is_nested(l: &Logic) -> bool {
-    matches!(l, Logic::Array(_)) || !is_constant(l)
 }
 
 /// The `skip_missing` of `op`, given as the session's value `names` at `at`: `true`, `false`,
@@ -594,10 +572,8 @@ mod tests {
             (7, 12),
             "`@path` must hold one value, a list of values, or a rule, not `crp`",
         );
-        let e = parse("crp >= @not_a_number", ExprPlace::Rule, &session());
-        let e = e.expect_err("NaN");
-        assert_eq!(e.code, "session_value_not_constant");
-        assert!(format!("{:?}", e.fault).contains("finds the rows where"));
+        let e = parse("nan_to_missing(@not_a_number)", ExprPlace::Rule, &session());
+        assert!(e.is_ok(), "NaN is a constant");
         refuses(
             "@diluted && a",
             "session_rule_conditional",

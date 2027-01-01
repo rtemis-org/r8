@@ -37,7 +37,6 @@ pub const KEYS: &[&str] = &[
     "length_bounds_reversed",
     "compute_with_context",
     "rule_constant_invalid",
-    "rule_constant_infinite",
     "rule_array_not_literal",
     "rule_array_na",
     "variant_name_not_string",
@@ -54,6 +53,7 @@ pub const KEYS: &[&str] = &[
     "rule_braces_not_one_expression",
     "unknown_rule_function",
     "rule_compares_na",
+    "rule_compares_nan",
     "rule_na_rm",
     "unknown_rule_argument",
     "default_not_value",
@@ -95,7 +95,6 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
         "length_bounds_reversed" => BuildError::LengthOrder,
         "compute_with_context" => BuildError::ComputeContext,
         "rule_constant_invalid" => BuildError::Constant,
-        "rule_constant_infinite" => BuildError::InfiniteConstant,
         "rule_array_not_literal" => BuildError::ArrayLiteral,
         "rule_array_na" => BuildError::ArrayMissing,
         "variant_name_not_string" => BuildError::VariantName,
@@ -125,6 +124,9 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
             written: None,
         },
         "rule_compares_na" => BuildError::MissingComparison {
+            expr: text("expr")?,
+        },
+        "rule_compares_nan" => BuildError::NanComparison {
             expr: text("expr")?,
         },
         "rule_na_rm" => BuildError::NaRm {
@@ -208,12 +210,10 @@ fn read_fault(code: &str, src: &dyn FactSource) -> Result<ReadFault, FactError> 
             (None, Some(_)) => ReadFault::IntegerTag(TagFound::Kind(kind("found")?)),
             (None, None) => {
                 let number = text("number")?;
-                match number.parse::<i128>() {
-                    Ok(w) => ReadFault::Whole(w),
-                    Err(_) => ReadFault::NotFinite(number.parse::<f64>().map_err(|_| {
-                        FactError::new(code, "number", super::FactProblem::Unknown)
-                    })?),
-                }
+                let whole = number
+                    .parse::<i128>()
+                    .map_err(|_| FactError::new(code, "number", super::FactProblem::Unknown))?;
+                ReadFault::Whole(whole)
             }
         },
     })

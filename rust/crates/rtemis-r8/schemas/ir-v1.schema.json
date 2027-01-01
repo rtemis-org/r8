@@ -1336,7 +1336,7 @@
       "description": "`rule(invariant, when = , description = , id = )`: what must hold.\n\nA rule holds when `when` is `false` or when a field that `invariant` or\n`when` reads is absent, and reports a violation when `invariant` is\n`false`. The IR stores both expressions as declared."
     },
     "Logic": {
-      "description": "A JSONLogic expression of the rule dialect. A constant is null, a logical, a string, an array, a double as a plain number, or an integer as `{\"$integer\": n}`.",
+      "description": "A JSONLogic expression of the rule dialect. A constant is null, a logical, a string, an array, a double as a plain number, `{\"$double\": \"NaN\"}`, `{\"$double\": \"Infinity\"}`, or `{\"$double\": \"-Infinity\"}` for a double that JSON has no number for, or an integer as `{\"$integer\": n}`.",
       "anyOf": [
         {
           "$ref": "#/$defs/Integer"

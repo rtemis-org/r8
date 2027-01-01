@@ -330,9 +330,7 @@ fn is_na_rm(e: &Logic) -> bool {
 /// beyond it is written by its digits and an exponent (`3e9`, `1.5e10`,
 /// `1e21`), since its digits alone are an integer outside that range; any
 /// other number is its text in ECMAScript's form (`0.05`, `1.5e-7`), an
-/// exponent written without `+`. An infinity is `Inf` or `-Inf`, and `NaN` is itself: a bound of
-/// a type or a value, since every constant of the IR is finite
-/// ([`crate::ir::Double::constant`]).
+/// exponent written without `+`. An infinity is `Inf` or `-Inf`, and `NaN` is itself.
 pub(crate) fn double(x: f64) -> String {
     if !x.is_finite() {
         return crate::problem::number_text(x);

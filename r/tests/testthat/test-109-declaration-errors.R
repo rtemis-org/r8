@@ -341,8 +341,8 @@ test_that("a rule states what it must hold, and what to write", {
       paste0(missing_as("a < NA`"), na, "is.na() tests a missing value.")
     )
     expect_problem(
-      rule(a > Inf),
-      "A number in a rule must be finite; is.finite() tests a value."
+      rule(a == NaN),
+      "A rule must not compare with NaN, as `a == NaN` does; write `is.nan(a)`."
     )
     expect_problem(
       rule(a %in% c(1, b)),

@@ -89,7 +89,8 @@
 #' R expression `expr`, evaluated once when `rule()` runs: `cost <= val(max_cost)`.
 #' The argument of `val()` is R; every other bare name is a field or a column. `NA` is the missing
 #' constant, as a value of `if`; a comparison with `NA` is an error that names
-#' `is.na()`.
+#' `is.na()`. `Inf`, `-Inf`, and `NaN` are constants too; a comparison with `NaN` is an
+#' error that names `is.nan()`.
 #'
 #' @section Operators and functions:
 #' Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`,

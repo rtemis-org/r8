@@ -14,6 +14,78 @@
       }
     },
     {
+      "id": "infinities-and-nan",
+      "description": "`Inf`, `-Inf`, and `NaN` are doubles, alone and in an array.",
+      "op": "parse",
+      "input": {
+        "text": "a in [1, Inf, -Inf] && is_nan(a + NaN)"
+      },
+      "expect": {
+        "ir": {
+          "and": [
+            {
+              "in": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                [
+                  1.0,
+                  {
+                    "$double": "Infinity"
+                  },
+                  {
+                    "$double": "-Infinity"
+                  }
+                ]
+              ]
+            },
+            {
+              "is_nan": [
+                {
+                  "+": [
+                    {
+                      "val": [
+                        "a"
+                      ]
+                    },
+                    {
+                      "$double": "NaN"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "the-power-of-an-infinity",
+      "description": "A sign before a power is the sign of the power, as before a number.",
+      "op": "parse",
+      "input": {
+        "text": "-Inf ^ 2"
+      },
+      "expect": {
+        "ir": {
+          "-": [
+            {
+              "^": [
+                {
+                  "$double": "Infinity"
+                },
+                {
+                  "$integer": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
       "id": "exponent-double",
       "description": "A number with an exponent is a double.",
       "op": "parse",

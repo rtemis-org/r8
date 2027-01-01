@@ -13,9 +13,10 @@ const QUIET_NAN: u64 = 0x7FF8_0000_0000_0000;
 /// R8's values ([`crate::equal`]) reads a double as a number, and takes
 /// `-0.0` as `0.0`.
 ///
-/// Its two constructors decide its form. [`Double::constant`] holds a
-/// constant, such as a rule's: a finite number, `-0.0` held as `0.0`, so that
-/// one number has one form; the bounds and the admitted values of a
+/// Its three constructors decide its form. [`Double::of_expression`] holds a
+/// constant of an expression, such as a rule's: any number, an infinity, or NaN, `-0.0`
+/// held as `0.0`, so that one number has one form. [`Double::constant`] holds the same
+/// for a place that takes finite numbers alone; the bounds and the admitted values of a
 /// [`super::DoubleType`] are `f64`s, as that type states. [`Double::value`] holds a value,
 /// such as a default: `-0.0` kept, which equality, the hash, and documents
 /// take as zero, and every NaN held as the quiet NaN of `f64::NAN`. Whether a
@@ -52,7 +53,14 @@ impl fmt::Display for ConstantError {
 impl std::error::Error for ConstantError {}
 
 impl Double {
-    /// A rule's constant, a bound, or an item of `values`: `x` where it is
+    /// A constant of an expression: `x` as [`Double::value`] holds it, and `0.0` for
+    /// `-0.0`.
+    pub fn of_expression(x: f64) -> Double {
+        // The sum of `-0.0` and `0.0` is `0.0`, and that of another number is the number.
+        Double::value(x + 0.0)
+    }
+
+    /// A constant of a value of `type_semi_structured()`: `x` where it is
     /// finite, `0.0` for `-0.0`, and [`ConstantError`] for a NaN or an
     /// infinity.
     pub fn constant(x: f64) -> Result<Double, ConstantError> {
@@ -147,6 +155,16 @@ mod tests {
             ConstantError::Infinite(false).to_string(),
             "type_semi_structured() does not admit -Inf"
         );
+    }
+
+    #[test]
+    fn a_constant_of_an_expression_is_any_double_with_one_zero_and_one_nan() {
+        for x in [1.5, -2.0, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(Double::of_expression(x).get(), x);
+        }
+        assert_eq!(Double::of_expression(-0.0).to_bits(), 0);
+        let nan = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+        assert_eq!(Double::of_expression(nan).to_bits(), QUIET_NAN);
     }
 
     #[test]

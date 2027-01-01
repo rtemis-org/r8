@@ -453,6 +453,17 @@ fn missing_constant(e: &Expr) -> bool {
     }
 }
 
+/// Whether `e`, an operand of the comparison `op`, is the constant `NaN`, or the list of an
+/// `in` that holds it.
+fn compares_nan(op: Op, e: &Expr) -> bool {
+    let is_nan = |x: &Scalar| matches!(x, Scalar::Num(x) if x.is_nan());
+    match e {
+        Expr::Lit(Scalar::Array(items)) => op == Op::In && items.iter().any(is_nan),
+        Expr::Lit(x) => is_nan(x),
+        _ => false,
+    }
+}
+
 /// A column of the table whose rows an expression reads.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
@@ -1125,9 +1136,10 @@ fn exact_of(t: &Ty) -> bool {
 }
 
 /// Whether the literal `x` holds an integer exactly: a whole number of a
-/// magnitude up to 2^53, as `1` in `n + 1 == 3` is.
+/// magnitude up to 2^53, as `1` in `n + 1 == 3` is. An infinity is exact too: no rounding
+/// gives another number in its place.
 fn is_exact_literal(x: f64) -> bool {
-    x.fract() == 0.0 && x.abs() <= 9_007_199_254_740_992.0
+    x.is_infinite() || (x.fract() == 0.0 && x.abs() <= 9_007_199_254_740_992.0)
 }
 
 /// Whether the power of `parts`, its base and its exponent, holds its value
@@ -1137,7 +1149,7 @@ fn is_exact_power(parts: &[(Expr, Ty)]) -> bool {
     let [(base, base_type), (exponent, exponent_type)] = parts else {
         return false;
     };
-    let whole = matches!(exponent, Expr::Lit(Scalar::Num(k)) if *k >= 0.0 && is_exact_literal(*k));
+    let whole = matches!(exponent, Expr::Lit(Scalar::Num(k)) if *k >= 0.0 && k.is_finite() && is_exact_literal(*k));
     (whole && exact_of(base_type))
         || (matches!(base, Expr::Lit(Scalar::Num(b)) if *b == 2.0) && int_of(exponent_type))
 }
@@ -3709,20 +3721,28 @@ impl Compiler<'_> {
                 code,
                 Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In
             )
-            && let Some(i) = parts.iter().position(|(e, _)| missing_constant(e))
+            && let Some((i, is_nan)) = (parts.iter().position(|(e, _)| missing_constant(e)))
+                .map(|i| (i, false))
+                .or_else(|| Some((parts.iter().position(|(e, _)| compares_nan(code, e))?, true)))
         {
             let is_known = |x: &&&Logic| {
                 !crate::ir::build::is_constant(x) && !crate::ir::build::is_missing_constant(x)
             };
             let other = args.get(1 - i.min(1)).filter(is_known);
             let fault = Fault::ComparesMissing {
+                is_nan,
                 op,
                 other: Box::new(other.map_or_else(|| super::fault::var("x"), |x| (*x).clone())),
                 place: self.place,
                 is_of_rows: matches!(self.names, Names::Columns { .. })
                     && self.place != ExprPlace::Arrays,
             };
-            return self.error("rule_missing_constant", path, fault);
+            let code = if is_nan {
+                "rule_nan_constant"
+            } else {
+                "rule_missing_constant"
+            };
+            return self.error(code, path, fault);
         }
         if matches!(
             code,

@@ -11,7 +11,7 @@
 //! string, takes the place of the text that implies it.
 //!
 //! Only the parser builds a tree, so every tree holds its invariants: an
-//! integer from `INTEGER_MIN` to `i32::MAX`, a finite double other than
+//! integer from `INTEGER_MIN` to `i32::MAX`, a double other than
 //! `-0.0`, a path of column names, and at most `MAX_EXPRESSION_DEPTH` levels.
 
 use crate::Operator;
@@ -35,7 +35,7 @@ pub enum ParsedExprKind {
     Bool(bool),
     /// An integer.
     Integer(i32),
-    /// A double, finite.
+    /// A double: a number, or `Inf`, `-Inf`, or `NaN`, which the text writes by its name.
     Double(f64),
     /// A string, its escapes read.
     String(Box<str>),
@@ -123,6 +123,7 @@ impl ParsedExpr {
                 a.is_same(b) && i.is_same(j)
             }
             (K::Call { op: f, args: a }, K::Call { op: g, args: b }) => f == g && all(a, b),
+            (K::Double(a), K::Double(b)) => a == b || (a.is_nan() && b.is_nan()),
             // The other variants hold no place.
             (a, b) => a == b,
         }

@@ -70,6 +70,64 @@
       }
     },
     {
+      "id": "doubles-without-a-number-in-json",
+      "description": "`Inf`, `-Inf`, and `NaN` are constants, which each text writes by its name.",
+      "op": "text",
+      "input": {
+        "or": [
+          {
+            "===": [
+              {
+                "val": [
+                  "a"
+                ]
+              },
+              {
+                "$double": "-Infinity"
+              }
+            ]
+          },
+          {
+            "<": [
+              {
+                "*": [
+                  {
+                    "val": [
+                      "a"
+                    ]
+                  },
+                  {
+                    "$double": "Infinity"
+                  }
+                ]
+              },
+              2
+            ]
+          },
+          {
+            "is_nan": [
+              {
+                "+": [
+                  {
+                    "val": [
+                      "a"
+                    ]
+                  },
+                  {
+                    "$double": "NaN"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "or(a == -Inf, a * Inf < 2.0, is_nan(a + NaN))",
+        "r": "`||`(a == -Inf, a * Inf < 2, is.nan(a + NaN))"
+      }
+    },
+    {
       "id": "fraction",
       "description": "A fraction is its shortest exact text.",
       "op": "text",

@@ -4,10 +4,9 @@
 //! place. [`logic`] converts a tree that a message shows, where `@name` stays
 //! as written.
 //!
-//! The conversion checks each double by `Double::constant` and each path by
-//! `FieldPath::new`, and refuses a node that fails at the node's place, with
-//! the parser's kinds. A tree of r8's parser passes both checks, since the
-//! parser applies the same predicates.
+//! The conversion checks each path by `FieldPath::new`, and refuses one that fails at
+//! its place, with the parser's kinds. A tree of r8's parser passes the check, since the
+//! parser applies the same predicate.
 
 use crate::ir::closure::{ELEMENT, takes_closure};
 use crate::ir::{Double, Element, FieldPath, Logic, Operator, Spelling};
@@ -128,10 +127,7 @@ impl Reader<'_> {
             ParsedExprKind::Missing => Logic::Null,
             ParsedExprKind::Bool(b) => Logic::Bool(*b),
             ParsedExprKind::Integer(i) => Logic::Integer(*i),
-            ParsedExprKind::Double(x) => Logic::Double(
-                Double::constant(*x)
-                    .map_err(|_| word_kind(&ParseErrorKind::DoubleNotFinite, e.span(), place))?,
-            ),
+            ParsedExprKind::Double(x) => Logic::Double(Double::of_expression(*x)),
             ParsedExprKind::String(s) => Logic::String(s.clone()),
             ParsedExprKind::Array(items) => {
                 let items = self.all(items, levels)?;

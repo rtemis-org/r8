@@ -2656,10 +2656,10 @@ class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
 A rule must not compare with NA, as `sbp == NA` does, since the result is always missing; write `is.na(sbp)`. [rule_compares_na]
 
-## rule_constant_infinite (error)
-class: r8_error_rule_constant_infinite r8_declaration_error r8_error error condition
+## rule_compares_nan (error)
+class: r8_error_rule_compares_nan r8_declaration_error r8_error error condition
 kind: declaration
-A number in a rule must be finite; is.finite() tests a value. [rule_constant_infinite]
+A rule must not compare with NaN, as `a == NaN` does; write `is.nan(a)`. [rule_compares_nan]
 
 ## rule_constant_unspellable (error)
 class: r8_error_rule_constant_unspellable r8_declaration_error r8_error error condition

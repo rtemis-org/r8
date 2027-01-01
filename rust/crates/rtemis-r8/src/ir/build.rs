@@ -215,8 +215,6 @@ pub enum BuildError {
     ComputeContext,
     /// A rule constant that is not one value or is missing.
     Constant,
-    /// A rule constant that is not a finite number.
-    InfiniteConstant,
     /// An array literal in a rule that holds an operand other than a
     /// constant.
     ArrayLiteral,
@@ -291,6 +289,11 @@ pub enum BuildError {
     },
     /// A comparison with the missing constant.
     MissingComparison {
+        /// The comparison, as the host writes it.
+        expr: String,
+    },
+    /// A comparison with the constant `NaN`.
+    NanComparison {
         /// The comparison, as the host writes it.
         expr: String,
     },
@@ -433,9 +436,6 @@ impl Message for BuildError {
                 "A constant in a rule must be one value that is not NA; write several values as c(...)."
                     .to_string()
             }
-            BuildError::InfiniteConstant => {
-                "A number in a rule must be finite; is.finite() tests a value.".to_string()
-            }
             BuildError::ArrayLiteral => {
                 "c() in a rule must hold constants, as in `a %in% c(1, 2)`; write `a %in% val(x)` for a vector `x` of R."
                     .to_string()
@@ -528,8 +528,15 @@ impl Message for BuildError {
             }
             BuildError::MissingComparison { expr } => format!(
                 "A rule must not compare with NA, as `{expr}` does, since the result is always missing; {}.",
-                presence_test(expr).map_or_else(
+                constant_test(expr, "is.na", is_na_word).map_or_else(
                     || "is.na() tests a missing value".to_string(),
+                    |test| format!("write `{test}`")
+                )
+            ),
+            BuildError::NanComparison { expr } => format!(
+                "A rule must not compare with NaN, as `{expr}` does; {}.",
+                constant_test(expr, "is.nan", |x| x == "NaN").map_or_else(
+                    || "is.nan() tests for NaN".to_string(),
                     |test| format!("write `{test}`")
                 )
             ),
@@ -631,23 +638,27 @@ impl Message for BuildError {
     }
 }
 
-/// `R comparison with NA -> R test of the other operand`, such as `is.na(a)`
-/// for `a == NA`, and `!is.na(a)` for `NA != a`; `None` for another operator,
-/// and where no side of the comparison is `NA` alone.
-fn presence_test(expr: &str) -> Option<String> {
-    let na = |x: &str| x == "NA" || (x.starts_with("NA_") && x.ends_with('_'));
+/// `(R comparison with a constant, test, is_constant) -> R test of the other operand`, such
+/// as `is.na(a)` for `a == NA`, and `!is.na(a)` for `NA != a`; `None` for another operator,
+/// and where no side of the comparison is the constant alone.
+fn constant_test(expr: &str, test: &str, is_constant: fn(&str) -> bool) -> Option<String> {
     let last: Vec<&str> = expr.rsplitn(3, ' ').collect();
     let first: Vec<&str> = expr.splitn(3, ' ').collect();
     let (op, operand) = match (last.as_slice(), first.as_slice()) {
-        ([x, op, operand], _) if na(x) => (*op, *operand),
-        (_, [x, op, operand]) if na(x) => (*op, *operand),
+        ([x, op, operand], _) if is_constant(x) => (*op, *operand),
+        (_, [x, op, operand]) if is_constant(x) => (*op, *operand),
         _ => return None,
     };
     match op {
-        "==" => Some(format!("is.na({operand})")),
-        "!=" => Some(format!("!is.na({operand})")),
+        "==" => Some(format!("{test}({operand})")),
+        "!=" => Some(format!("!{test}({operand})")),
         _ => None,
     }
+}
+
+/// Whether `x` is R's `NA` or the `NA` of a type, such as `NA_real_`.
+fn is_na_word(x: &str) -> bool {
+    x == "NA" || (x.starts_with("NA_") && x.ends_with('_'))
 }
 
 /// The error's text in the host-neutral syntax.
@@ -683,7 +694,6 @@ impl BuildError {
         "not_character_type",
         "compute_with_context",
         "rule_constant_invalid",
-        "rule_constant_infinite",
         "rule_array_not_literal",
         "rule_array_na",
         "variant_name_not_string",
@@ -702,6 +712,7 @@ impl BuildError {
         "unknown_rule_function",
         "elementwise_condition_missing",
         "rule_compares_na",
+        "rule_compares_nan",
         "rule_na_rm",
         "unknown_rule_argument",
         "default_not_value",
@@ -742,7 +753,6 @@ impl BuildError {
             BuildError::Keys => "not_character_type",
             BuildError::ComputeContext => "compute_with_context",
             BuildError::Constant => "rule_constant_invalid",
-            BuildError::InfiniteConstant => "rule_constant_infinite",
             BuildError::ArrayLiteral => "rule_array_not_literal",
             BuildError::ArrayMissing => "rule_array_na",
             BuildError::VariantName => "variant_name_not_string",
@@ -761,6 +771,7 @@ impl BuildError {
             BuildError::UnknownFunction { .. } => "unknown_rule_function",
             BuildError::ElementwiseConditionMissing { .. } => "elementwise_condition_missing",
             BuildError::MissingComparison { .. } => "rule_compares_na",
+            BuildError::NanComparison { .. } => "rule_compares_nan",
             BuildError::NaRm { .. } => "rule_na_rm",
             BuildError::RuleArgument { .. } => "unknown_rule_argument",
             BuildError::DefaultNotValue => "default_not_value",
@@ -1326,6 +1337,15 @@ pub fn is_missing_constant(x: &Logic) -> bool {
     }
 }
 
+/// Whether a comparison's operand is the constant `NaN`, or an array that holds it.
+pub fn holds_nan(x: &Logic) -> bool {
+    match x {
+        Logic::Double(x) => x.get().is_nan(),
+        Logic::Array(items) => items.iter().any(holds_nan),
+        _ => false,
+    }
+}
+
 /// An array literal of a rule, `c(...)`, whose items are constants.
 pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
     if items.iter().any(is_missing_constant) {
@@ -1737,7 +1757,6 @@ mod tests {
             BuildError::Keys,
             BuildError::ComputeContext,
             BuildError::Constant,
-            BuildError::InfiniteConstant,
             BuildError::ArrayLiteral,
             BuildError::ArrayMissing,
             BuildError::VariantName,
@@ -1765,6 +1784,7 @@ mod tests {
                 form: None,
             },
             BuildError::MissingComparison { expr: text() },
+            BuildError::NanComparison { expr: text() },
             BuildError::NaRm {
                 rule_function: text(),
                 mistake: NaRmMistake::NotLogical,
@@ -1918,8 +1938,19 @@ mod tests {
             ("v == NA + 1", None),
             ("NA + 1 == v", None),
         ] {
-            assert_eq!(presence_test(expr).as_deref(), test, "{expr}");
+            assert_eq!(
+                constant_test(expr, "is.na", is_na_word).as_deref(),
+                test,
+                "{expr}"
+            );
         }
+        assert_eq!(
+            BuildError::NanComparison {
+                expr: "a != NaN".into()
+            }
+            .to_string(),
+            "A rule must not compare with NaN, as `a != NaN` does; write `!is.nan(a)`."
+        );
     }
 
     fn b(min: Option<f64>, exclusive_min: Option<f64>) -> DoubleSpec<'static> {

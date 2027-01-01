@@ -488,7 +488,7 @@ fn values_in_braces(text: &str) -> Option<(Vec<String>, Vec<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{Double, RuleDef};
+    use crate::ir::RuleDef;
     use crate::problem::PythonSyntax;
     use crate::rules::NoSession;
 
@@ -508,7 +508,6 @@ mod tests {
                 description: None,
                 inherited_from: None,
             })),
-            "nan" => SessionValue::Constant(Logic::Double(Double::value(f64::NAN))),
             _ => SessionValue::IntegerOutOfRange,
         };
         let source = source.to_string();
@@ -615,14 +614,6 @@ mod tests {
                 &["sbp > ", ".x"],
                 &["limit"],
                 &["`{limit}.x` must be written within the braces; write `{limit.x}`"],
-            ),
-            (
-                &["sbp > ", ""],
-                &["nan"],
-                &[
-                    "`{nan}` must hold one value, a list of values, or a rule, not NaN",
-                    "give a number; `is_nan()` finds the rows where a column is NaN",
-                ],
             ),
             (&["sbp > ", ""], &["big"], &["from -2,147,483,647"]),
             (

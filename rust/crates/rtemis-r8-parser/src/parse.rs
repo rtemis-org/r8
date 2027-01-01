@@ -472,18 +472,19 @@ impl Tokens {
             self.next();
         }
         let (tok, at) = self.next();
+        if let Token::Name(word) = &tok
+            && let Some(kind) = constant(word)
+        {
+            return Ok(leaf(kind, at));
+        }
         match tok {
             Token::Number(text, double) => number(&text, double, false, at),
             Token::String(s) => Ok(leaf(ParsedExprKind::String(s.into()), at)),
             Token::Punctuation("-") | Token::Punctuation("!") => {
                 self.around.has_operator = true;
                 let negative = tok.is("-");
-                if negative
-                    && let Token::Number(text, double) = self.peek().0.clone()
-                    && !self.peek_second().is("^")
-                {
-                    let (_, n) = self.next();
-                    return number(&text, double, true, at.to(n));
+                if negative && let Some(x) = self.negative_number(at) {
+                    return x;
                 }
                 let x = self.expr(R8_PREFIX + 1)?;
                 let op = if negative {
@@ -524,10 +525,6 @@ impl Tokens {
                 }
                 (t, s) => Err(unexpected(s, Expected::NameAfterAt, &t)),
             },
-            Token::Name(n) if n == "true" || n == "false" => {
-                Ok(leaf(ParsedExprKind::Bool(n == "true"), at))
-            }
-            Token::Name(n) if n == "missing" => Ok(leaf(ParsedExprKind::Missing, at)),
             Token::Name(n) if n == "nothing" => Err(refuse(K::NothingAsOperand, at)),
             Token::Name(n) if is_foreign_missing(&n) && !self.peek().0.is("(") => {
                 let word = n.into();
@@ -546,6 +543,24 @@ impl Tokens {
             }
             other => Err(unexpected(at, Expected::Operand, &other)),
         }
+    }
+
+    /// The literal of the number or the `Inf` after the `-` at `at`; `None` before another
+    /// operand, and before the base of a power, whose sign is that of the power.
+    fn negative_number(&mut self, at: SourceSpan) -> Option<Parse<Built>> {
+        if self.peek_second().is("^") {
+            return None;
+        }
+        match self.peek().0 {
+            Token::Number(..) => {}
+            Token::Name(n) if n == "Inf" => {}
+            _ => return None,
+        }
+        let (tok, n) = self.next();
+        Some(match tok {
+            Token::Number(text, double) => number(&text, double, true, at.to(n)),
+            _ => Ok(leaf(ParsedExprKind::Double(f64::NEG_INFINITY), at.to(n))),
+        })
     }
 
     /// `x`, or the element of `x` that the brackets after it take, and of that one the
@@ -1081,6 +1096,18 @@ impl Tokens {
         }
         self.node(Operator::Call, out, whole, whole)
     }
+}
+
+/// The constant that r8's text writes by the word `word`.
+fn constant(word: &str) -> Option<ParsedExprKind> {
+    Some(match word {
+        "true" => ParsedExprKind::Bool(true),
+        "false" => ParsedExprKind::Bool(false),
+        "missing" => ParsedExprKind::Missing,
+        "Inf" => ParsedExprKind::Double(f64::INFINITY),
+        "NaN" => ParsedExprKind::Double(f64::NAN),
+        _ => return None,
+    })
 }
 
 /// The literal of the number token `text`, negative after a prefix `-`.

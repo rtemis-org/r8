@@ -147,7 +147,7 @@ pub enum Logic {
     /// An integer of R8, from -2147483647 to 2147483647
     /// ([`crate::rules::INTEGER_MIN`]).
     Integer(i32),
-    /// A double, finite ([`Double::constant`]).
+    /// A double, `-0.0` as `0.0` ([`Double::of_expression`]).
     Double(Double),
     /// A string.
     String(Box<str>),
@@ -265,7 +265,10 @@ impl Logic {
                 Ok(u) => Number::U64(u),
                 Err(_) => Number::I64(i64::from(*i)),
             }),
-            Logic::Double(d) => Tree::Num(Number::F64(d.get())),
+            Logic::Double(d) => match double_name(d.get()) {
+                Some(name) => of(DOUBLE_TAG, Tree::Str(name.into())),
+                None => Tree::Num(Number::F64(d.get())),
+            },
             Logic::String(s) => Tree::Str(s.clone()),
             Logic::Array(items) => all(items),
             Logic::Path(p) | Logic::Source(p) => {
@@ -289,6 +292,29 @@ impl Logic {
             }
         }
     }
+}
+
+/// The one name of the JSON form of a double of an expression that JSON has no number for:
+/// `{"$double": "NaN"}`, whose text is that of the double in a document of a value.
+pub(crate) const DOUBLE_TAG: &str = "$double";
+
+/// The text of `x` in a document where JSON has no number for it.
+fn double_name(x: f64) -> Option<&'static str> {
+    match x {
+        f64::INFINITY => Some("Infinity"),
+        f64::NEG_INFINITY => Some("-Infinity"),
+        x if x.is_nan() => Some("NaN"),
+        _ => None,
+    }
+}
+
+/// The double of `t`, the text under [`DOUBLE_TAG`].
+pub(crate) fn named_double(t: &Tree) -> Option<Double> {
+    let Tree::Str(name) = t else { return None };
+    let of = [f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+    of.into_iter()
+        .find(|x| double_name(*x) == Some(name))
+        .map(Double::value)
 }
 
 /// The key of a path in a document: `source` for a value of a workflow.
@@ -333,7 +359,14 @@ impl Serialize for Within<'_> {
                 m.end()
             }
             Logic::Integer(i) => s.serialize_i32(*i),
-            Logic::Double(d) if s.is_human_readable() => Number::of_f64(d.get()).serialize(s),
+            Logic::Double(d) if s.is_human_readable() => match double_name(d.get()) {
+                Some(name) => {
+                    let mut m = s.serialize_map(Some(1))?;
+                    m.serialize_entry(DOUBLE_TAG, name)?;
+                    m.end()
+                }
+                None => Number::of_f64(d.get()).serialize(s),
+            },
             Logic::Double(d) => s.serialize_f64(d.get()),
             Logic::String(t) => s.serialize_str(t),
             Logic::Array(items) => {
@@ -400,7 +433,7 @@ impl schemars::JsonSchema for Logic {
     fn json_schema(g: &mut schemars::SchemaGenerator) -> schemars::Schema {
         let integer = g.subschema_for::<crate::semi_structured::IntegerForm>();
         schemars::json_schema!({
-            "description": "A JSONLogic expression of the rule dialect. A constant is null, a logical, a string, an array, a double as a plain number, or an integer as `{\"$integer\": n}`.",
+            "description": "A JSONLogic expression of the rule dialect. A constant is null, a logical, a string, an array, a double as a plain number, `{\"$double\": \"NaN\"}`, `{\"$double\": \"Infinity\"}`, or `{\"$double\": \"-Infinity\"}` for a double that JSON has no number for, or an integer as `{\"$integer\": n}`.",
             "anyOf": [
                 integer,
                 {"not": {"type": "object", "required": [crate::semi_structured::INTEGER_TAG]}}

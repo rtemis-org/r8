@@ -691,6 +691,145 @@
       }
     },
     {
+      "id": "nan-comparison",
+      "description": "A comparison with the constant `NaN`, or membership in an array that holds it, is the same for every value.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "rules": [
+              {
+                "id": "A",
+                "invariant": {
+                  "<": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    },
+                    {
+                      "$double": "NaN"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "B",
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    },
+                    [
+                      1.0,
+                      {
+                        "$double": "NaN"
+                      }
+                    ]
+                  ]
+                }
+              },
+              {
+                "id": "C",
+                "invariant": {
+                  "<": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    },
+                    {
+                      "$double": "Infinity"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_nan_constant",
+            "path": "/types/0/rules/0/invariant/<"
+          },
+          {
+            "code": "rule_nan_constant",
+            "path": "/types/0/rules/1/invariant/in"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-double-with-two-forms",
+      "description": "The tag `$double` holds the name of a double that JSON has no number for, and another double is a plain number.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "description": "",
+            "version": 1,
+            "fields": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "rules": [
+              {
+                "id": "A",
+                "invariant": {
+                  "<": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    },
+                    {
+                      "$double": 1.5
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_number",
+            "path": "/types/0/rules/0/invariant/</1/$double"
+          }
+        ]
+      }
+    },
+    {
       "id": "unknown-operator",
       "description": "An operator outside the dialect.",
       "op": "declare",

@@ -330,7 +330,7 @@ fn a_calculation_gives_a_value() {
 }
 
 /// `NaN` is held and printed, with the message of the calculation that gives it. A call that
-/// reads columns refuses it by its name.
+/// reads columns takes both, and refuses a comparison with `NaN`.
 #[test]
 fn a_name_holds_nan_and_an_infinite_value() {
     let mut session = Session::new();
@@ -349,21 +349,15 @@ fn a_name_holds_nan_and_an_infinite_value() {
     let told =
         "`x - x` is NaN: a calculation with an infinite value that has no result (`x` is Inf).";
     assert!(out.contains(told), "{out}");
-    for (text, given) in [
-        ("filter(crp < @x)", "Inf"),
-        ("filter(crp < @y)", "NaN"),
-        ("set({z: crp * @x})", "Inf"),
-    ] {
-        let refused = run(&mut session, &format!("labs |> {text}")).1;
-        let error = refused.expect_err(text).error;
-        let name = if given == "Inf" { "@x" } else { "@y" };
-        assert_eq!(error.code, "session_value_not_constant");
-        assert!(
-            error.headline.contains(name) && error.headline.contains(given),
-            "{}",
-            error.headline
-        );
+    for text in ["filter(crp < @x)", "set({z: crp * @x, y: @y})"] {
+        run(&mut session, &format!("labs |> {text}")).1.expect(text);
     }
+    let refused = run(&mut session, "labs |> filter(crp < @y)").1;
+    let error = refused.expect_err("a comparison with NaN").error;
+    assert_eq!(
+        error.headline,
+        "A comparison with NaN is false for every number."
+    );
 }
 
 /// Every name that lacks its mark gets one in the suggestion.

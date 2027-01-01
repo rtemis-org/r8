@@ -630,16 +630,35 @@ test_that("a number with a sign is a constant", {
   declares <- function(expr, code) {
     expect_error(expr, class = paste0("r8_error_", code))
   }
-  declares(rule(y == -Inf), "rule_constant_infinite")
-  declares(rule(y < 1e400), "rule_constant_infinite")
-  declares(rule(y %in% c(1, Inf)), "rule_constant_infinite")
   declares(rule(y == NA), "rule_compares_na")
+  declares(rule(y > NaN), "rule_compares_nan")
+  declares(rule(y %in% c(1, NaN)), "rule_compares_nan")
   declares(rule(y %in% c(1, NA)), "rule_array_na")
   # An error of a rule is that error, whatever the names in it.
   declares(r8filter(r, rule(y == NA)), "rule_compares_na")
   declares(r[rule(y == NA), ], "rule_compares_na")
 })
 
+test_that("Inf, -Inf, and NaN are constants of a rule and a calculation", {
+  x <- r8to_raven(list(y = c(1, Inf, -Inf, NaN)), verbosity = 0L)
+  expect_identical(r8filter(x, rule(y == -Inf), verbosity = 0L)$y, -Inf)
+  expect_identical(r8filter(x, rule(y < Inf), verbosity = 0L)$y, c(1, -Inf))
+  expect_identical(
+    r8filter(x, rule(y %in% c(1, Inf)), verbosity = 0L)$y,
+    c(1, Inf)
+  )
+  expect_identical(rule(y < 1e400), rule(y < Inf))
+  expect_output(print(rule(y %in% c(1, -Inf))), "y %in% c(1, -Inf)", fixed = TRUE)
+  made <- r8set(x, calcs(a = NaN, b = if (y > 0) Inf else y), verbosity = 0L)
+  expect_identical(made$a, rep(NaN, 4L))
+  # R's `if` of a comparison with NaN is missing.
+  expect_identical(made$b, c(Inf, Inf, -Inf, NA))
+  limit <- NaN
+  expect_error(
+    r8filter(x, rule(y > val(limit))),
+    class = "r8_error_rule_compares_nan"
+  )
+})
 
 test_that("a rule is checked against the columns before a row is read", {
   x <- visits()

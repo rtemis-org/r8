@@ -1515,11 +1515,7 @@ fn signed_constant(x: SEXP, negative: bool) -> Built<Logic> {
         if crate::rview::is_na_real(d) {
             return Ok(Logic::Null);
         }
-        match rtemis_r8::ir::Double::constant(d) {
-            Ok(x) => Ok(Logic::Double(x)),
-            Err(_) if d.is_infinite() => Err(BuildError::InfiniteConstant),
-            Err(_) => Err(BuildError::Constant),
-        }
+        Ok(Logic::Double(rtemis_r8::ir::Double::of_expression(d)))
     };
     unsafe {
         match sexptype(x) {
@@ -1896,6 +1892,9 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
                 );
                 if compares && operands.iter().any(build::is_missing_constant) {
                     return Err(BuildError::MissingComparison { expr: deparse(x) });
+                }
+                if compares && operands.iter().any(build::holds_nan) {
+                    return Err(BuildError::NanComparison { expr: deparse(x) });
                 }
                 // R's `%in%` is membership, and a vector of one value is a set
                 // of one: `x %in% "a"` is `x %in% c("a")`. The core's `in`

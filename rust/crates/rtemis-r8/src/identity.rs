@@ -14,7 +14,7 @@
 //!
 //! A double is its `f64` bits, `-0` as `+0`: a constraint of `type_double()`,
 //! which the declaration checks keep finite, a literal, such as a default,
-//! and a rule's constant, which [`crate::ir::Double::constant`] holds so.
+//! and a rule's constant, which [`crate::ir::Double::of_expression`] holds so.
 //!
 //! What the form leaves out, by [`Strip`]: in every form, the descriptions of
 //! types, fields, variants, functions, traits, methods, parameters, and

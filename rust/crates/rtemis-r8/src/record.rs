@@ -1868,9 +1868,15 @@ fn r_logic_tree(r: &mut R) -> Res<Logic> {
                 i32::MIN => return Err(RecordError::Varint),
                 i => Logic::Integer(i),
             },
-            4 => Logic::Double(
-                crate::ir::Double::constant(r.f64()?).map_err(|_| RecordError::Tag("double", 4))?,
-            ),
+            // The one form of each double: `0.0` for `-0.0`, and one NaN.
+            4 => {
+                let x = r.f64()?;
+                let held = crate::ir::Double::of_expression(x);
+                if held.to_bits() != x.to_bits() {
+                    return Err(RecordError::Tag("double", 4));
+                }
+                Logic::Double(held)
+            }
             5 => Logic::String(r.str()?.into()),
             6 => Logic::Array(r.seq(1, r_logic_tree)?.into_boxed_slice()),
             7 => Logic::Path(r_path(r)?),
