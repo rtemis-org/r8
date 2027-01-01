@@ -1057,6 +1057,34 @@ fn test_of_calculated(op: Operator, of: &Logic, test: &Logic) -> Option<Logic> {
     found.then(|| Logic::quantifier(op, of.clone(), test))
 }
 
+/// `(age ?? 0) > 1` of `age` and `0 > 1`, the two operands of `age ?? 0 > 1`: the
+/// comparison that begins the second takes the first value or its replacement. `None`
+/// where the second begins with no comparison, or with arithmetic, which could take the
+/// replacement as well.
+fn first_before_comparison(first: &Logic, second: &Logic) -> Option<Logic> {
+    use Operator as O;
+    let Logic::Call { op, args } = second else {
+        return None;
+    };
+    let begins = args.first()?;
+    let begins = match op {
+        O::Coalesce => {
+            let rest = first_before_comparison(begins, args.get(1)?)?;
+            return first_before_comparison(first, &rest);
+        }
+        O::And | O::Or => first_before_comparison(first, begins)?,
+        _ if matches!(begins, Logic::Call { op, .. } if rtemis_r8_parser::is_arithmetic(*op)) => {
+            return None;
+        }
+        O::StrictEq | O::StrictNe | O::Lt | O::Le | O::Gt | O::Ge | O::In => {
+            crate::ir::build::call(O::Coalesce, vec![first.clone(), begins.clone()])
+        }
+        _ => return None,
+    };
+    let args = std::iter::once(begins).chain(args[1..].iter().cloned());
+    Some(crate::ir::build::call(*op, args.collect()))
+}
+
 /// Whether `e`, the body of a function of an item, goes row by row over a column in the
 /// place of the item: no summary of the column stands in it.
 fn goes_by_row(e: &Logic) -> bool {
@@ -1619,8 +1647,15 @@ impl Compiler<'_> {
 
     /// The type of the values of `op`, `if` or `??`, of the types `a`, the values before,
     /// and `b`: one type, a number of one unit, exact where both are, and a
-    /// string of a factor's label and a string; another pair is refused.
-    fn one_value_type(&mut self, op: Operator, a: &Ty, b: &Ty, path: &str) -> Ty {
+    /// string of a factor's label and a string. Another pair is refused with the
+    /// suggestion `hint`, and has no type, so that what reads it is not refused as well.
+    fn one_value_type(
+        &mut self,
+        op: Operator,
+        (a, b): (&Ty, &Ty),
+        path: &str,
+        hint: Option<Phrase>,
+    ) -> Ty {
         match (a, b) {
             (Ty::SemiStructured, _) | (_, Ty::Any | Ty::SemiStructured) => a.clone(),
             // Two values of which one states its own type, such as a
@@ -1642,9 +1677,10 @@ impl Compiler<'_> {
                     "rule_type",
                     path,
                     Fault::wrong(Shape::Operand, op, "must give", "values of one type")
-                        .found(phrase![a, " and ", b]),
+                        .found(phrase![a, " and ", b])
+                        .hint_of(hint),
                 );
-                a.clone()
+                Ty::Any
             }
         }
     }
@@ -3498,11 +3534,14 @@ impl Compiler<'_> {
                     if result == Ty::Any {
                         result = t.clone();
                     } else if *t != Ty::Any {
+                        let hint = (*t == Ty::Bool)
+                            .then(|| first_before_comparison(args[0], args[1]))
+                            .flatten();
                         result = self.one_value_type(
                             Operator::Coalesce,
-                            &result,
-                            t,
+                            (&result, t),
                             &format!("{path}/{i}"),
+                            hint.map(|e| phrase!["write ", Part::Expr(Box::new(e))]),
                         );
                     }
                 }
@@ -3686,8 +3725,8 @@ impl Compiler<'_> {
                     } else if result == Ty::Any {
                         result = t.clone();
                     } else if *t != Ty::Any {
-                        result =
-                            self.one_value_type(Operator::If, &result, t, &format!("{path}/{i}"));
+                        let at = format!("{path}/{i}");
+                        result = self.one_value_type(Operator::If, (&result, t), &at, None);
                     }
                 }
                 return (
