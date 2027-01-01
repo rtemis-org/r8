@@ -404,6 +404,7 @@ pub fn is_summary(op: Operator) -> bool {
             | O::Quantile
             | O::NDistinct
             | O::NaCount
+            | O::NNonmissing
             | O::First
             | O::Last
             | O::Min

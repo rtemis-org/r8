@@ -327,6 +327,7 @@ pub fn operand_names(op: Operator) -> &'static [&'static str] {
     match op {
         O::Count
         | O::NaCount
+        | O::NNonmissing
         | O::NDistinct
         | O::Sum
         | O::Mean
@@ -345,6 +346,8 @@ pub fn operand_names(op: Operator) -> &'static [&'static str] {
         | O::Ceiling
         | O::Trunc
         | O::NanToMissing
+        | O::OmitMissing
+        | O::RequireNonmissing
         | O::Abs
         | O::Sign
         | O::Sqrt
@@ -439,6 +442,7 @@ fn is_function(op: Operator) -> bool {
         | O::Quantile
         | O::NDistinct
         | O::NaCount
+        | O::NNonmissing
         | O::First
         | O::Last
         | O::Log10
@@ -447,6 +451,8 @@ fn is_function(op: Operator) -> bool {
         | O::Sign
         | O::Trunc
         | O::NanToMissing
+        | O::OmitMissing
+        | O::RequireNonmissing
         | O::IsFinite
         | O::InBounds
         | O::Disjoint

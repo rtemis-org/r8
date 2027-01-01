@@ -93,7 +93,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 25] = [
+pub(super) const CAUSES: [Option<Undefined>; 26] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -119,6 +119,7 @@ pub(super) const CAUSES: [Option<Undefined>; 25] = [
     Some(Undefined::TooFewNumbers),
     Some(Undefined::NoCorrelation),
     Some(Undefined::IntegerOfNan),
+    Some(Undefined::MissingValue),
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -3005,7 +3006,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 reads_nan: Vec::new(),
             });
         }
-        if matches!(op, Op::First | Op::Last | Op::NDistinct | Op::NaCount) {
+        if matches!(
+            op,
+            Op::First | Op::Last | Op::NDistinct | Op::NaCount | Op::NNonmissing
+        ) {
             if let (Op::NDistinct, Expr::Cell(k)) = (op, &operands[0])
                 && let Some(counted) = self.distinct_texts(*k, skip)?
             {
@@ -3437,7 +3441,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     continue;
                 }
                 match op {
-                    Op::NaCount => counts[k] += u64::from(s == MISSING),
+                    Op::NaCount => counts[k] += u64::from(s == MISSING && !skip),
+                    Op::NNonmissing => counts[k] += u64::from(s != MISSING),
                     Op::NDistinct if s == MISSING => {
                         missing[k] = true;
                     }
@@ -3467,7 +3472,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
         }
         let values = match op {
-            Op::NaCount => Values::Numbers(try_collect(counts.iter().map(|&c| c as f64), STATES)?),
+            Op::NaCount | Op::NNonmissing => {
+                Values::Numbers(try_collect(counts.iter().map(|&c| c as f64), STATES)?)
+            }
             Op::NDistinct => Values::Numbers(try_collect(
                 (0..g).map(|k| (counts[k] + u64::from(missing[k] && !skip)) as f64),
                 STATES,
@@ -4433,6 +4440,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 };
                 Ok(Block::Bool(read.into_iter().enumerate().map(of).collect()))
             }
+            Op::Required => Ok(Block::Nothing(state_of_cause(Undefined::MissingValue))),
             Op::NanToMissing => {
                 let b = self.tested(&args[0], lo, hi)?;
                 let (x, states) = b.numbers(n)?;

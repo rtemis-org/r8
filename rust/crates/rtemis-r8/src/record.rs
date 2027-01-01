@@ -654,7 +654,8 @@ operator_tags! {
     96 ParseLogical, 97 ParseInstant, 98 ParseCivilDatetime,
     99 WithTimeZone, 100 Date, 101 Hour, 102 Year, 103 Month, 104 Day, 105 Weekday,
     106 MinutesBetween, 107 HoursBetween, 108 DaysBetween, 109 YearsBetween, 110 WeekdayName,
-    111 MonthName, 112 NaRmIf, 113 NanToMissing,
+    111 MonthName, 112 NaRmIf, 113 NanToMissing, 114 OmitMissing,
+    115 RequireNonmissing, 116 NNonmissing,
 }
 
 /// A literal of the IR ([`crate::ir::Literal`]), each arm at its own tag: 0

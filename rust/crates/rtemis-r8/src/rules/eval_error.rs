@@ -65,6 +65,8 @@ pub enum Undefined {
     RepeatedReading,
     /// A text to read that is empty or holds white space alone.
     EmptyText,
+    /// `require_nonmissing` of a missing value.
+    MissingValue,
 }
 
 impl Undefined {
@@ -93,6 +95,7 @@ impl Undefined {
             Undefined::SkippedReading => "skipped_reading",
             Undefined::RepeatedReading => "repeated_reading",
             Undefined::EmptyText => "empty_text",
+            Undefined::MissingValue => "missing_value",
         }
     }
 
@@ -121,6 +124,7 @@ impl Undefined {
             Undefined::SkippedReading,
             Undefined::RepeatedReading,
             Undefined::EmptyText,
+            Undefined::MissingValue,
         ]
         .into_iter()
         .find(|u| u.name() == name)
@@ -156,6 +160,7 @@ impl Undefined {
             Undefined::SkippedReading => "a clock time that the time zone skips",
             Undefined::RepeatedReading => "a clock time that occurs twice in the time zone",
             Undefined::EmptyText => "an empty string",
+            Undefined::MissingValue => "a missing value where one is required",
         }
     }
 
@@ -188,19 +193,34 @@ impl Undefined {
     }
 
     /// What to do about this error, in the same words for every expression: about `NaN`
-    /// given to `as_integer()`.
+    /// given to `as_integer()`, and about a missing value given to `require_nonmissing()`.
     pub fn remedy(self) -> Option<&'static str> {
-        (self == Undefined::IntegerOfNan)
-            .then_some("make NaN missing first, with `nan_to_missing()`")
+        match self {
+            Undefined::IntegerOfNan => Some("make NaN missing first, with `nan_to_missing()`"),
+            Undefined::MissingValue => Some("give a value for each missing one with `??`"),
+            _ => None,
+        }
+    }
+
+    /// The operation that alone has this error and what it was given, where these say all.
+    pub(crate) fn given(self) -> Option<(Operator, &'static str)> {
+        match self {
+            Undefined::IntegerOfNan => Some((Operator::AsInteger, "NaN")),
+            Undefined::MissingValue => Some((Operator::RequireNonmissing, "a missing value")),
+            _ => None,
+        }
     }
 
     /// The sentence of this error where it says all without the operands: that of
-    /// `as_integer()` of `NaN`.
+    /// `as_integer()` of `NaN`, and of `require_nonmissing()` of a missing value.
     pub fn sentence(self, s: &dyn Syntax) -> Option<String> {
-        (self == Undefined::IntegerOfNan).then(|| {
-            let function = in_backticks(&operator_in(Operator::AsInteger, s));
-            format!("{function} must be given a whole number, not NaN.")
-        })
+        let (op, given) = self.given()?;
+        let function = in_backticks(&operator_in(op, s));
+        let takes = match op {
+            Operator::AsInteger => "a whole number",
+            _ => "a value",
+        };
+        Some(format!("{function} must be given {takes}, not {given}."))
     }
 
     /// `(operation, operands) -> sentence`: the sentence of this error of `op` over

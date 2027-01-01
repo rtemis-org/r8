@@ -238,7 +238,7 @@ impl Refusal for RowsUndecided {
         // A missing aggregate leaves every row that it decides without an answer.
         let other = match self.aggregates.first() {
             Some(a) => {
-                let fixed = in_backticks(&as_code(&call_text_in(&a.without_missing(), s), s));
+                let fixed = in_backticks(&as_code(&call_text_in(&a.omitting_missing(s), s), s));
                 format!("leave out the missing values of the calculation with {fixed}")
             }
             None => format!("keep {them} with {}", decided(true)),
@@ -326,7 +326,7 @@ mod tests {
             "The condition `crp > mean(crp)` is missing in all 1,344 rows because `mean(crp)` is \
              missing: `crp` has missing values. [condition_missing]\n  \
              Suggestion: leave out the missing values of the calculation with \
-             `mean(crp, skip_missing = true)`;\n              \
+             `mean(omit_missing(crp))`;\n              \
              leave these rows out with `crp > mean(crp) ?? false`"
         );
     }

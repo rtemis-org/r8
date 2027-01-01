@@ -2617,15 +2617,29 @@ fn apply(op: Op, a: &[Scalar], refuses_nan: bool) -> Result<Scalar, Failure> {
         Op::N | Op::Count | Op::Cor | Op::Rank | Op::RowNumber => Err(Box::new(
             EvalError::Misplaced(Misplaced::Aggregate(op.operator())),
         )),
-        Op::NDistinct | Op::NaCount | Op::First | Op::Last => {
+        Op::Required => undefined(Undefined::MissingValue),
+        Op::OmitMissing => match &a[0] {
+            Scalar::Array(xs) => {
+                let present = xs.iter().filter(|x| !missing_element(x));
+                Ok(Scalar::Array(present.cloned().collect()))
+            }
+            other => Err(operand_error(op.operator(), Takes::Array, other)),
+        },
+        Op::NDistinct | Op::NaCount | Op::NNonmissing | Op::First | Op::Last => {
             let Scalar::Array(xs) = &a[0] else {
                 return Err(operand_error(op.operator(), Takes::Array, &a[0]));
             };
             match op {
                 Op::NDistinct => Ok(Scalar::Num(distinct(xs, op.operator())? as f64)),
-                Op::NaCount => Ok(Scalar::Num(
-                    xs.iter().filter(|x| missing_element(x)).count() as f64,
-                )),
+                Op::NaCount | Op::NNonmissing => {
+                    let missing = xs.iter().filter(|x| missing_element(x)).count();
+                    let n = if op == Op::NaCount {
+                        missing
+                    } else {
+                        xs.len() - missing
+                    };
+                    Ok(Scalar::Num(n as f64))
+                }
                 _ => {
                     let x = if op == Op::First {
                         xs.first()

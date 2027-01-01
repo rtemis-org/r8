@@ -489,7 +489,7 @@ pub fn aggregate_of_no_rows<'a, A: Access<'a>>(
 }
 
 /// Whether the aggregate of no rows of `expr` is a value: `n()`, `count()`,
-/// `sum()`, `n_distinct()`, and `na_count()` give 0, and every other
+/// `sum()`, `n_distinct()`, `na_count()`, and `n_nonmissing()` give 0, and every other
 /// expression may give a missing value.
 fn counts(expr: &Logic) -> bool {
     use crate::ir::Operator;
@@ -500,7 +500,8 @@ fn counts(expr: &Logic) -> bool {
                 | Operator::Count
                 | Operator::Sum
                 | Operator::NDistinct
-                | Operator::NaCount,
+                | Operator::NaCount
+                | Operator::NNonmissing,
             ..
         }
     )

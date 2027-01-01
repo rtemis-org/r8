@@ -40,7 +40,8 @@ pub(crate) enum Reading {
     /// Its operands as they are.
     Whole,
     /// Its first `n` operands as arrays, and each of them as it is where `n` is 0, of
-    /// which it gives one value, and `range()` two.
+    /// which it gives one value, `range()` two, and `omit_missing()` the items that are not
+    /// missing.
     Summary(usize),
     /// The first operand item by item, each given to the function that is the second.
     Each,
@@ -67,7 +68,8 @@ pub(crate) fn reading(op: Operator, operands: &[ArrayShape]) -> Reading {
         O::NonIncreasing | O::NonDecreasing => Reading::Whole,
         O::All | O::Any | O::Map | O::Filter => Reading::Each,
         O::Sum | O::Mean | O::Median | O::Sd | O::Variance | O::Quantile => Reading::Summary(1),
-        O::NDistinct | O::NaCount | O::First | O::Last | O::Range => Reading::Summary(1),
+        O::NDistinct | O::NaCount | O::NNonmissing => Reading::Summary(1),
+        O::First | O::Last | O::Range | O::OmitMissing => Reading::Summary(1),
         O::Min | O::Max if operands.len() == 1 => Reading::Summary(1),
         // `max(x, 2)` is the largest of every item and 2, as it is of the cells of a table.
         O::Min | O::Max if operands.iter().any(|x| x.is_array()) => Reading::Summary(0),
@@ -187,6 +189,7 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
             }
             one_length(e, &shapes, at).map(|_| match op {
                 Operator::Range => ArrayShape::Array(Some(2)),
+                Operator::OmitMissing => ArrayShape::Array(None),
                 _ => ArrayShape::Single,
             })
         }

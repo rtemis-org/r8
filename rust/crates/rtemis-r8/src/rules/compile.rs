@@ -190,6 +190,8 @@ pub enum Op {
     NDistinct,
     /// `na_count(x)`: the missing cells.
     NaCount,
+    /// `n_nonmissing(x)`: the cells that are not missing.
+    NNonmissing,
     /// `first(x)`: the cell of the first row.
     First,
     /// `last(x)`: the cell of the last row.
@@ -201,6 +203,12 @@ pub enum Op {
     Trunc,
     /// `nan_to_missing(x)`: the number `x`, and a missing value for `NaN`.
     NanToMissing,
+    /// `omit_missing(x)` of an array: its items that are not missing. Over the cells of a
+    /// column it is the `skip` of the aggregate that reads them.
+    OmitMissing,
+    /// The error of `require_nonmissing(x)`, in the place of a missing `x`. It takes no
+    /// operand.
+    Required,
     /// `in_bounds(p, n)` of one position: `p` from 0 names one of `n`
     /// elements, `0 <= p < n`.
     InBounds,
@@ -276,6 +284,8 @@ impl Op {
             Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::Not | Op::In => false,
             Op::Add | Op::Sub | Op::Mul | Op::Abs | Op::Sign | Op::Exp | Op::AsDouble => false,
             Op::Floor | Op::Ceiling | Op::Round | Op::Trunc | Op::NanToMissing => false,
+            Op::OmitMissing => false,
+            Op::Required => true,
             Op::Length | Op::Subset | Op::IsSubsequence | Op::InBounds => false,
             Op::Nrow | Op::Ncol | Op::Dim | Op::Colnames | Op::Rownames => false,
             Op::Cat | Op::Nchar | Op::Trim | Op::ToLowercase | Op::ToUppercase => false,
@@ -289,7 +299,8 @@ impl Op {
             Op::WithTimeZone | Op::Part(_) | Op::Between(_) => false,
             // Of an empty array, or of one without an order.
             Op::Min | Op::Max | Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance => true,
-            Op::Quantile | Op::NDistinct | Op::NaCount | Op::First | Op::Last => true,
+            Op::Quantile | Op::NDistinct | Op::NaCount | Op::NNonmissing => true,
+            Op::First | Op::Last => true,
             Op::N | Op::Count | Op::Cor | Op::Rank | Op::RowNumber => true,
             Op::NonIncreasing | Op::NonDecreasing => true,
             // Its columns can be of types that the core does not know.
@@ -350,6 +361,7 @@ impl Op {
             Op::Quantile => O::Quantile,
             Op::NDistinct => O::NDistinct,
             Op::NaCount => O::NaCount,
+            Op::NNonmissing => O::NNonmissing,
             Op::First => O::First,
             Op::Last => O::Last,
             Op::Log10 => O::Log10,
@@ -358,6 +370,8 @@ impl Op {
             Op::Sign => O::Sign,
             Op::Trunc => O::Trunc,
             Op::NanToMissing => O::NanToMissing,
+            Op::OmitMissing => O::OmitMissing,
+            Op::Required => O::RequireNonmissing,
             Op::InBounds => O::InBounds,
             Op::AsInteger => O::AsInteger,
             Op::AsDouble => O::AsDouble,
@@ -1057,6 +1071,17 @@ fn test_of_calculated(op: Operator, of: &Logic, test: &Logic) -> Option<Logic> {
     found.then(|| Logic::quantifier(op, of.clone(), test))
 }
 
+/// The operand of `omit_missing()`, where `e` is its call.
+fn omitted(e: &Logic) -> Option<&Logic> {
+    match e {
+        Logic::Call { op, args } if *op == Operator::OmitMissing => match &args[..] {
+            [x] => Some(x),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// The refusal of `args`, the two operands of `??`, of the types `first` and `second`.
 fn replacement_refused(args: &[&Logic], first: &Ty, second: &Ty) -> Fault {
     let hint = match first_before_comparison(args[0], args[1]) {
@@ -1347,6 +1372,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Sign => (Op::Sign, 1..=1),
         O::Trunc => (Op::Trunc, 1..=1),
         O::NanToMissing => (Op::NanToMissing, 1..=1),
+        O::OmitMissing => (Op::OmitMissing, 1..=1),
         O::AsInteger => (Op::AsInteger, 1..=1),
         O::AsDouble => (Op::AsDouble, 1..=1),
         O::Contains => (Op::Contains, 2..=2),
@@ -1403,11 +1429,13 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         | O::Each
         | O::Call
         | O::IsFinite
+        | O::RequireNonmissing
         | O::Coalesce
         | O::InBounds
         | O::Disjoint => return None,
         O::NDistinct => (Op::NDistinct, 1..=1),
         O::NaCount => (Op::NaCount, 1..=1),
+        O::NNonmissing => (Op::NNonmissing, 1..=1),
         O::First => (Op::First, 1..=1),
         O::Last => (Op::Last, 1..=1),
     })
@@ -1428,7 +1456,7 @@ pub fn operand_counts(op: Operator) -> Option<std::ops::RangeInclusive<usize>> {
         O::Cor => 2..=3,
         O::Coalesce | O::IsVariant | O::InBounds | O::Disjoint | O::All | O::Any => 2..=2,
         O::Map | O::Filter => 2..=2,
-        O::Range => 1..=1,
+        O::Range | O::RequireNonmissing => 1..=1,
         _ => return None,
     })
 }
@@ -2388,13 +2416,111 @@ impl Compiler<'_> {
 
     /// `mean`, `sum`, `median`, `min`, `max`, `n`, or `count` in a rule that
     /// reads rows: over all rows of every operand, or over the rows of each
-    /// group. `na_rm` around the operands leaves out their missing cells.
+    /// group. `na_rm` around the operands leaves out their missing cells, and so does
+    /// `omit_missing()` of an operand, whose `NaN` stays in every host.
     fn aggregate(
         &mut self,
         code: Op,
         op: Operator,
         args: &[&Logic],
         admitted: bool,
+        path: &str,
+    ) -> (Expr, Ty) {
+        let omits = |x: &Logic| omitted(x).is_some();
+        if !args.iter().any(|x| omits(x)) {
+            return self.aggregate_over(code, op, args, (admitted, false), path);
+        }
+        let keeps = |x: &Logic| !omits(x) && (*x == Logic::Null || !x.is_constant());
+        let whole = || crate::ir::build::call(op, args.iter().map(|x| (*x).clone()).collect());
+        let refused = match code {
+            Op::Cor => {
+                let of = args
+                    .iter()
+                    .map(|x| omitted(x).unwrap_or(x).clone())
+                    .collect();
+                let pairs = crate::ir::build::call(Operator::NaRm, of);
+                let pairs = crate::ir::build::call(op, vec![pairs]);
+                let hint = phrase!["leave out the rows where either is missing: ", expr(&pairs)];
+                Some(("two columns of the same rows", hint))
+            }
+            Op::Rank => Some((
+                "a column",
+                phrase!["a missing cell has no rank and is not counted"],
+            )),
+            // The other operands of `max(omit_missing(x), y)` keep their missing cells.
+            _ if args.iter().any(|x| keeps(x)) => {
+                let all = args.iter().map(|x| match keeps(x) {
+                    true => crate::ir::build::call(Operator::OmitMissing, vec![(*x).clone()]),
+                    _ => (*x).clone(),
+                });
+                let all = crate::ir::build::call(op, all.collect());
+                let hint = phrase!["leave out those of each, with ", expr(&all)];
+                Some(("the missing values of all its columns, or of none", hint))
+            }
+            _ => None,
+        };
+        if let Some((takes, hint)) = refused {
+            let verb = if matches!(code, Op::Cor | Op::Rank) {
+                "must take"
+            } else {
+                "must leave out"
+            };
+            let fault = Fault::wrong(Shape::Operand, expr(&whole()), verb, takes);
+            return self.error("rule_type", path, fault.hint(hint));
+        }
+        let operands: Vec<&Logic> = args.iter().map(|x| omitted(x).unwrap_or(x)).collect();
+        let before = self.errors.len();
+        let made = self.aggregate_over(code, op, &operands, (admitted, true), path);
+        // The path of an operand goes through the `omit_missing()` around it.
+        for e in &mut self.errors[before..] {
+            for (i, _) in args.iter().enumerate().filter(|(_, x)| omits(x)) {
+                let at = format!("{path}/{i}");
+                if let Some(rest) = e.path.strip_prefix(&at)
+                    && (rest.is_empty() || rest.starts_with('/'))
+                {
+                    e.path = super::shapes::operand_path(&at, Operator::OmitMissing, 0) + rest;
+                    break;
+                }
+            }
+        }
+        made
+    }
+
+    /// The refusal of `omit_missing()` of a column where no aggregate takes its value.
+    fn omission_refused(&mut self, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        let op = Operator::OmitMissing;
+        if !self.arity(op, args, path) {
+            return (Expr::Lit(Scalar::Null), Ty::Any);
+        }
+        let call = crate::ir::build::call;
+        let omits = call(op, vec![args[0].clone()]);
+        let within = call(Operator::NNonmissing, vec![args[0].clone()]);
+        let fault = Fault::wrong(
+            Shape::Place,
+            expr(&omits),
+            "must stand",
+            phrase![
+                "directly in a function of a whole column, such as ",
+                Operator::Mean
+            ],
+        );
+        let hint = phrase![
+            "to give each missing cell a value, write ",
+            Operator::Coalesce,
+            "; to count the cells that have one, write ",
+            expr(&within)
+        ];
+        self.error("rule_aggregate", path, fault.hint(hint))
+    }
+
+    /// [`Compiler::aggregate()`] of operands without `omit_missing()`, whose missing cells
+    /// are left out where `omits`.
+    fn aggregate_over(
+        &mut self,
+        code: Op,
+        op: Operator,
+        args: &[&Logic],
+        (admitted, omits): (bool, bool),
         path: &str,
     ) -> (Expr, Ty) {
         let many = matches!(code, Op::Min | Op::Max);
@@ -2439,7 +2565,7 @@ impl Compiler<'_> {
             return self.error("rule_na_rm", &format!("{path}/0/na_rm_if/0"), fault);
         }
         // `na.rm = TRUE`: the operands within `na_rm`.
-        let (args, skip): (Vec<&Logic>, bool) = match args {
+        let (args, na_rm): (Vec<&Logic>, bool) = match args {
             [
                 Logic::Call {
                     op: Operator::NaRm,
@@ -2455,13 +2581,17 @@ impl Compiler<'_> {
                             .found(Part::Token("na.rm")),
                     );
                 }
-                if code == Op::NaCount {
+                if matches!(code, Op::NaCount | Op::NNonmissing) {
+                    let counts = match code {
+                        Op::NaCount => " counts the missing cells",
+                        _ => " counts the cells that are not missing",
+                    };
                     return self.error(
                         "rule_na_rm",
                         path,
-                        Fault::wrong(Shape::Arity, Operator::NaCount, "must take", "one argument")
+                        Fault::wrong(Shape::Arity, op, "must take", "one argument")
                             .found(Part::Token("na.rm"))
-                            .hint(phrase![Operator::NaCount, " counts the missing cells"]),
+                            .hint(phrase![op, counts]),
                     );
                 }
                 if code == Op::Rank {
@@ -2477,7 +2607,8 @@ impl Compiler<'_> {
             }
             _ => (args.to_vec(), false),
         };
-        let path = &if skip {
+        let skip = na_rm || omits;
+        let path = &if na_rm {
             format!("{path}/0/na_rm")
         } else {
             path.to_string()
@@ -2524,7 +2655,7 @@ impl Compiler<'_> {
         // value; `min()` and `max()` of several operands compare it with
         // others.
         if code == Op::Cor {
-            if skip {
+            if na_rm {
                 for (x, of) in args.iter().zip(&mut parts).take(2) {
                     self.tested_double(x, of);
                 }
@@ -2545,7 +2676,7 @@ impl Compiler<'_> {
         let dates = many
             && matches!(parts[0].1, Ty::Date | Ty::Posixct | Ty::Civil)
             && parts.iter().all(|(_, t)| *t == parts[0].1);
-        let ty = if matches!(code, Op::NDistinct | Op::NaCount) {
+        let ty = if matches!(code, Op::NDistinct | Op::NaCount | Op::NNonmissing) {
             if !matches!(
                 parts[0].1,
                 Ty::Bool
@@ -2702,7 +2833,7 @@ impl Compiler<'_> {
                     && parts.iter().all(|(_, t)| int_of(t)),
             }
         };
-        if skip {
+        if na_rm {
             for (x, of) in args.iter().zip(&mut parts) {
                 self.tested_double(x, of);
             }
@@ -3374,6 +3505,10 @@ impl Compiler<'_> {
                 O::Quantile => return self.aggregate(Op::Quantile, op, args, aggregates, path),
                 O::NDistinct => return self.aggregate(Op::NDistinct, op, args, aggregates, path),
                 O::NaCount => return self.aggregate(Op::NaCount, op, args, aggregates, path),
+                O::NNonmissing => {
+                    return self.aggregate(Op::NNonmissing, op, args, aggregates, path);
+                }
+                O::OmitMissing => return self.omission_refused(args, path),
                 O::First => return self.aggregate(Op::First, op, args, aggregates, path),
                 O::Last => return self.aggregate(Op::Last, op, args, aggregates, path),
                 O::N => return self.aggregate(Op::N, op, args, aggregates, path),
@@ -3548,6 +3683,13 @@ impl Compiler<'_> {
                     ]),
                     Ty::Bool,
                 );
+            }
+            Operator::RequireNonmissing => {
+                if !self.arity(op, args, path) {
+                    return (Expr::Lit(Scalar::Null), Ty::Any);
+                }
+                let (e, t) = self.compile(args[0], &format!("{path}/0"));
+                return (Expr::or_else(e, Expr::Op(Op::Required, Vec::new())), t);
             }
             Operator::Coalesce => {
                 if !self.arity(op, args, path) {
@@ -4241,9 +4383,19 @@ impl Compiler<'_> {
                 Ty::Bool
             }
             Op::N | Op::Count | Op::Cor | Op::Rank | Op::RowNumber => num,
+            Op::Required => Ty::Any,
+            Op::OmitMissing => match &t[0] {
+                Ty::Factor { .. } => Ty::Array(Box::new(Ty::String)),
+                t @ (Ty::Array(_) | Ty::SemiStructured | Ty::Any) => t.clone(),
+                other => {
+                    let fault = Fault::wrong(Shape::Operand, op, "must take", "a vector");
+                    self.error("rule_type", &format!("{path}/0"), fault.found(other));
+                    Ty::Any
+                }
+            },
             // Of a vector in a rule of a value: its elements, or a factor's
             // labels.
-            Op::NDistinct | Op::NaCount | Op::First | Op::Last => {
+            Op::NDistinct | Op::NaCount | Op::NNonmissing | Op::First | Op::Last => {
                 let element = match &t[0] {
                     Ty::Array(e) => Some((**e).clone()),
                     Ty::Factor { .. } => Some(Ty::String),

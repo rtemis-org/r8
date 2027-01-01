@@ -3,9 +3,10 @@
 //! the information message that states them, `rule_aggregate_na`.
 
 use crate::diagnostic::{Diagnostic, MISSING_VALUES, Severity, Suggestion};
+use crate::ir::build::call;
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
-use crate::problem::{Syntax, series};
+use crate::problem::{Notation, Syntax, series};
 use crate::rules::nan_causes::ComparedNan;
 use crate::rules::no_column::{NoColumnRead, is_of_no_row};
 use crate::rules::rows_missing::{ChosenFor, MissingRows};
@@ -35,6 +36,25 @@ impl AggregateNa {
                 }]),
             },
             other => other.clone(),
+        }
+    }
+}
+
+impl AggregateNa {
+    /// The expression with its missing cells left out, as the refusal of a condition writes
+    /// it: `mean(omit_missing(crp))`. In R it is [`AggregateNa::without_missing()`], whose
+    /// `na.rm = TRUE` leaves out `NaN` too, and so is a correlation everywhere, which leaves
+    /// out the rows of a pair.
+    pub(crate) fn omitting_missing(&self, s: &dyn Syntax) -> Logic {
+        match &self.expr {
+            Logic::Call { op, args } if s.notation() != Notation::R && *op != Operator::Cor => {
+                let omits = |x: &Logic| match x.is_constant() {
+                    true => x.clone(),
+                    false => call(Operator::OmitMissing, vec![x.clone()]),
+                };
+                call(*op, args.iter().map(omits).collect())
+            }
+            _ => self.without_missing(),
         }
     }
 }

@@ -14,7 +14,7 @@ use super::error::TableError;
 use super::results::missing;
 use super::view::NamedViews;
 use super::{Assignment, Error, Notes, OwnedColumn, OwnedView, Settings, Table, Values};
-use crate::access::is_na_real;
+use crate::access::{Access, is_na_real};
 use crate::diagnostic::calculation_nan::{CalculationNan, NanPlaces, NanSubject};
 use crate::diagnostic::comparison_nan::ComparisonNan;
 use crate::ir::build::is_constant;
@@ -260,6 +260,17 @@ impl Items {
             Logic::Array(items) => column_of(items).map(Items::Array),
             e => column_of(std::slice::from_ref(e)).map(Items::Single),
         }
+    }
+
+    /// `array -> array`: the items that are not missing, in their order; `NaN` stays.
+    fn without_missing(self) -> Result<Items, Error> {
+        let cells = self.into_cells();
+        let n = cells.len();
+        let is_present = |i: &u32| !OwnedView::of_cell(&cells, *i as usize).is_absent();
+        let present: Vec<u32> = (0..n as u32).filter(is_present).collect();
+        let whole = present.len() == n;
+        let kept = (!whole).then(|| cells.take(&present)).transpose()?;
+        Ok(Items::Array(kept.unwrap_or(cells)))
     }
 
     /// The constant of the item `i`, or of the one value; `None` for a value that no
@@ -787,6 +798,10 @@ impl Calculation<'_> {
             });
             let [low, high] = ends;
             return joined([low?, high?], self.settings).map(Items::Array);
+        }
+        if *op == Operator::OmitMissing {
+            let of = self.value(&args[0], &operand_path(at, *op, 0))?;
+            return of.without_missing();
         }
         let mut made = Vec::with_capacity(args.len());
         for (i, x) in args.iter().enumerate() {

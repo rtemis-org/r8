@@ -178,6 +178,8 @@ operators! {
     NDistinct = "n_distinct",
     /// `na_count`: the number of missing cells of a column.
     NaCount = "na_count",
+    /// `n_nonmissing`: the number of cells of a column that are not missing, `NaN` among them.
+    NNonmissing = "n_nonmissing",
     /// `first`: the cell of the first row of a table, or of a group of its
     /// rows.
     First = "first",
@@ -195,6 +197,11 @@ operators! {
     Trunc = "trunc",
     /// `nan_to_missing`: a number, and a missing value for `NaN`.
     NanToMissing = "nan_to_missing",
+    /// `omit_missing`: the items of an array, or the cells that an aggregate reads, without
+    /// those that are missing. `NaN` stays.
+    OmitMissing = "omit_missing",
+    /// `require_nonmissing`: the value, and an error where it is missing. `NaN` stays.
+    RequireNonmissing = "require_nonmissing",
     /// `is_finite`: a number that is neither missing, `NaN`, nor infinite.
     IsFinite = "is_finite",
     /// `??`: its left operand, and its right one where the left one is missing.

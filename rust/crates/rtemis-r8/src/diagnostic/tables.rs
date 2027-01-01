@@ -19,7 +19,7 @@ use super::{
 };
 use crate::index::IndexFault;
 use crate::ir::notation::notation;
-use crate::ir::{FieldPath, FieldType, Logic, Operator, RuleDef};
+use crate::ir::{FieldPath, FieldType, Logic, RuleDef};
 use crate::message::{group_digits, in_backticks, pluralize};
 use crate::name::QualifiedName;
 use crate::problem::{Lit, Neutral, Segment, Syntax};
@@ -346,11 +346,11 @@ impl ExpressionNoValue {
         }
     }
 
-    /// Whether the headline states the cause, which the lines after it then leave out: that
-    /// `as_integer()` was given `NaN` in the first place. Another place can have another
-    /// cause.
-    fn leads_with_cause(&self) -> bool {
-        self.cause == Undefined::IntegerOfNan && !self.no_rows
+    /// What the headline states of the cause, which the lines after it then leave out: that
+    /// `as_integer()` was given `NaN` in the first place, or `require_nonmissing()` a missing
+    /// value. Another place can have another cause.
+    fn leading_cause(&self) -> Option<(crate::ir::Operator, &'static str)> {
+        self.cause.given().filter(|_| !self.no_rows)
     }
 }
 
@@ -484,9 +484,9 @@ impl Refusal for ExpressionNoValue {
         if self.no_rows {
             return format!("{subject} has no value over no rows.");
         }
-        if self.leads_with_cause() {
-            let (first, function) = (self.first_place(), operator_in(Operator::AsInteger, s));
-            let given = format!("{} was given NaN", in_backticks(&function));
+        if let Some((op, given)) = self.leading_cause() {
+            let (first, function) = (self.first_place(), operator_in(op, s));
+            let given = format!("{} was given {given}", in_backticks(&function));
             return match self.count {
                 0 | 1 => format!("{subject} has no value in {first}, where {given}."),
                 n => format!(
@@ -507,7 +507,7 @@ impl Refusal for ExpressionNoValue {
         format!("a value in every {}", self.place().0)
     }
     fn detail(&self, _s: &dyn Syntax) -> Option<String> {
-        self.leads_with_cause().then(String::new)
+        self.leading_cause().map(|_| String::new())
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
         if self.no_rows {
@@ -545,7 +545,7 @@ impl Refusal for ExpressionNoValue {
             Undefined::NotWhole => out.push(Suggestion::words(
                 "round the number first, as in `as_integer(round(x))`",
             )),
-            Undefined::IntegerOfNan => {
+            Undefined::IntegerOfNan | Undefined::MissingValue => {
                 out.extend(self.cause.remedy().map(Suggestion::words));
             }
             Undefined::NotNumber

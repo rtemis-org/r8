@@ -245,7 +245,7 @@ pub(crate) struct Group {
 }
 
 /// The words, in the order in which the index lists them.
-pub(crate) const GROUPS: [Group; 3] = [
+pub(crate) const GROUPS: [Group; 4] = [
     Group {
         heading: "Functions of many rows",
         all: "One value of all rows, or of those of each group of `by`.",
@@ -255,6 +255,12 @@ pub(crate) const GROUPS: [Group; 3] = [
              `skip_missing = @flag` takes `true` or `false` from the session's value `flag`.",
         ),
         words: &OF_MANY_ROWS,
+    },
+    Group {
+        heading: "Functions inside a function of many rows",
+        all: "The values of a column that the function around it reads.",
+        missing: None,
+        words: &[OMIT_MISSING],
     },
     Group {
         heading: "Functions of each row",
@@ -284,7 +290,17 @@ pub(crate) fn word_of(name: &str) -> Option<(&'static Group, &'static Word)> {
     words.find(|(_, w)| w.name == name)
 }
 
-const OF_MANY_ROWS: [Word; 17] = [
+const OMIT_MISSING: Word = word(
+    "omit_missing",
+    "the values without the missing ones",
+    "labs |> summarize({mean_crp: mean(omit_missing(crp))}, by = site)",
+)
+.note("It stands directly in a function of many rows, or takes an array: `omit_missing([4, missing])` is `[4]`.")
+.missing("It leaves out every missing value. `NaN` is a number and stays.")
+.arguments(&VALUES)
+.result("values of `x`");
+
+const OF_MANY_ROWS: [Word; 18] = [
     word(
         "n",
         "the number of rows",
@@ -306,6 +322,14 @@ const OF_MANY_ROWS: [Word; 17] = [
         "labs |> summarize({unknown: n_missing(crp)}, by = site)",
     )
     .missing("It always gives a number, and takes no `skip_missing`.")
+    .arguments(&VALUES)
+    .result("`integer`"),
+    word(
+        "n_nonmissing",
+        "the number of values that are not missing",
+        "labs |> summarize({measured: n_nonmissing(crp)}, by = site)",
+    )
+    .missing("It always gives a number, and takes no `skip_missing`. `NaN` is counted.")
     .arguments(&VALUES)
     .result("`integer`"),
     word(
@@ -435,7 +459,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     .result(AS_X),
 ];
 
-const OF_EACH_ROW: [Word; 51] = [
+const OF_EACH_ROW: [Word; 52] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -888,6 +912,14 @@ const OF_EACH_ROW: [Word; 51] = [
     .arguments(&NUMBER)
     .result("`logical`"),
     word(
+        "require_nonmissing",
+        "the value, which must not be missing",
+        "labs |> set({age_months: require_nonmissing(age) * 12})",
+    )
+    .missing("A missing value is an error that names its row.")
+    .arguments(&VALUES)
+    .result(AS_X),
+    word(
         "is_nan",
         "whether the number is `NaN`, such as infinity minus infinity",
         "labs |> filter(!is_nan(crp))",
@@ -1028,7 +1060,10 @@ mod tests {
                 assert_eq!(word.arguments[1].0, sought, "{}", word.name);
             }
             let is_aggregate = OF_MANY_ROWS.contains(word);
-            let is_told = matches!(word.name, "n" | "n_missing" | "rank" | "row_number");
+            let is_told = matches!(
+                word.name,
+                "n" | "n_missing" | "n_nonmissing" | "rank" | "row_number"
+            );
             assert_eq!(
                 is_na_rm_allowed(*op),
                 is_aggregate && !is_told,
@@ -1181,7 +1216,7 @@ each 1 age_mean double 55
             ("seen", "POSIXct"),
             ("clock", "civil_datetime"),
         ];
-        for word in words().filter(|w| **w != EACH) {
+        for word in words().filter(|w| ![EACH, OMIT_MISSING].contains(w)) {
             let text = match word.name {
                 "parse_double" => "1.5",
                 "parse_date" => "2026-01-31",
@@ -1312,6 +1347,10 @@ each 1 age_mean double 55
             ("is_nan(crp + missing)", "false"),
             ("(crp + missing) ?? missing ?? 3.5", "3.5"),
             ("n_missing(crp)", "1"),
+            ("n_nonmissing(crp)", "7"),
+            ("n_missing(omit_missing(crp))", "0"),
+            ("max(omit_missing(crp), 2000)", "2000.0"),
+            ("require_nonmissing(crp ?? 0)", "4.2"),
             ("n()", "8"),
             ("min(crp, age, skip_missing = true)", "4.2"),
             ("max(crp, age, skip_missing = true)", "70"),
@@ -1450,6 +1489,13 @@ each 1 age_mean double 55
             "matches(site, \"(\")",
             "n(skip_missing = true)",
             "n_missing(crp, skip_missing = true)",
+            "n_nonmissing(crp, skip_missing = true)",
+            "omit_missing(crp)",
+            "mean(omit_missing(crp) + 1)",
+            "max(omit_missing(crp), age)",
+            "cor(omit_missing(crp), age)",
+            "rank(omit_missing(crp))",
+            "require_nonmissing(crp)",
             "rank(crp, skip_missing = true)",
             "rank(site)",
             "rank(mean(crp))",
