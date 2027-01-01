@@ -327,6 +327,23 @@ test_that("r8rename_levels() renames and merges levels", {
   expect_identical(levels(b$site), "north")
 })
 
+test_that("a unique column stays unique where its levels stay apart", {
+  x <- r8set(Raven(code = c("x", NA, "z")), unique = c(code = TRUE))
+  marked <- function(x) r8columns(x)$unique
+  expect_no_message(s <- r8set_levels(x, "code", c("z", "x")))
+  expect_true(marked(s))
+  refuses(s$code[[3L]] <- "x", "value_problems")
+  expect_no_message(r <- r8rename_levels(s, "code", c("x", "z"), c("z", "x")))
+  expect_identical(as.character(r$code), c("z", NA, "x"))
+  expect_true(marked(r))
+  # Two levels of one name may make one value of two.
+  expect_message(
+    m <- r8rename_levels(s, "code", c("x", "z"), c("a", "a")),
+    class = "r8_info_facts_dropped"
+  )
+  expect_false(marked(m))
+})
+
 test_that("a computed text is stored as the level of a factor that it names", {
   r <- Raven(id = 1:3, arm = factor(c("P", "H", "P")))
   s <- suppressMessages(r8set(r, list(arm = calc(if (id > 1L) "P" else "H"))))

@@ -129,9 +129,13 @@ impl Table {
         };
         let new = FactorColumn::new(codes, made.levels.into(), ordered);
         let new = OwnedColumn::Factor(new.map_err(TableError::Parts)?);
+        let cells = match made.keeps_distinct {
+            true => ConvertedCells::distinct(&new),
+            false => ConvertedCells::new(&new),
+        };
         let assignment = Assignment {
             column: name,
-            values: Values::Converted(ConvertedCells::new(&new)),
+            values: Values::Converted(cells),
             ty: declared.is_none().then_some(&ty),
         };
         let options = ConvertOptions::default();

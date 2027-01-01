@@ -343,6 +343,32 @@ fn a_write_checks_a_marked_column_and_a_replacement_drops_its_mark() {
 
 /// `x` joined to `y` by `id`, in the kind `how`, where each row matches as `relationship`
 /// states.
+/// Levels that stay apart keep the values apart: those stated for a column, and new names of
+/// them. Two levels of one name may make one value of two, so that the call drops the mark
+/// and states it.
+#[test]
+fn a_call_on_levels_keeps_the_mark_where_the_levels_stay_apart() {
+    let settings = Settings::default();
+    let (x, notes) = labs()
+        .set_levels("code", Some(&["z", "y", "x"]), &settings)
+        .unwrap();
+    assert_unique(&x, &["id", "code"]);
+    assert!(notes.facts_dropped.function.is_none());
+    let (x, notes) = x.set_levels("code", Some(&["x", "z"]), &settings).unwrap();
+    assert_unique(&x, &["id", "code"]);
+    assert!(notes.facts_dropped.function.is_none());
+    let rename = |to: &[&str]| x.rename_levels("code", &["x", "z"], to, &settings);
+    for to in [["a", "b"], ["z", "x"]] {
+        let (x, notes) = rename(&to).unwrap();
+        assert_unique(&x, &["id", "code"]);
+        assert!(notes.facts_dropped.function.is_none());
+    }
+    let (x, notes) = rename(&["a", "a"]).unwrap();
+    assert_unique(&x, &["id"]);
+    let dropped = notes.facts_dropped.function.as_deref();
+    assert_eq!(dropped, Some("R8::rename_levels"));
+}
+
 /// The cells of a conversion that a caller gives are checked, and drop or refuse the mark as
 /// other cells do.
 #[test]

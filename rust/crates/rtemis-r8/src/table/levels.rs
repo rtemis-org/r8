@@ -96,6 +96,9 @@ pub struct Releveled {
     pub codes: Option<Vec<i32>>,
     /// The levels that the result lacks and no cell held.
     pub removed: Option<LevelsRemoved>,
+    /// Whether each level of the column is one level of the result, so that distinct cells
+    /// stay distinct.
+    pub keeps_distinct: bool,
 }
 
 impl Releveled {
@@ -552,6 +555,7 @@ pub fn relevel(x: &HeldColumn<'_>, call: &LevelsCall<'_>) -> Result<Releveled, N
                         levels: own,
                         codes: Some(codes),
                         removed: None,
+                        keeps_distinct: true,
                     })
                 }
                 HeldCells::Codes {
@@ -587,6 +591,7 @@ pub fn relevel(x: &HeldColumn<'_>, call: &LevelsCall<'_>) -> Result<Releveled, N
                         levels: own,
                         codes: recoded(cells, &map)?,
                         removed,
+                        keeps_distinct: true,
                     })
                 }
                 HeldCells::Other(_) => unreachable!("a column of another kind is refused"),
@@ -639,6 +644,7 @@ pub fn relevel(x: &HeldColumn<'_>, call: &LevelsCall<'_>) -> Result<Releveled, N
                 })));
             }
             Ok(Releveled {
+                keeps_distinct: levels.len() == old.len(),
                 levels,
                 codes: recoded(cells, &map)?,
                 removed: None,

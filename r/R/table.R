@@ -3922,8 +3922,9 @@ r8set_levels <- function(
 #' `r8rename_levels(x, "arm", c("P", "pbo"), c("placebo", "placebo"))`. A new name that a level
 #' outside `from` has is refused (`levels_taken`), with the call that merges the two.
 #'
-#' The column keeps its description and its marks. The rules of `x` that read the column are
-#' checked, and a rule that names a renamed level is refused.
+#' The column keeps its description and its marks; a call that makes one level of two drops
+#' the mark `unique`, with a message. The rules of `x` that read the column are checked, and
+#' a rule that names a renamed level is refused.
 #'
 #' @section Tables of a declared type:
 #' As in [r8set_levels()].

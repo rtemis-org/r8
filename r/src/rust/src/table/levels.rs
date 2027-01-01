@@ -193,6 +193,10 @@ fn with_levels(
     ));
     let types = [declared.is_none().then_some(ty)];
     let columns = [unsafe { new.get() }];
+    let conversion = match made.keeps_distinct {
+        true => super::Conversion::Distinct,
+        false => super::Conversion::Cells,
+    };
     let set = set_columns(
         h,
         &[&name],
@@ -204,7 +208,7 @@ fn with_levels(
         &[],
         None,
         &[],
-        &[super::Conversion::Cells],
+        &[conversion],
     )?;
     Ok(match set {
         Ok(v) => {
