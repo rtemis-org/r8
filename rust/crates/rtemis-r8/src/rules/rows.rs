@@ -19,7 +19,7 @@ use std::cell::{Cell as Flag, RefCell};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use hashbrown::HashSet;
 
@@ -1547,7 +1547,8 @@ fn merge(a: States, b: States) -> States {
 /// Marks the cells of `states` where `is` as `state`, unless they are an
 /// error.
 fn mark(states: States, is: &[bool], state: u8) -> States {
-    if !is.iter().any(|&x| x) {
+    // It reads each cell, so that the loop vectorizes.
+    if !is.iter().fold(false, |any, &x| any | x) {
         return states;
     }
     let mut s = states.unwrap_or_else(|| vec![0; is.len()]);
@@ -1612,19 +1613,37 @@ fn missing_for_nan(e: &Expr) -> Option<&Expr> {
 /// has a `NaN` other than a missing value among its operands, of which `is_missing` tells a
 /// missing one; gives the places of these cells.
 fn settle_nan(out: &mut [u8], answer: bool, is_missing: impl Fn(usize) -> bool) -> Vec<u32> {
-    // The pass over a block without a missing cell is one that the compiler vectorizes.
-    if out.iter().fold(0, |most, &v| most.max(v)) < NA {
-        return Vec::new();
-    }
+    // Of the cells of a word at once, those with the bit of a missing one, the only state
+    // that a comparison writes; the lowest byte is the first cell.
+    const WORD: usize = size_of::<u128>();
+    const MISSING_CELLS: u128 = u128::from_le_bytes([NA; WORD]);
     let mut met = Vec::new();
-    for (i, v) in out.iter_mut().enumerate().filter(|(_, v)| **v == NA) {
-        if !is_missing(i) {
+    let mut settle = |at: usize, v: &mut u8| {
+        if *v == NA && !is_missing(at) {
             *v = u8::from(answer);
-            met.push(i as u32);
+            met.push(at as u32);
         }
+    };
+    let (words, rest) = out.as_chunks_mut::<WORD>();
+    let from = words.len() * WORD;
+    for (k, cells) in words.iter_mut().enumerate() {
+        let mut left = u128::from_le_bytes(*cells) & MISSING_CELLS;
+        while left != 0 {
+            let i = left.trailing_zeros() as usize / 8;
+            settle(k * WORD + i, &mut cells[i]);
+            left &= left - 1;
+        }
+    }
+    for (i, v) in rest.iter_mut().enumerate() {
+        settle(from + i, v);
     }
     met
 }
+
+const _: () = assert!(
+    NA.is_power_of_two(),
+    "one bit tells a missing cell from an answer"
+);
 
 /// The literals of an `in`, each kind apart, so that a needle matches an item
 /// exactly where the eager path's equality (`eval::scalar_eq()`) holds: a
@@ -2166,6 +2185,9 @@ pub(super) enum Found<'e> {
 pub(super) struct Aggregated {
     pub(super) values: Values,
     pub(super) states: Vec<u8>,
+    /// Whether a cell that each group reads is `NaN`; empty where the aggregate does not
+    /// record it.
+    pub(super) reads_nan: Vec<bool>,
 }
 
 /// An evaluator that the threads of an evaluation by ranges of rows share,
@@ -2220,6 +2242,9 @@ pub(super) struct Eval<'a, A> {
     meets_missing: AtomicBool,
     /// Whether a comparison met a `NaN`, whose places a second evaluation finds.
     pub(super) compares_nan: AtomicBool,
+    /// The number of cells in which the last comparison that met a `NaN` met one, and the
+    /// row of the first, for an evaluation on one thread.
+    pub(super) last_met: (AtomicUsize, AtomicUsize),
     /// By the place of an aggregate or a call, the cause of a `NaN` in its operands, for
     /// each group, as a state ([`super::nan_causes`]).
     pub(super) causes: RefCell<HashMap<usize, Arc<Vec<u8>>>>,
@@ -2398,6 +2423,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }),
             meets_missing: AtomicBool::new(false),
             compares_nan: AtomicBool::new(false),
+            last_met: Default::default(),
             causes: RefCell::default(),
             threads,
             levels: RefCell::default(),
@@ -2893,6 +2919,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             return Ok(Aggregated {
                 values: Values::Numbers(counts),
                 states: try_zeros(g, STATES)?,
+                reads_nan: Vec::new(),
             });
         }
         if matches!(op, Op::First | Op::Last | Op::NDistinct | Op::NaCount) {
@@ -3073,6 +3100,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             return Ok(Aggregated {
                 values: Values::Times(ts, of),
                 states,
+                reads_nan: Vec::new(),
             });
         }
         let mut values: Vec<f64> = match op {
@@ -3174,6 +3202,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(Aggregated {
             values: Values::Numbers(values),
             states,
+            reads_nan: nan,
         })
     }
 
@@ -3273,6 +3302,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(Some(Aggregated {
             values: Values::Numbers(try_collect(values, STATES)?),
             states: try_zeros(g, STATES)?,
+            reads_nan: Vec::new(),
         }))
     }
 
@@ -3371,7 +3401,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
             }
         };
-        Ok(Aggregated { values, states })
+        Ok(Aggregated {
+            values,
+            states,
+            reads_nan: Vec::new(),
+        })
     }
 
     /// The cells of `e` in the rows `lo..hi`.
@@ -3608,7 +3642,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         p: f64,
         skip: bool,
     ) -> Result<Aggregated, RowsNotEvaluated> {
-        let parts: Vec<(f64, u8)> = match self.groups.as_deref() {
+        let parts: Vec<(f64, u8, bool)> = match self.groups.as_deref() {
             None => {
                 let mut cells = Vec::new();
                 vec![gathered_value(op, p, skip, x, 0..self.rows, &mut cells)?]
@@ -3643,6 +3677,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(Aggregated {
             values: Values::Numbers(try_collect(parts.iter().map(|p| p.0), STATES)?),
             states: try_collect(parts.iter().map(|p| p.1), STATES)?,
+            reads_nan: try_collect(parts.iter().map(|p| p.2), STATES)?,
         })
     }
 
@@ -3722,6 +3757,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(Aggregated {
             values: Values::Numbers(values),
             states,
+            reads_nan: Vec::new(),
         })
     }
 
@@ -3742,6 +3778,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(Aggregated {
             values: Values::Numbers(numbers),
             states: try_zeros(self.rows, STATES)?,
+            reads_nan: Vec::new(),
         })
     }
 
@@ -3814,6 +3851,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(Aggregated {
             values: Values::Numbers(ranks),
             states,
+            reads_nan: Vec::new(),
         })
     }
 
@@ -3902,7 +3940,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         // A group with a missing cell is missing, and one without, with a
         // `NaN`, a sum without a real value, such as `Inf` and `-Inf`, or a
         // mean of no numbers, is `NaN`.
+        let mut reads_nan = Vec::new();
         if marked {
+            reads_nan = try_collect((0..g).map(|k| part.nan(k)), STATES)?;
             for k in 0..g {
                 if states[k] != 0 {
                     values[k] = NA_NUMBER;
@@ -3924,6 +3964,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(Aggregated {
             values: Values::Numbers(values),
             states,
+            reads_nan,
         })
     }
 
@@ -5237,12 +5278,13 @@ impl CallValues {
         Aggregated {
             values: self.values,
             states: self.states,
+            reads_nan: Vec::new(),
         }
     }
 }
 
-/// The value and the state of a group whose cells are those of `x` at `rows`,
-/// for `gathered_of()`, gathered in `cells`: missing, with the state
+/// The value and the state of a group whose cells are those of `x` at `rows`, and whether
+/// one that it reads is `NaN`, for `gathered_of()`, gathered in `cells`: missing, with the state
 /// `MISSING`, where a cell is missing, unless `skip` leaves it out, and otherwise
 /// `NaN` where a cell is a `NaN` or the numbers are too few.
 fn gathered_value(
@@ -5252,7 +5294,7 @@ fn gathered_value(
     x: Cells<'_>,
     rows: impl ExactSizeIterator<Item = usize>,
     cells: &mut Vec<f64>,
-) -> Result<(f64, u8), MemoryRefusal> {
+) -> Result<(f64, u8, bool), MemoryRefusal> {
     cells.clear();
     try_grow(cells, rows.len(), STATES)?;
     let mut nan = false;
@@ -5260,7 +5302,7 @@ fn gathered_value(
         let v = x.at(r);
         if is_na_real(v) {
             if !skip {
-                return Ok((NA_NUMBER, MISSING));
+                return Ok((NA_NUMBER, MISSING, nan));
             }
         } else if v.is_nan() {
             nan = true;
@@ -5269,9 +5311,9 @@ fn gathered_value(
         }
     }
     if nan {
-        return Ok((f64::NAN, 0));
+        return Ok((f64::NAN, 0, true));
     }
-    Ok((gathered_of(op, p, cells), 0))
+    Ok((gathered_of(op, p, cells), 0, false))
 }
 
 /// The median, the quantile at `p`, the standard deviation, or the variance

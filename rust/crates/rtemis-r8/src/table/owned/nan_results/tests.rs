@@ -621,3 +621,76 @@ fn a_calculation_outside_a_table_names_its_operation() {
     let expected = "`y - y` is NaN in 1 of 2 items, in item 2: a calculation with an infinite value that has no result (`y` is -Inf).";
     assert!(all.starts_with(expected), "{all}");
 }
+
+/// A condition that is one comparison counts its rows in the evaluation that chooses them,
+/// and any other in a second one: both state the same rows and cause, in every block.
+#[test]
+fn a_condition_counts_the_same_rows_alone_and_beside_another() {
+    let n = 10_000;
+    let mut x: Vec<f64> = (0..n).map(|i| f64::from((i % 7) as u8) - 1.0).collect();
+    let nan = [5, 15, 16, 17, 4095, 4096, 4112, 8191, 9_983, 9_984, 9_999];
+    let missing = [4, 14, 31, 4097, 9_998];
+    nan.iter().for_each(|&i| x[i] = NAN);
+    (missing.iter()).for_each(|&i| x[i] = f64::from_bits(crate::abi::NA_DOUBLE_BITS));
+    let column = OwnedColumn::Double(x.into());
+    let mut metadata = TableMetadata::builder(1);
+    metadata.push(column.stored_type(), Default::default());
+    let names = Arc::new(ColumnNames::from_iter(["x"]));
+    let table = Table::new(n, names, vec![column], Arc::new(metadata.finish()));
+    let table = table.unwrap();
+    let filtered = |text: &str| {
+        let e = logic(text, ExprPlace::Filter);
+        let (made, notes) = table.filter(&e, &Settings::default()).unwrap();
+        let kept: Vec<u64> = match &made.columns()[0] {
+            OwnedColumn::Double(x) => x.iter().map(|x| x.to_bits()).collect(),
+            _ => unreachable!(),
+        };
+        (kept, messages(&notes))
+    };
+    for text in [
+        "x > 0.5",
+        "x != 0.5",
+        "0.5 >= x",
+        "x == x",
+        "x in [1.0, 2.0]",
+        "sqrt(x) > 0.5",
+        "x / x >= 1",
+        "x > mean(x, skip_missing = true)",
+        "(if x > 0 { 1.0 } else { 2.0 }) > 1.5",
+        "(if is_nan(x) { 1.0 } else { sqrt(x) }) > (if x > 0 { 1.0 } else { 0.0 })",
+        "(if x > 0 { x } else { sqrt(x) }) < 1.5",
+    ] {
+        let (kept, said) = filtered(text);
+        // The second operand is the first one again.
+        let (kept_beside, said_beside) = filtered(&format!("({text}) && ({text})"));
+        assert_eq!(kept, kept_beside, "{text}");
+        let places = |said: &[String]| -> Vec<String> {
+            let first = said.iter().filter_map(|m| m.lines().next());
+            let of = first.filter_map(|m| m.split_once("` compared NaN in "));
+            of.map(|(_, at)| at.to_string()).collect()
+        };
+        assert_eq!(places(&said), places(&said_beside), "{text}");
+        assert_eq!(places(&said).len(), 1, "{text}: {said:?}");
+    }
+}
+
+/// An aggregate of a column finds a `NaN` of the table as it reads the cells, and one of a
+/// calculation by the cause of each row: both state the same groups and causes.
+#[test]
+fn an_aggregate_of_a_column_states_what_that_of_a_calculation_does() {
+    for f in ["sum", "mean", "sd", "variance", "median"] {
+        for skip in ["", ", skip_missing = true"] {
+            for by in [&[][..], &["g"], &["a"], &["g", "a"]] {
+                for x in ["a", "b", "c"] {
+                    let column = summarized(&format!("{f}({x}{skip})"), by);
+                    let calculated = summarized(&format!("{f}({x} + 0{skip})"), by);
+                    let calculated: Vec<String> = calculated
+                        .iter()
+                        .map(|m| m.replace(&format!("{x} + 0"), x))
+                        .collect();
+                    assert_eq!(column, calculated, "{f} of {x} by {by:?}");
+                }
+            }
+        }
+    }
+}

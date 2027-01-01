@@ -71,6 +71,23 @@ pub(super) fn passes_nan_on(operands: &[Expr]) -> (bool, bool) {
     )
 }
 
+/// Whether `e` is a comparison whose operands hold none.
+fn is_one_comparison(e: &Expr) -> bool {
+    fn compares(op: &Op) -> bool {
+        use Op::{Eq, Ge, Gt, In, Le, Lt, Ne};
+        matches!(op, Eq | Ne | Lt | Le | Gt | Ge | In)
+    }
+    fn has_none(e: &Expr) -> bool {
+        match e {
+            // The value of an aggregate is known before the rows are evaluated.
+            Expr::Cell(_) | Expr::Lit(_) | Expr::Aggregate { .. } => true,
+            Expr::Op(op, xs) => !compares(op) && xs.iter().all(has_none),
+            _ => false,
+        }
+    }
+    matches!(e, Expr::Op(op, xs) if compares(op) && xs.iter().all(has_none))
+}
+
 /// Whether `test` holds for an operation of `e`, with the number of its operands, whose
 /// result reaches the value of `e`.
 fn has(e: &Expr, test: &dyn Fn(Op, usize) -> bool) -> bool {
@@ -475,17 +492,31 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(())
     }
 
-    /// [`Eval::compared_with_nan()`] of the condition `of` over the rows from `lo` whose
-    /// values are read, for a call that chooses rows.
+    /// [`Eval::compared_with_nan()`] of the condition `of` over the block `rows`, in whose
+    /// evaluation, the last one, a comparison met a `NaN`, for a call that chooses rows on
+    /// one thread. A condition that is one comparison counted the rows in that evaluation,
+    /// so that the first row alone is evaluated again, for its cause.
     pub(super) fn add_condition(
         &self,
         of: &Rows,
         rows: Range<usize>,
         places: &mut ComparedNan,
     ) -> Result<(), RowsNotEvaluated> {
+        let (count, first) = &self.last_met;
+        let (count, first) = (count.load(Ordering::Relaxed), first.load(Ordering::Relaxed));
+        let is_counted = of.when.is_none() && is_one_comparison(&of.invariant);
+        if is_counted && places.count > 0 {
+            places.count += count;
+            return Ok(());
+        }
+        let read = if is_counted { first..first + 1 } else { rows };
         self.with_mode(OnNan::Compares, || {
-            self.add_compared(&[&of.invariant], rows, &|_| true, places)
-        })
+            self.add_compared(&[&of.invariant], read, &|_| true, places)
+        })?;
+        if is_counted {
+            places.count = count;
+        }
+        Ok(())
     }
 
     /// The answers `made` of a comparison of `operands` in the rows from `lo`, which met a
@@ -503,6 +534,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
         if self.on_nan.get() != OnNan::Compares {
             self.compares_nan.store(true, Ordering::Relaxed);
+            self.last_met.0.store(met.len(), Ordering::Relaxed);
+            (self.last_met.1).store(lo + met[0] as usize, Ordering::Relaxed);
+            return Ok(made);
+        }
+        if !operands.iter().any(can_be_nan) {
+            for &i in met {
+                made[i as usize] = logical_of_state(NAN_STATE);
+            }
             return Ok(made);
         }
         let causes: Vec<Block<'_, '_>> = self.with_mode(OnNan::Traces, || {
@@ -659,7 +698,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         };
         let places: Vec<usize> = try_collect((lo..hi).map(place), STATES)?;
         let mut states = try_collect(places.iter().map(|&k| of.states[k]), STATES)?;
-        if places.iter().any(|&k| lacks(k)) {
+        // A `NaN` that a group reads of the table itself has no cause to find.
+        let can_have_cause = cells_given(e).into_iter().any(can_be_nan);
+        let is_of_table = |k: usize| !can_have_cause && of.reads_nan.get(k) == Some(&true);
+        if places.iter().any(|&k| lacks(k) && !is_of_table(k)) {
             let mut mark = |cause: &dyn Fn(usize) -> u8| {
                 for (i, s) in states
                     .iter_mut()
