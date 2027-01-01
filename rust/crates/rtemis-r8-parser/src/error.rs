@@ -249,6 +249,14 @@ pub enum ParseErrorKind {
         /// The operator's right operand.
         right: ParsedExpr,
     },
+    /// Arithmetic without parentheses beside `??`, as in `a ?? 0.0 + 1.0`.
+    CoalesceAmbiguous {
+        /// The arithmetic, `0.0 + 1.0`.
+        operand: ParsedExpr,
+        /// What the text can mean, the likelier reading first: `(a ?? 0.0) + 1.0` and
+        /// `a ?? (0.0 + 1.0)`.
+        readings: Vec<ParsedExpr>,
+    },
     /// An `if` without its final `else`.
     IfWithoutElse {
         /// Each condition and its value.
@@ -456,6 +464,7 @@ impl ParseErrorKind {
         "pipe_without_call",
         "pipeline_misplaced",
         "rule_call",
+        "rule_coalesce_ambiguous",
         "rule_comparison_chained",
         "rule_if_without_else",
         "rule_na_rm",
@@ -474,6 +483,7 @@ impl ParseErrorKind {
         match self {
             K::ComparisonChained { .. } => "rule_comparison_chained",
             K::NegationAmbiguous { .. } => "rule_negation_ambiguous",
+            K::CoalesceAmbiguous { .. } => "rule_coalesce_ambiguous",
             K::OperatorBeforePipe { .. } => "pipeline_misplaced",
             K::PipedNameWithoutCall { .. } => "pipe_without_call",
             K::IfWithoutElse { .. } => "rule_if_without_else",
@@ -604,6 +614,10 @@ mod tests {
             ("a |> p::f()", |k| *k == K::TypedCallArgumentPositional, "p::f(p = a)"),
             ("a |> val()", |k| *k == K::ValCall, "a |> abs()"),
             ("!a == b", |k| matches!(k, K::NegationAmbiguous { op: Operator::StrictEq, .. }), "!(a == b)"),
+            ("a ?? 0.0 + 1.0", |k| matches!(k, K::CoalesceAmbiguous { readings, .. } if readings.len() == 2), "(a ?? 0.0) + 1.0"),
+            ("a / b ?? 0.0", |k| matches!(k, K::CoalesceAmbiguous { readings, .. } if readings.len() == 2), "(a / b) ?? 0.0"),
+            ("a ?? 0.0 + b ?? 0.0", |k| matches!(k, K::CoalesceAmbiguous { readings, .. } if readings.len() == 1), "(a ?? 0.0) + (b ?? 0.0)"),
+            ("coalesce(a, b, 0.0)", |k| matches!(k, K::FunctionRenamed { op: Operator::Coalesce, args, .. } if args.len() == 2), "a ?? b ?? 0.0"),
             ("if a { b } else if c { d }", |k| matches!(k, K::IfWithoutElse { branches } if branches.len() == 2), "if a { b } else if c { d } else { e }"),
             ("val(x)", |k| *k == K::ValCall, "@x"),
             ("summ(x)", |k| matches!(k, K::FunctionUnknown { name } if &**name == "summ"), "sum(x)"),

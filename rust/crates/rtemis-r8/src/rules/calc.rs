@@ -3141,7 +3141,7 @@ fn in_zone(ty: FieldType, zone: &Option<Box<str>>) -> FieldType {
 }
 
 /// Adds the calls and the aggregates of `e` to `w`, each once: the compiler writes an
-/// operand of `coalesce()` and of `is_finite()` in several places. `is_met` marks those
+/// operand of `??` and of `is_finite()` in several places. `is_met` marks those
 /// added, by their places.
 fn work(e: &Expr, w: &mut ExprWork, is_met: &mut [bool]) {
     match e {

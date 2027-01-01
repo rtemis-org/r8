@@ -592,6 +592,43 @@ test_that("an operator of another count of operands than two prints as R's call 
   expect_false(identical(chain, r8_logic(quote(`&&`(a, b, c)))))
 })
 
+test_that("`??` takes what stands on each side, groups from the right, and prints as it reads", {
+  for (text in c(
+    "crp > 8 ?? FALSE",
+    "a ?? b ?? 0",
+    "(a ?? b) ?? c",
+    "(a / b) ?? -c",
+    "if (a ?? TRUE) (b ?? 1) else 0",
+    "any(v, .x > 1 ?? FALSE)",
+    "any(v, \\(x) (x > 1 ?? FALSE))"
+  )) {
+    e <- r8_logic(str2lang(text))
+    expect_identical(r8_rule_text(e), text, info = text)
+  }
+  expect_identical(
+    r8_logic(quote(a ?? b ?? c)),
+    r8_logic(quote(a ?? (b ?? c)))
+  )
+  refuses <- function(e, readings) {
+    expect_error(
+      r8_logic(e),
+      paste("must have parentheses; write", readings),
+      fixed = TRUE,
+      class = "r8_error_rule_coalesce_ambiguous"
+    )
+  }
+  refuses(quote(a ?? 0 + 1), "`(a ?? 0) + 1` or `a ?? (0 + 1)`.")
+  refuses(quote(a / b ?? 0), "`(a / b) ?? 0` or `a / (b ?? 0)`.")
+  refuses(quote(a ?? 0 + b ?? 0), "`(a ?? 0) + (b ?? 0)`.")
+  refuses(quote(a ?? (b + 1) * 2), "`(a ?? (b + 1)) * 2` or `a ?? ((b + 1) * 2)`.")
+  for (e in expression(a ? b, ?a)) {
+    expect_error(r8_logic(e), class = "r8_error_rule_operand_invalid")
+  }
+  for (e in expression(coalesce(a, b, 0), ifnull(a, b ?? 0), nvl(a, b ?? 0))) {
+    expect_error(r8_logic(e), "write `a ?? b ?? 0`", fixed = TRUE)
+  }
+})
+
 test_that("else if is the flat form of if, and a parenthesized if after else the nested one", {
   # The text holds the chain without braces; R's reader reads a brace of one
   # expression, as air writes the branches, as that expression.

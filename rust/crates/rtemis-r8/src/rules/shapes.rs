@@ -346,8 +346,8 @@ pub(crate) fn of_single_values(
 
 /// The call that gives what `op` of the single values of `args`, a call with
 /// `skip_missing`, means: `max([missing, 9], skip_missing = true)` for constants, which an
-/// array literal holds, `max(coalesce(.x, 2), 2)` for one value and a constant, and
-/// `coalesce(max(a, b), a, b)` for two values. `None` for more values.
+/// array literal holds, `max(.x ?? 2, 2)` for one value and a constant, and
+/// `max(a, b) ?? a ?? b` for two values. `None` for more values.
 fn leaving_out_missing(op: Operator, args: &[Logic]) -> Option<Phrase> {
     let [Logic::Call { args, .. }] = args else {
         return None;
@@ -362,7 +362,7 @@ fn leaving_out_missing(op: Operator, args: &[Logic]) -> Option<Phrase> {
             (true, _) if *a != Logic::Null => call(op, vec![a.clone(), known(b, a)]),
             (false, false) => {
                 let either = call(op, args.to_vec());
-                call(Operator::Coalesce, vec![either, a.clone(), b.clone()])
+                known(&either, &known(a, b))
             }
             _ => return None,
         };

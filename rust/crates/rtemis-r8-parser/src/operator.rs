@@ -197,8 +197,8 @@ operators! {
     NanToMissing = "nan_to_missing",
     /// `is_finite`: a number that is neither missing, `NaN`, nor infinite.
     IsFinite = "is_finite",
-    /// `coalesce`: the first of its operands that is not missing.
-    Coalesce = "coalesce",
+    /// `??`: its left operand, and its right one where the left one is missing.
+    Coalesce = "??",
     /// `in_bounds`: every position of a position or a vector of positions
     /// names one of a count of elements.
     InBounds = "in_bounds",

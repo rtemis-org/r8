@@ -452,10 +452,10 @@ r8> labs |> summarize({z: any(crp)})
     labs |> summarize({z: any(crp)})
                           ^^^^^^^^
   Suggestion: count the rows where a comparison of the column is true, with `count()`
-r8> labs |> set({z: coalesce(crp, "a")})
-`z` cannot be computed: `coalesce()` must give values of one type, not a number and a string. [expression_problems]
-    labs |> set({z: coalesce(crp, "a")})
-                    ^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: crp ?? "a"})
+`z` cannot be computed: `??` must give values of one type, not a number and a string. [expression_problems]
+    labs |> set({z: crp ?? "a"})
+                    ^^^^^^^^^^
 r8> labs |> select(-id, crp)
 `select()` must take its columns as one list, not `crp` apart. [call_arguments_unmatched]
     labs |> select(-id, crp)

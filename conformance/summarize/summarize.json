@@ -8737,7 +8737,7 @@
     },
     {
       "id": "element-wise-words",
-      "description": "`log10`, `log2`, `log1p`, `sign`, `trunc`, `is_finite`, and `coalesce` of each row: `log10` of `NaN` is `NaN`, a missing cell and `NaN` are not finite, and `coalesce` takes the next operand where one is missing, and keeps `NaN`.",
+      "description": "`log10`, `log2`, `log1p`, `sign`, `trunc`, `is_finite`, and `??` of each row: `log10` of `NaN` is `NaN`, a missing cell and `NaN` are not finite, and `??` takes its right operand where one is missing, and keeps `NaN`.",
       "op": "calc",
       "type": "ns::Readings",
       "input": {
@@ -8856,7 +8856,7 @@
           {
             "name": "k_or_v",
             "expr": {
-              "coalesce": [
+              "??": [
                 {
                   "val": [
                     "k"
@@ -12281,20 +12281,20 @@
     },
     {
       "id": "copied-aggregates-of-the-table",
-      "description": "`coalesce()` and `is_finite()` read their operand more than once: its aggregate is one value, and those before, between, and after it keep their own.",
+      "description": "`??` and `is_finite()` read their operand more than once: its aggregate is one value, and those before, between, and after it keep their own.",
       "op": "summarize",
       "type": "ns::Sizes",
       "input": {"$length": 5, "sex": ["F", "M", "F", "M", "F"], "weight": [60.0, 80.0, 62.0, 84.0, 70.0], "height": [1.5, 2.0, 1.75, 1.5, 2.0], "sbp": [null, 120.0, 130.0, null, null]},
       "options": {
         "entries": [
-          {"name": "before", "expr": {"+": [{"coalesce": [{"mean": [{"na_rm": [{"val": ["sbp"]}]}]}, 0.0]}, {"max": [{"val": ["weight"]}]}]}},
-          {"name": "between", "expr": {"-": [{"+": [{"min": [{"val": ["weight"]}]}, {"coalesce": [{"mean": [{"val": ["weight"]}]}, 0.0]}]}, {"max": [{"val": ["height"]}]}]}},
-          {"name": "after", "expr": {"+": [{"max": [{"val": ["weight"]}]}, {"coalesce": [{"sum": [{"val": ["weight"]}]}, 0.0]}]}},
-          {"name": "missing", "expr": {"+": [{"coalesce": [{"mean": [{"val": ["sbp"]}]}, 0.0]}, {"median": [{"val": ["weight"]}]}]}},
-          {"name": "chain", "expr": {"+": [{"coalesce": [{"max": [{"val": ["sbp"]}]}, {"min": [{"val": ["sbp"]}]}, {"sum": [{"val": ["height"]}]}]}, {"sum": [{"val": ["weight"]}]}]}},
+          {"name": "before", "expr": {"+": [{"??": [{"mean": [{"na_rm": [{"val": ["sbp"]}]}]}, 0.0]}, {"max": [{"val": ["weight"]}]}]}},
+          {"name": "between", "expr": {"-": [{"+": [{"min": [{"val": ["weight"]}]}, {"??": [{"mean": [{"val": ["weight"]}]}, 0.0]}]}, {"max": [{"val": ["height"]}]}]}},
+          {"name": "after", "expr": {"+": [{"max": [{"val": ["weight"]}]}, {"??": [{"sum": [{"val": ["weight"]}]}, 0.0]}]}},
+          {"name": "missing", "expr": {"+": [{"??": [{"mean": [{"val": ["sbp"]}]}, 0.0]}, {"median": [{"val": ["weight"]}]}]}},
+          {"name": "chain", "expr": {"+": [{"??": [{"max": [{"val": ["sbp"]}]}, {"??": [{"min": [{"val": ["sbp"]}]}, {"sum": [{"val": ["height"]}]}]}]}, {"sum": [{"val": ["weight"]}]}]}},
           {"name": "finite", "expr": {"if": [{"is_finite": [{"mean": [{"val": ["weight"]}]}]}, {"max": [{"val": ["height"]}]}, {"min": [{"val": ["height"]}]}]}},
           {"name": "not_finite", "expr": {"if": [{"is_finite": [{"/": [{"sum": [{"val": ["weight"]}]}, {"-": [{"n": []}, {"n": []}]}]}]}, {"mean": [{"val": ["height"]}]}, {"sum": [{"val": ["height"]}]}]}},
-          {"name": "both", "expr": {"+": [{"if": [{"is_finite": [{"min": [{"val": ["weight"]}]}]}, {"max": [{"val": ["weight"]}]}, 0.0]}, {"coalesce": [{"min": [{"val": ["weight"]}]}, 0.0]}]}}
+          {"name": "both", "expr": {"+": [{"if": [{"is_finite": [{"min": [{"val": ["weight"]}]}]}, {"max": [{"val": ["weight"]}]}, 0.0]}, {"??": [{"min": [{"val": ["weight"]}]}, 0.0]}]}}
         ]
       },
       "expect": {
@@ -12313,21 +12313,21 @@
     },
     {
       "id": "copied-aggregates-by-group",
-      "description": "The aggregates of the operands of `coalesce()` and `is_finite()`, and those beside them, in each group.",
+      "description": "The aggregates of the operands of `??` and `is_finite()`, and those beside them, in each group.",
       "op": "summarize",
       "type": "ns::Sizes",
       "input": {"$length": 5, "sex": ["F", "M", "F", "M", "F"], "weight": [60.0, 80.0, 62.0, 84.0, 70.0], "height": [1.5, 2.0, 1.75, 1.5, 2.0], "sbp": [null, 120.0, 130.0, null, null]},
       "options": {
         "by": ["sex"],
         "entries": [
-          {"name": "before", "expr": {"+": [{"coalesce": [{"mean": [{"na_rm": [{"val": ["sbp"]}]}]}, 0.0]}, {"max": [{"val": ["weight"]}]}]}},
-          {"name": "between", "expr": {"-": [{"+": [{"min": [{"val": ["weight"]}]}, {"coalesce": [{"mean": [{"val": ["weight"]}]}, 0.0]}]}, {"max": [{"val": ["height"]}]}]}},
-          {"name": "after", "expr": {"+": [{"max": [{"val": ["weight"]}]}, {"coalesce": [{"sum": [{"val": ["weight"]}]}, 0.0]}]}},
-          {"name": "missing", "expr": {"+": [{"coalesce": [{"mean": [{"val": ["sbp"]}]}, 0.0]}, {"median": [{"val": ["weight"]}]}]}},
-          {"name": "chain", "expr": {"+": [{"coalesce": [{"max": [{"val": ["sbp"]}]}, {"min": [{"val": ["sbp"]}]}, {"sum": [{"val": ["height"]}]}]}, {"sum": [{"val": ["weight"]}]}]}},
+          {"name": "before", "expr": {"+": [{"??": [{"mean": [{"na_rm": [{"val": ["sbp"]}]}]}, 0.0]}, {"max": [{"val": ["weight"]}]}]}},
+          {"name": "between", "expr": {"-": [{"+": [{"min": [{"val": ["weight"]}]}, {"??": [{"mean": [{"val": ["weight"]}]}, 0.0]}]}, {"max": [{"val": ["height"]}]}]}},
+          {"name": "after", "expr": {"+": [{"max": [{"val": ["weight"]}]}, {"??": [{"sum": [{"val": ["weight"]}]}, 0.0]}]}},
+          {"name": "missing", "expr": {"+": [{"??": [{"mean": [{"val": ["sbp"]}]}, 0.0]}, {"median": [{"val": ["weight"]}]}]}},
+          {"name": "chain", "expr": {"+": [{"??": [{"max": [{"val": ["sbp"]}]}, {"??": [{"min": [{"val": ["sbp"]}]}, {"sum": [{"val": ["height"]}]}]}]}, {"sum": [{"val": ["weight"]}]}]}},
           {"name": "finite", "expr": {"if": [{"is_finite": [{"mean": [{"val": ["weight"]}]}]}, {"max": [{"val": ["height"]}]}, {"min": [{"val": ["height"]}]}]}},
           {"name": "not_finite", "expr": {"if": [{"is_finite": [{"/": [{"sum": [{"val": ["weight"]}]}, {"-": [{"n": []}, {"n": []}]}]}]}, {"mean": [{"val": ["height"]}]}, {"sum": [{"val": ["height"]}]}]}},
-          {"name": "both", "expr": {"+": [{"if": [{"is_finite": [{"min": [{"val": ["weight"]}]}]}, {"max": [{"val": ["weight"]}]}, 0.0]}, {"coalesce": [{"min": [{"val": ["weight"]}]}, 0.0]}]}}
+          {"name": "both", "expr": {"+": [{"if": [{"is_finite": [{"min": [{"val": ["weight"]}]}]}, {"max": [{"val": ["weight"]}]}, 0.0]}, {"??": [{"min": [{"val": ["weight"]}]}, 0.0]}]}}
         ]
       },
       "expect": {

@@ -23,7 +23,9 @@ use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::spelling::{SPELLINGS, r_operator};
-use rtemis_r8::rules::{ClosureFault, Closures, ExprPlace, ReadFault, of_function, operand_counts};
+use rtemis_r8::rules::{
+    ClosureFault, Closures, ExprPlace, ReadFault, is_arithmetic, of_function, operand_counts,
+};
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
 
@@ -1164,8 +1166,8 @@ fn r8_logic(expr: Robj) -> extendr_api::Result<Robj> {
 /// The words of the dialect that R writes beside the spellings of
 /// [`SPELLINGS`]: R's `rule_word_names()` reads them, and [`in_dialect()`]
 /// reads a callee of one of them as the dialect's.
-const WORDS: [&str; 12] = [
-    "(", "{", "c", "if", "[[", "[", "$", "val", "each", "quote", ".r8_call", ".r8_each",
+const WORDS: [&str; 13] = [
+    "(", "{", "c", "if", "[[", "[", "$", "?", "val", "each", "quote", ".r8_call", ".r8_each",
 ];
 
 /// Whether `name` is a word of the dialect, a spelling of [`SPELLINGS`] or
@@ -1631,6 +1633,85 @@ fn closure_parts(x: SEXP) -> Option<Result<(String, SEXP), ClosureFault>> {
     Some(parts.ok_or(ClosureFault::Parameters))
 }
 
+/// The function of the call `x`, where it is a name, and the arguments.
+fn called_name(x: SEXP) -> Option<(String, Vec<SEXP>)> {
+    if sexptype(x) != SEXPTYPE::LANGSXP {
+        return None;
+    }
+    let head = unsafe { CAR(x) };
+    (sexptype(head) == SEXPTYPE::SYMSXP).then(|| (symbol_name(head), args(x)))
+}
+
+/// The operands of `a ?? b ?? c`, which R parses as `` `?`(`?`(a, `?`(b)), `?`(c)) ``, calls of
+/// its help operator; `None` for another expression.
+fn or_else_operands(x: SEXP) -> Option<Vec<SEXP>> {
+    let of_help = |x: SEXP| called_name(x).filter(|(f, _)| f == "?").map(|(_, a)| a);
+    let (mut operands, mut first) = (Vec::new(), x);
+    while let Some(a) = of_help(first) {
+        let [before, after] = a[..] else { return None };
+        let [after] = of_help(after)?[..] else {
+            return None;
+        };
+        operands.push(after);
+        first = before;
+    }
+    operands.push(first);
+    operands.reverse();
+    (operands.len() > 1).then_some(operands)
+}
+
+/// The two operands of `x`, arithmetic without parentheses, and its operator.
+fn bare_arithmetic(x: SEXP) -> Option<(Operator, [SEXP; 2])> {
+    let (f, a) = called_name(x)?;
+    let op = r_operator(&f).filter(|op| is_arithmetic(*op) || *op == Operator::FloorDiv)?;
+    Some((op, a.try_into().ok()?))
+}
+
+/// `a ?? b` of `operands`, from the right. Arithmetic without parentheses is refused, with
+/// what it can mean: `a ?? 0 + 1` is `(a ?? 0) + 1` or `a ?? (0 + 1)`.
+fn or_else(operands: &[SEXP], within: &mut Closures) -> Built<Logic> {
+    let mut read = Vec::with_capacity(operands.len());
+    for &x in operands {
+        read.push(expression(x, within)?);
+    }
+    let is_bare = |x: &SEXP| bare_arithmetic(*x).is_some();
+    let Some(at) = operands.iter().position(is_bare) else {
+        return Ok(build::or_else(read));
+    };
+    let (before, after) = (read[..at].to_vec(), read[at + 1..].to_vec());
+    let expr = deparse(operands[at]);
+    // `??` takes the values next to it, where one operand alone is arithmetic.
+    let tight = match operands[at + 1..].iter().any(is_bare) {
+        true => None,
+        false => Some(joined(operands[at], &before, &after, within)?),
+    };
+    let last = operands.len() - 1;
+    let is_between = (1..last).any(|i| is_bare(&operands[i]));
+    let loose = (!is_between).then(|| build::or_else(read));
+    let readings = if at == 0 {
+        [loose, tight]
+    } else {
+        [tight, loose]
+    };
+    let text = |x: Logic| rtemis_r8::rules::text::text_in(&x, &RSyntax);
+    let readings = readings.into_iter().flatten().map(text).collect();
+    Err(BuildError::CoalesceAmbiguous { expr, readings })
+}
+
+/// `x`, arithmetic, whose first value takes `before` and whose last one takes `after` by
+/// `??`.
+fn joined(x: SEXP, before: &[Logic], after: &[Logic], within: &mut Closures) -> Built<Logic> {
+    if let Some((op, [a, b])) = bare_arithmetic(x) {
+        let sides = vec![
+            joined(a, before, &[], within)?,
+            joined(b, &[], after, within)?,
+        ];
+        return Ok(build::call(op, sides));
+    }
+    let own = expression(x, within)?;
+    Ok(build::or_else([before, &[own], after].concat()))
+}
+
 /// The dialect expression of an R expression of a rule.
 pub(crate) fn logic(x: SEXP) -> Built<Logic> {
     expression(x, &mut Closures::default())
@@ -1727,6 +1808,10 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
                 },
             ),
             _ => Err(BuildError::VariantName),
+        },
+        "?" => match or_else_operands(x) {
+            Some(operands) => or_else(&operands, within),
+            None => Err(BuildError::RuleOperand { expr: deparse(x) }),
         },
         "[[" | "[" => Err(BuildError::RuleIndex { expr: deparse(x) }),
         "function" => Err(closure_refused(ClosureFault::Misplaced(ExprPlace::Rule))),

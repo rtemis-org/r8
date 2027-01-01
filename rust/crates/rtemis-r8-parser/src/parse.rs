@@ -17,10 +17,14 @@ use crate::expr::{ParsedExpr, ParsedExprKind};
 use crate::lex::{Mode, Parse, SourceSpan, Token, lex};
 use crate::name::{check_name, is_column_name, is_foreign_missing, is_identifier};
 use crate::spelling::{
-    ArgumentOrder, R8_COMPARISON, R8_INFIX, R8_PREFIX, foreign_function, foreign_replacement,
-    is_na_rm_allowed, is_variadic, named_arguments, operand_names, r8_function, renamed_function,
+    ArgumentOrder, R8_COALESCE, R8_COMPARISON, R8_INFIX, R8_PREFIX, foreign_function,
+    foreign_replacement, is_arithmetic, is_na_rm_allowed, is_variadic, named_arguments,
+    operand_names, r8_function, renamed_function,
 };
 use crate::{INTEGER_MIN, MAX_EXPRESSION_DEPTH, Operator};
+
+/// The precedence of `??` while [`Tokens::coalesce_first`]: above every other one.
+const COALESCE_FIRST: u8 = 9;
 
 /// The keys of `each()` after its names, in the order of the IR's pairs.
 const EACH_KEYS: &[&str] = &[
@@ -131,6 +135,9 @@ pub struct Tokens {
     /// The parameters of the closures around the position, the nearest last.
     parameters: Vec<String>,
     around: Around,
+    /// Whether `??` takes its operands before every other operator, for the other reading
+    /// of a text that is refused.
+    coalesce_first: bool,
 }
 
 /// The expression around the position up to its bracket, its comma, or its end, which
@@ -159,6 +166,7 @@ impl Tokens {
                 has_operator: false,
                 ends_at_pipe: false,
             },
+            coalesce_first: false,
         })
     }
 
@@ -341,7 +349,7 @@ impl Tokens {
 
     fn expr(&mut self, min: u8) -> Parse<Built> {
         self.recurse(self.peek().1)?;
-        let start = self.peek().1;
+        let (begin, start) = (self.pos, self.peek().1);
         // `!x` without parentheses, until an operator takes it as its left
         // operand.
         let mut negation = self.peek().0.is("!");
@@ -364,22 +372,22 @@ impl Tokens {
             let Some(&(_, op, prec)) = R8_INFIX.iter().find(|(s, ..)| tok.is(s)) else {
                 break;
             };
+            let prec = match op {
+                Operator::Coalesce if self.coalesce_first => COALESCE_FIRST,
+                _ => prec,
+            };
             if prec < min {
                 break;
+            }
+            if op == Operator::Coalesce {
+                left = self.coalesced(left, prec, begin)?;
+                continue;
             }
             self.next();
             self.around.has_operator = true;
             // R's `%/%`, whose first `%` is r8's operator.
             if op == Operator::FloorMod && self.peek().0.is("/") && self.peek_second().is("%") {
-                self.next();
-                let (_, end) = self.next();
-                let right = self.expr(prec + 1)?;
-                let kind = K::FunctionRenamed {
-                    name: "%/%".into(),
-                    op: Operator::FloorDiv,
-                    args: vec![left.0, right.0],
-                };
-                return Err(refuse(kind, at.to(end)));
+                return Err(self.floor_division(left, prec, at));
             }
             let right = self.expr(if op == Operator::Pow { prec } else { prec + 1 })?;
             if negation && (R8_COMPARISON..R8_PREFIX).contains(&prec) {
@@ -403,21 +411,102 @@ impl Tokens {
                 .find(|(s, _, p)| *p == R8_COMPARISON && next.is(s))
                 && compared
             {
-                let first = left.0;
-                self.next();
-                let last = self.expr(R8_COMPARISON + 1).ok().map(|x| x.0);
-                return Err(refuse(
-                    K::ComparisonChained {
-                        first,
-                        next_op,
-                        last,
-                    },
-                    next_at,
-                ));
+                return Err(self.comparison_chained(left, next_op, next_at));
             }
         }
         self.recursion -= 1;
         Ok(left)
+    }
+
+    /// The refusal of R's `%/%`, whose first `%`, at `at`, stands before the position, after
+    /// `left`.
+    fn floor_division(&mut self, left: Built, prec: u8, at: SourceSpan) -> ParseError {
+        self.next();
+        let (_, end) = self.next();
+        let right = match self.expr(prec + 1) {
+            Ok(right) => right,
+            Err(e) => return e,
+        };
+        let kind = K::FunctionRenamed {
+            name: "%/%".into(),
+            op: Operator::FloorDiv,
+            args: vec![left.0, right.0],
+        };
+        refuse(kind, at.to(end))
+    }
+
+    /// The refusal of the comparison `next_op`, at `at` and at the position, after the
+    /// comparison `first`.
+    fn comparison_chained(
+        &mut self,
+        first: Built,
+        next_op: Operator,
+        at: SourceSpan,
+    ) -> ParseError {
+        self.next();
+        let last = self.expr(R8_COMPARISON + 1).ok().map(|x| x.0);
+        let first = first.0;
+        refuse(
+            K::ComparisonChained {
+                first,
+                next_op,
+                last,
+            },
+            at,
+        )
+    }
+
+    /// `??` at the position and the operands after it, each of operators tighter than
+    /// `prec`, with `first`, the operand before it, whose first token is at `begin`:
+    /// `a ?? b ?? c` is `a ?? (b ?? c)`. Arithmetic without parentheses is refused, with
+    /// both of its readings, and with one where it stands between two `??`.
+    fn coalesced(&mut self, first: Built, prec: u8, begin: usize) -> Parse<Built> {
+        // Arithmetic in parentheses begins after the first of its tokens.
+        let is_bare = |at: SourceSpan, x: &Built| {
+            matches!(x.0.kind(), ParsedExprKind::Call { op, args }
+                if args.len() == 2 && is_arithmetic(*op) && x.0.span().start == at.start)
+        };
+        self.around.has_operator = true;
+        let first_token = |t: &Tokens, at: usize| match t.toks[at] {
+            (Token::LineEnd, _) => t.toks[at + 1].1,
+            (_, place) => place,
+        };
+        let start = first_token(self, begin);
+        let mut ambiguous = is_bare(start, &first).then(|| first.0.clone());
+        let (is_first, mut is_between) = (ambiguous.is_some(), false);
+        let mut operands = vec![(start, first)];
+        while self.peek().0.is("??") {
+            self.next();
+            let at = first_token(self, self.pos);
+            let operand = self.expr(prec + 1)?;
+            if is_bare(at, &operand) {
+                is_between |= self.peek().0.is("??");
+                ambiguous.get_or_insert_with(|| operand.0.clone());
+            }
+            operands.push((at, operand));
+        }
+        let end = self.previous_end();
+        let (_, mut whole) = operands.pop().expect("an operand after `??`");
+        while let Some((at, x)) = operands.pop() {
+            whole = self.node(Operator::Coalesce, vec![x, whole], at.to(end), at.to(end))?;
+        }
+        let Some(operand) = ambiguous.filter(|_| !self.coalesce_first) else {
+            return Ok(whole);
+        };
+        self.pos = begin;
+        self.coalesce_first = true;
+        self.around.has_operator = false;
+        let tight = self.expr(R8_COALESCE).ok().map(|x| x.0);
+        self.coalesce_first = false;
+        let loose = (!is_between).then_some(whole.0);
+        let readings = if is_first {
+            [loose, tight]
+        } else {
+            [tight, loose]
+        };
+        let readings = readings.into_iter().flatten().collect();
+        let kind = K::CoalesceAmbiguous { operand, readings };
+        Err(refuse(kind, start.to(end)))
     }
 
     /// `|>` and the call after it, whose first argument is `value`, which begins at
@@ -1298,6 +1387,9 @@ fn translated(
             Some(_) => return (op, Vec::new()),
         }
     }
+    if op == Operator::Coalesce {
+        return (op, nested(out));
+    }
     match order {
         // A further argument of `if_else()` is the value where the condition is missing.
         ArgumentOrder::Same if op == Operator::If && out.len() != 3 => out.clear(),
@@ -1328,6 +1420,19 @@ fn translated(
     }
     let skips = skips.map(|at| (at, ParsedExpr::new(ParsedExprKind::Bool(true), at)));
     (op, skipping(out, skips.as_ref()))
+}
+
+/// The two operands of `??` that give the first of `values` that is not missing, as
+/// `coalesce(a, b, c)` does: `a` and `b ?? c`. None for fewer than two values.
+fn nested(mut values: Vec<ParsedExpr>) -> Vec<ParsedExpr> {
+    while values.len() > 2
+        && let (Some(last), Some(before)) = (values.pop(), values.pop())
+    {
+        let span = before.span().to(last.span());
+        let (op, args) = (Operator::Coalesce, [before, last].into());
+        values.push(ParsedExpr::new(ParsedExprKind::Call { op, args }, span));
+    }
+    if values.len() < 2 { Vec::new() } else { values }
 }
 
 /// The element of the nearest closure without a parameter.

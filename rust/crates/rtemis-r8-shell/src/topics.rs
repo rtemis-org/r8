@@ -149,6 +149,7 @@ pub fn page_address(name: &str) -> &str {
         "&&" => "and",
         "||" => "or",
         "!" => "not",
+        "??" => "or-else",
         "|>" => "pipe",
         "@" => "session-value",
         word => word,
@@ -389,7 +390,7 @@ const ARITHMETIC: &str = "Two integers give an integer, and any other pair a dou
 /// What a comparison of order takes.
 const ORDER: &str = "Numbers, dates, and date-times, where one before another is less. Where either is missing, it gives `missing`, and `filter()` leaves the row out.";
 
-const OF_OPERATORS: [Topic; 23] = [
+const OF_OPERATORS: [Topic; 24] = [
     operator(["|>", "x |> f()"], "gives the value before it to the function after it", "What the function gives: `labs |> sort(crp)` is `sort(labs, crp)`. The value is the first argument, or `data` of a chart.", None, &["labs |> filter(crp > 10) |> sort(crp)", "labs |> filter(crp |> log() > 1)"]),
     operator(["@", "@name"], "reads a value of the session inside a calculation", "The value of that name. A name without `@` is a column.", None, &["limit = 10", "labs |> filter(crp > @limit)"]),
     operator(["const", "const name = value"], "gives a name a value that no other line of a script changes", "The name stands for its value, as after `name = value`. A script holds one definition of it. At the prompt and in a notebook another `const` gives it a new value, and r8 then names the results that were made with the earlier one. The same line again, over the same values, changes nothing.", None, &["const min_age = 18\nadults = labs |>\n  filter(age >= @min_age)"]),
@@ -411,6 +412,7 @@ const OF_OPERATORS: [Topic; 23] = [
     operator(["&&", "x && y"], "tells whether both conditions are true", "`false` where one is `false`, also beside a missing one. Otherwise, where either is missing, it gives `missing`.", LOGICAL, &["labs |> filter(crp > 10 && age >= 18)"]),
     operator(["||", "x || y"], "tells whether at least one of two conditions is true", "`true` where one is `true`, also beside a missing one. Otherwise, where either is missing, it gives `missing`. `&&` binds first.", LOGICAL, &["labs |> filter(crp > 10 || is_missing(crp))"]),
     operator(["!", "!x"], "tells whether a condition is false", "Where the condition is missing, it gives `missing`. It binds before a comparison: `!(crp > 10)` takes parentheses.", LOGICAL, &["labs |> filter(!is_missing(crp))"]),
+    operator(["??", "x ?? y"], "gives the first value, and the second where the first is missing", "Two values of one type; an integer and a double give a double, and a categorical column gives strings. `x ?? y ?? 0` tries each in turn. It takes all that stands on each side: `crp > 10 ?? false` is `(crp > 10) ?? false`. Arithmetic beside it takes parentheses, `(crp ?? 0) + 1`. `NaN` is a number and stays: `nan_to_missing()` makes it `missing`.", None, &["labs |> set({filled: crp ?? mean(crp, skip_missing = true)})", "labs |> filter(crp > 10 ?? false)"]),
     topic("missing", "stands for a value that is absent", "It takes the type of its column, or of the values that a calculation gives in other rows. An empty cell of a file is missing, and `is_missing()` finds it. A calculation with a missing value gives `missing`, and `filter()` leaves out a row whose condition is missing.")
         .examples(&[
             "labs |> set({crp: if crp > 100 { missing } else { crp }})",
@@ -442,6 +444,10 @@ mod tests {
             ("false && missing", "false"),
             ("true && missing", "missing"),
             ("true || false && false", "true"),
+            ("missing ?? missing ?? 0", "0"),
+            ("true && missing ?? false", "false"),
+            ("(missing ?? 1) + 1.5", "2.5"),
+            ("is_nan(NaN ?? 1.0)", "true"),
             ("if false { 1 } else if true { 2 } else { 3 }", "2"),
         ] {
             let mut printed = Transcript::default();

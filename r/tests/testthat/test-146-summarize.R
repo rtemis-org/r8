@@ -474,7 +474,7 @@ test_that("the element-wise words agree with R", {
       sg = calc(sign(age - 60L)),
       tr = calc(trunc(height * 3)),
       fin = calc(is.finite(sbp)),
-      co = calc(coalesce(sbp, 120))
+      co = calc(sbp ?? 120)
     )
   )
   expect_equal(y$lg, log10(weight))

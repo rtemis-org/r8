@@ -297,6 +297,13 @@ pub enum BuildError {
         /// The comparison, as the host writes it.
         expr: String,
     },
+    /// Arithmetic without parentheses beside `??`.
+    CoalesceAmbiguous {
+        /// The arithmetic, as the host writes it.
+        expr: String,
+        /// What the expression can mean, each as the host writes it, the likelier first.
+        readings: Vec<String>,
+    },
     /// An `na.rm` that R's reader of rules refuses (`rule_na_rm`).
     NaRm {
         /// The function whose call holds `na.rm`, or `na_rm`.
@@ -498,7 +505,7 @@ impl Message for BuildError {
                     .collect();
                 format!(
                     "`{name}()` is not a function of R8 rules{nearest}. Rules use comparisons, \
-                     arithmetic, logical operators, %in%, if, {}, NA, val() for a constant from R, \
+                     arithmetic, logical operators, %in%, ??, if, {}, NA, val() for a constant from R, \
                      and, in calc(), each().",
                     functions.join(", ")
                 )
@@ -540,6 +547,16 @@ impl Message for BuildError {
                     |test| format!("write `{test}`")
                 )
             ),
+            BuildError::CoalesceAmbiguous { expr, readings } => {
+                let readings: Vec<String> = readings
+                    .iter()
+                    .map(|x| crate::message::in_backticks(x))
+                    .collect();
+                format!(
+                    "`{expr}` beside `??` must have parentheses; write {}.",
+                    readings.join(" or ")
+                )
+            }
             BuildError::NaRm {
                 rule_function: f,
                 mistake: NaRmMistake::NotLogical,
@@ -671,7 +688,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 53] = [
+    pub const CODES: [&'static str; 54] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -713,6 +730,7 @@ impl BuildError {
         "elementwise_condition_missing",
         "rule_compares_na",
         "rule_compares_nan",
+        "rule_coalesce_ambiguous",
         "rule_na_rm",
         "unknown_rule_argument",
         "default_not_value",
@@ -772,6 +790,7 @@ impl BuildError {
             BuildError::ElementwiseConditionMissing { .. } => "elementwise_condition_missing",
             BuildError::MissingComparison { .. } => "rule_compares_na",
             BuildError::NanComparison { .. } => "rule_compares_nan",
+            BuildError::CoalesceAmbiguous { .. } => "rule_coalesce_ambiguous",
             BuildError::NaRm { .. } => "rule_na_rm",
             BuildError::RuleArgument { .. } => "unknown_rule_argument",
             BuildError::DefaultNotValue => "default_not_value",
@@ -1346,6 +1365,16 @@ pub fn holds_nan(x: &Logic) -> bool {
     }
 }
 
+/// The first of `operands` that is not missing, `a ?? b ?? c`, which groups from the
+/// right; one operand is itself.
+pub fn or_else(mut operands: Vec<Logic>) -> Logic {
+    let last = operands.pop().unwrap_or(Logic::Null);
+    let before = operands.into_iter().rev();
+    before.fold(last, |after, x| {
+        call(super::Operator::Coalesce, vec![x, after])
+    })
+}
+
 /// An array literal of a rule, `c(...)`, whose items are constants.
 pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
     if items.iter().any(is_missing_constant) {
@@ -1478,6 +1507,9 @@ pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
             return None;
         };
         *to = Logic::String(rtemis_r8_parser::foreign_replacement(of, text)?.into());
+    }
+    if op == O::Coalesce {
+        return (operands.len() > 1).then(|| or_else(operands));
     }
     match (op, operands.as_slice()) {
         // A date as every comparison and calculation takes it.
@@ -1784,6 +1816,10 @@ mod tests {
                 form: None,
             },
             BuildError::MissingComparison { expr: text() },
+            BuildError::CoalesceAmbiguous {
+                expr: text(),
+                readings: vec![text()],
+            },
             BuildError::NanComparison { expr: text() },
             BuildError::NaRm {
                 rule_function: text(),

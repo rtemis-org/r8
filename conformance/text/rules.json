@@ -799,7 +799,7 @@
                 }]
               },
               {
-                "coalesce": [
+                "??": [
                   {
                     "val": [
                       "z"
@@ -813,8 +813,157 @@
         ]
       },
       "expect": {
-        "text": "variance(x) > quantile(x, 0.9, skip_missing = true) && is_finite(y) && n_distinct(g, skip_missing = true) < coalesce(z, 0.0)",
-        "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_distinct(g, na.rm = TRUE) < coalesce(z, 0)"
+        "text": "variance(x) > quantile(x, 0.9, skip_missing = true) && is_finite(y) && n_distinct(g, skip_missing = true) < (z ?? 0.0)",
+        "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_distinct(g, na.rm = TRUE) < (z ?? 0)"
+      }
+    },
+    {
+      "id": "or-else-of-a-condition",
+      "description": "`??` takes the whole condition before it.",
+      "op": "text",
+      "input": {
+        "??": [
+          {
+            ">": [
+              {
+                "val": [
+                  "crp"
+                ]
+              },
+              8
+            ]
+          },
+          false
+        ]
+      },
+      "expect": {
+        "text": "crp > 8.0 ?? false",
+        "r": "crp > 8 ?? FALSE"
+      }
+    },
+    {
+      "id": "or-else-in-a-chain",
+      "description": "`??` groups from the right.",
+      "op": "text",
+      "input": {
+        "??": [
+          {
+            "??": [
+              {
+                "val": [
+                  "a"
+                ]
+              },
+              {
+                "val": [
+                  "b"
+                ]
+              }
+            ]
+          },
+          {
+            "??": [
+              {
+                "val": [
+                  "c"
+                ]
+              },
+              {
+                "val": [
+                  "d"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "(a ?? b) ?? c ?? d",
+        "r": "(a ?? b) ?? c ?? d"
+      }
+    },
+    {
+      "id": "or-else-beside-arithmetic",
+      "description": "Arithmetic and `??` beside each other take parentheses.",
+      "op": "text",
+      "input": {
+        "+": [
+          {
+            "??": [
+              {
+                "/": [
+                  {
+                    "val": [
+                      "a"
+                    ]
+                  },
+                  {
+                    "val": [
+                      "b"
+                    ]
+                  }
+                ]
+              },
+              0
+            ]
+          },
+          {
+            "??": [
+              {
+                "val": [
+                  "c"
+                ]
+              },
+              {
+                "-": [
+                  {
+                    "val": [
+                      "d"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "((a / b) ?? 0.0) + (c ?? -d)",
+        "r": "((a / b) ?? 0) + (c ?? -d)"
+      }
+    },
+    {
+      "id": "or-else-in-a-function-of-an-item",
+      "description": "In R, `??` takes parentheses as the body of a function and as a value of an `if`, which both end before it.",
+      "op": "text",
+      "input": {
+        "if": [
+          {
+            "??": [
+              {
+                "val": [
+                  "a"
+                ]
+              },
+              true
+            ]
+          },
+          {
+            "??": [
+              {
+                "val": [
+                  "b"
+                ]
+              },
+              1
+            ]
+          },
+          0
+        ]
+      },
+      "expect": {
+        "text": "if a ?? true { b ?? 1.0 } else { 0.0 }",
+        "r": "if (a ?? TRUE) (b ?? 1) else 0"
       }
     },
     {

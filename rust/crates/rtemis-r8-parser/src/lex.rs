@@ -92,8 +92,8 @@ impl Token {
 
 /// The operators and brackets, each before its prefixes.
 const PUNCT: &[&str] = &[
-    "==", "!=", "<=", ">=", "&&", "||", "::", "<", ">", "+", "-", "*", "/", "%", "^", "!", "=",
-    "(", ")", "[", "]", "{", "}", ",", ".", "@", "|>",
+    "==", "!=", "<=", ">=", "&&", "||", "??", "::", "<", ">", "+", "-", "*", "/", "%", "^", "!",
+    "=", "(", ")", "[", "]", "{", "}", ",", ".", "@", "|>",
 ];
 
 /// The operators and brackets that statements add, tried after [`PUNCT`], so

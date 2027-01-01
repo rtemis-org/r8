@@ -9,7 +9,7 @@ use Operator as O;
 /// `(calculation, why it has no value) -> calculation`: `e` with the condition of the
 /// fault before the operation that has it. The condition stands before the whole
 /// calculation, or within the nearest operation that reads missing values in its own way,
-/// such as an aggregate, `coalesce()`, and a branch of `if`. `None` for a cause that no
+/// such as an aggregate, `??`, and a branch of `if`. `None` for a cause that no
 /// comparison states, and where no operation of `e`, or more than one, can have the fault.
 pub(crate) fn guarded(e: &Logic, cause: Undefined) -> Option<Logic> {
     let mut faults = Vec::new();
@@ -200,9 +200,9 @@ mod tests {
                 "mean(if crp == 0 && age == 0 { missing } else { crp / age }, skip_missing = true)",
             ),
             (
-                "coalesce(crp / age, 0)",
+                "(crp / age) ?? 0",
                 U::DivisionByZero,
-                "coalesce(if crp == 0 && age == 0 { missing } else { crp / age }, 0)",
+                "(if crp == 0 && age == 0 { missing } else { crp / age }) ?? 0",
             ),
             (
                 "log(crp) * 2",

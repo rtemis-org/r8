@@ -549,6 +549,23 @@ impl<C: crate::ir::Column> RowScope for &[C] {
     }
 }
 
+impl Expr {
+    /// `a ?? b`: `if (!is.na(a)) a else b`, which [`Expr::as_or_else`] reads back.
+    fn or_else(a: Expr, b: Expr) -> Expr {
+        let is_known = Expr::Op(Op::Not, vec![Expr::IsNa(Box::new(a.clone()))]);
+        Expr::If(vec![is_known, a, b])
+    }
+
+    /// The operands of `a ?? b`, and `None` for another expression.
+    pub(crate) fn as_or_else(&self) -> Option<(&Expr, &Expr)> {
+        let Expr::If(xs) = self else { return None };
+        let [Expr::Op(Op::Not, test), a, b] = &xs[..] else {
+            return None;
+        };
+        matches!(&test[..], [Expr::IsNa(x)] if **x == *a).then_some((a, b))
+    }
+}
+
 /// A compiled expression.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
@@ -1348,9 +1365,8 @@ pub fn operand_counts(op: Operator) -> Option<std::ops::RangeInclusive<usize>> {
         O::N | O::RowNumber => 0..=0,
         O::Count | O::Rank | O::IsNa | O::IsNan | O::IsFinite | O::IsNull | O::Levels => 1..=1,
         O::And | O::Or => 1..=usize::MAX,
-        O::Coalesce => 2..=usize::MAX,
         O::Cor => 2..=3,
-        O::IsVariant | O::InBounds | O::Disjoint | O::All | O::Any => 2..=2,
+        O::Coalesce | O::IsVariant | O::InBounds | O::Disjoint | O::All | O::Any => 2..=2,
         O::Map | O::Filter => 2..=2,
         O::Range => 1..=1,
         _ => return None,
@@ -1601,7 +1617,7 @@ impl Compiler<'_> {
         }
     }
 
-    /// The type of the values of `op`, `if` or `coalesce()`, of the types `a`, the values before,
+    /// The type of the values of `op`, `if` or `??`, of the types `a`, the values before,
     /// and `b`: one type, a number of one unit, exact where both are, and a
     /// string of a factor's label and a string; another pair is refused.
     fn one_value_type(&mut self, op: Operator, a: &Ty, b: &Ty, path: &str) -> Ty {
@@ -3490,16 +3506,10 @@ impl Compiler<'_> {
                         );
                     }
                 }
-                // `coalesce(a, b, c)`: `if (!is.na(a)) a else if (!is.na(b)) b else c`.
-                let mut es: Vec<Expr> = parts.into_iter().map(|(e, _)| e).collect();
-                let last = es.pop().expect("two operands or more");
-                let mut branches = Vec::with_capacity(2 * es.len() + 1);
-                for e in es {
-                    branches.push(Expr::Op(Op::Not, vec![Expr::IsNa(Box::new(e.clone()))]));
-                    branches.push(e);
-                }
-                branches.push(last);
-                return (Expr::If(branches), result);
+                let mut parts = parts.into_iter().map(|(e, _)| e);
+                let (a, b) = (parts.next(), parts.next());
+                let (a, b) = a.zip(b).expect("two operands");
+                return (Expr::or_else(a, b), result);
             }
             Operator::LooseEq | Operator::LooseNe => {
                 let strict = if operator == Operator::LooseEq {

@@ -47,8 +47,8 @@ r8> map(x, max(.x, 2, skip_missing = true))
 `max()` must take an array to leave out missing values, not single values alone. [rule_na_rm]
     map(x, max(.x, 2, skip_missing = true))
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: write `max(coalesce(.x, 2), 2)`
-r8> map(x, max(coalesce(.x, 2), 2))
+  Suggestion: write `max(.x ?? 2, 2)`
+r8> map(x, max(.x ?? 2, 2))
 [2, 2, 5]
 r8> any(x, is_missing)
 true

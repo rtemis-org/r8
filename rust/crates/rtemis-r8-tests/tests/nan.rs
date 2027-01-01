@@ -146,7 +146,7 @@ fn number(r: &mut Random, depth: usize, kernel: bool, grouped: bool) -> String {
             of(r)
         ),
         14 => format!("nan_to_missing({})", of(r)),
-        15 => format!("coalesce({}, {})", of(r), of(r)),
+        15 => format!("(({}) ?? ({}))", of(r), of(r)),
         16 => format!("{}({}, {})", r.of(&["pmin", "pmax"]), of(r), of(r)),
         _ => {
             let condition = logical(r, depth - 1, grouped);

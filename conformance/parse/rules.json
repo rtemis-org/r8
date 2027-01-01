@@ -747,6 +747,160 @@
       }
     },
     {
+      "id": "or-else-after-every-operator",
+      "description": "`??` takes all that stands on each side of it.",
+      "op": "parse",
+      "input": {
+        "text": "age > 50 || crp > 8 ?? false"
+      },
+      "expect": {
+        "ir": {
+          "??": [
+            {
+              "or": [
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    },
+                    {
+                      "$integer": 50
+                    }
+                  ]
+                },
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "crp"
+                      ]
+                    },
+                    {
+                      "$integer": 8
+                    }
+                  ]
+                }
+              ]
+            },
+            false
+          ]
+        }
+      }
+    },
+    {
+      "id": "or-else-groups-from-the-right",
+      "description": "`a ?? b ?? c` is `a ?? (b ?? c)`.",
+      "op": "parse",
+      "input": {
+        "text": "a ?? b ?? 0.0"
+      },
+      "expect": {
+        "ir": {
+          "??": [
+            {
+              "val": [
+                "a"
+              ]
+            },
+            {
+              "??": [
+                {
+                  "val": [
+                    "b"
+                  ]
+                },
+                0.0
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "or-else-beside-arithmetic",
+      "description": "Arithmetic without parentheses beside `??` is refused.",
+      "op": "parse",
+      "input": {
+        "text": "dose ?? 0.0 + 1.0"
+      },
+      "expect": {
+        "code": "rule_coalesce_ambiguous",
+        "at": [
+          0,
+          17
+        ]
+      }
+    },
+    {
+      "id": "or-else-after-arithmetic",
+      "description": "So it is on the left.",
+      "op": "parse",
+      "input": {
+        "text": "a / b ?? 0.0"
+      },
+      "expect": {
+        "code": "rule_coalesce_ambiguous",
+        "at": [
+          0,
+          12
+        ]
+      }
+    },
+    {
+      "id": "or-else-beside-arithmetic-in-parentheses",
+      "description": "Arithmetic in parentheses and a sign stand beside `??`.",
+      "op": "parse",
+      "input": {
+        "text": "(a / b) ?? -c"
+      },
+      "expect": {
+        "ir": {
+          "??": [
+            {
+              "/": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            },
+            {
+              "-": [
+                {
+                  "val": [
+                    "c"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "coalesce-of-another-language",
+      "description": "`coalesce()` is refused for `??`.",
+      "op": "parse",
+      "input": {
+        "text": "coalesce(a, b)"
+      },
+      "expect": {
+        "code": "unknown_rule_function",
+        "at": [
+          0,
+          14
+        ]
+      }
+    },
+    {
       "id": "if-without-else",
       "description": "An `if` requires `else`.",
       "op": "parse",

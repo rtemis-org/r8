@@ -435,7 +435,7 @@ const OF_MANY_ROWS: [Word; 17] = [
     .result(AS_X),
 ];
 
-const OF_EACH_ROW: [Word; 52] = [
+const OF_EACH_ROW: [Word; 51] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -445,15 +445,6 @@ const OF_EACH_ROW: [Word; 52] = [
     .missing("It is always `true` or `false`.")
     .arguments(&VALUES)
     .result("`logical`"),
-    word(
-        "coalesce",
-        "the first value that is not missing",
-        "labs |> set({filled: coalesce(crp, mean(crp, skip_missing = true))})",
-    )
-    .note("A categorical column gives strings.")
-    .missing("It gives `missing` only where all of them are missing.")
-    .arguments(&[("values", "columns or calculations", "two or more columns or values of one type, in the order to try")])
-    .result("type of `values`"),
     word(
         "pmin",
         "the smallest of the numbers in the row",
@@ -1082,7 +1073,6 @@ mod tests {
                 "extract_match",
                 "extract_match(x, pattern, group = optional) -> string",
             ),
-            ("coalesce", "coalesce(values, ...) -> type of values"),
         ] {
             assert_eq!(usage(name), expected);
         }
@@ -1110,7 +1100,6 @@ max 3 last_visit date 2026-01-20 2026-01-19 2026-01-21
 first 3 crp double 27.1 4.2 18.5
 last 3 crp double 6 33.4 12.7
 is_missing 7 age integer 41 63 70 missing 66 35 52
-coalesce 8 filled double 4.2 18.5 15.95714 27.1 9.8 33.4 6 12.7
 pmin 8 at_most_20 double 4.2 18.5 missing 20 9.8 20 6 12.7
 pmax 8 at_least_5 double 5 18.5 missing 27.1 9.8 33.4 6 12.7
 round 8 ratio double 0.1 0.29 missing 0.39 missing 0.51 0.17 0.24
@@ -1209,7 +1198,7 @@ each 1 age_mean double 55
                             "quantile" => ", 0.5",
                             "cor" => ", age",
                             "floor_div" => ", 2",
-                            "coalesce" | "pmin" | "pmax" => &format!(", {column}"),
+                            "pmin" | "pmax" => &format!(", {column}"),
                             "contains" | "starts_with" | "ends_with" | "matches"
                             | "extract_match" => ", \"o\"",
                             "replace" | "replace_matches" => ", \"o\", \"a\"",
@@ -1321,7 +1310,7 @@ each 1 age_mean double 55
             ("is_missing(exp(1000) - exp(1000))", "false"),
             ("is_nan(exp(1000) - exp(1000))", "true"),
             ("is_nan(crp + missing)", "false"),
-            ("coalesce(crp + missing, missing, 3.5)", "3.5"),
+            ("(crp + missing) ?? missing ?? 3.5", "3.5"),
             ("n_missing(crp)", "1"),
             ("n()", "8"),
             ("min(crp, age, skip_missing = true)", "4.2"),

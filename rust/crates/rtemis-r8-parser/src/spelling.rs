@@ -49,8 +49,8 @@ pub fn r8_spelling(op: Operator, form: Form) -> Option<&'static str> {
 /// `outer_form`, on the right where `right`: whether r8's parser reads the
 /// operand back as written only in parentheses. A function's operands and a
 /// function as an operand take none, and a prefix operator's one operand
-/// stands on its right whatever `right` is. `^` groups from the right, the
-/// comparisons and `in` do not group, and the other binary operators group
+/// stands on its right whatever `right` is. `??` and `^` group from the right,
+/// arithmetic beside `??` takes parentheses, `(a + b) ?? c`, the comparisons and `in` do not group, and the other binary operators group
 /// from the left; a prefix `-` or `!` binds tighter than every binary
 /// operator but `^`, so `(-a)^b` and `-(a + b)` take parentheses, and `!x`
 /// as the left operand of arithmetic, a comparison, or `in` takes them,
@@ -64,12 +64,12 @@ pub fn is_r8_parentheses_required(
 ) -> bool {
     let infix = |op: Operator| R8_INFIX.iter().find(|x| x.1 == op).map(|x| x.2);
     let prefix = |op: Operator| r8_spelling(op, Form::Prefix).is_some();
+    let from_right = matches!(outer, Operator::Pow | Operator::Coalesce);
     match (outer_form, inner_form) {
+        (Form::Infix, Form::Infix) if outer == Operator::Coalesce && is_arithmetic(inner) => true,
         (Form::Infix, Form::Infix) => match (infix(outer), infix(inner)) {
-            (Some(p), Some(q)) if right => q < p || (q == p && outer != Operator::Pow),
-            (Some(p), Some(q)) => {
-                q < p || (q == p && (outer == Operator::Pow || p == R8_COMPARISON))
-            }
+            (Some(p), Some(q)) if right => q < p || (q == p && !from_right),
+            (Some(p), Some(q)) => q < p || (q == p && (from_right || p == R8_COMPARISON)),
             _ => false,
         },
         (Form::Infix, Form::Prefix) if !right && prefix(inner) => match infix(outer) {
@@ -174,6 +174,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("average", O::Mean, Same),
         ("avg", O::Mean, Same),
         ("ceil", O::Ceiling, Same),
+        ("coalesce", O::Coalesce, Same),
         ("concat_ws", O::Cat, Other),
         ("convert_time_zone", O::WithTimeZone, Same),
         ("corr", O::Cor, Same),
@@ -320,7 +321,7 @@ pub fn named_arguments(op: Operator) -> Option<(&'static [&'static str], usize)>
 /// The names of the operands of `op`, in their order, by which a call can give them too:
 /// `quantile(crp, p = 0.9)` is `quantile(crp, 0.9)`. The arguments of [`named_arguments`]
 /// follow them. It is empty for a function that takes any number of values, such as
-/// `coalesce()`, and for one that no calculation over a table reads, such as `length()`.
+/// `pmin()`, and for one that no calculation over a table reads, such as `length()`.
 pub fn operand_names(op: Operator) -> &'static [&'static str] {
     use Operator as O;
     match op {
@@ -447,7 +448,6 @@ fn is_function(op: Operator) -> bool {
         | O::Trunc
         | O::NanToMissing
         | O::IsFinite
-        | O::Coalesce
         | O::InBounds
         | O::Disjoint
         | O::AsInteger
@@ -513,6 +513,7 @@ fn is_function(op: Operator) -> bool {
         | O::NaRm
         | O::NaRmIf
         | O::Each
+        | O::Coalesce
         | O::Call => false,
     }
 }
@@ -529,36 +530,48 @@ pub fn r8_function(name: &str) -> Option<Operator> {
     Operator::parse(name).filter(|op| is_function(*op) && renamed_function(name).is_none())
 }
 
-/// r8's binary operators, each with its precedence, from `||`, the loosest,
-/// at 1 to `^`, the tightest, at 7; the prefix operators `-` and `!` take
-/// [`R8_PREFIX`]. `^` groups from the right, the comparisons and `in` do not
-/// group, and the others group from the left.
+/// r8's binary operators, each with its precedence, from `??`, the loosest,
+/// at 1 to `^`, the tightest, at 8; the prefix operators `-` and `!` take
+/// [`R8_PREFIX`]. `??` and `^` group from the right, the comparisons and `in` do
+/// not group, and the others group from the left. Arithmetic beside `??` takes
+/// parentheses ([`is_arithmetic`]).
 pub(crate) const R8_INFIX: &[(&str, Operator, u8)] = &[
-    ("||", Operator::Or, 1),
-    ("&&", Operator::And, 2),
-    ("==", Operator::StrictEq, 3),
-    ("!=", Operator::StrictNe, 3),
-    ("<", Operator::Lt, 3),
-    ("<=", Operator::Le, 3),
-    (">", Operator::Gt, 3),
-    (">=", Operator::Ge, 3),
-    ("in", Operator::In, 3),
-    ("+", Operator::Add, 4),
-    ("-", Operator::Sub, 4),
-    ("*", Operator::Mul, 5),
-    ("/", Operator::Div, 5),
-    ("%", Operator::FloorMod, 5),
-    ("^", Operator::Pow, 7),
+    ("??", Operator::Coalesce, R8_COALESCE),
+    ("||", Operator::Or, 2),
+    ("&&", Operator::And, 3),
+    ("==", Operator::StrictEq, 4),
+    ("!=", Operator::StrictNe, 4),
+    ("<", Operator::Lt, 4),
+    ("<=", Operator::Le, 4),
+    (">", Operator::Gt, 4),
+    (">=", Operator::Ge, 4),
+    ("in", Operator::In, 4),
+    ("+", Operator::Add, 5),
+    ("-", Operator::Sub, 5),
+    ("*", Operator::Mul, 6),
+    ("/", Operator::Div, 6),
+    ("%", Operator::FloorMod, 6),
+    ("^", Operator::Pow, 8),
 ];
+
+/// The precedence of `??`, the loosest.
+pub(crate) const R8_COALESCE: u8 = 1;
 
 /// The precedence of r8's prefix operators, `-` and `!`: tighter than every
 /// binary operator but `^`, so that `-a^2` is `-(a^2)` and `!a ^ 2` is
 /// `!(a ^ 2)`.
-pub(crate) const R8_PREFIX: u8 = 6;
+pub(crate) const R8_PREFIX: u8 = 7;
 
 /// The precedence of r8's comparisons and `in`, which take no comparison as an
 /// operand without parentheses.
-pub(crate) const R8_COMPARISON: u8 = 3;
+pub(crate) const R8_COMPARISON: u8 = 4;
+
+/// Whether `op` between two operands is arithmetic, which takes parentheses as an
+/// operand of `??` in r8's text and in R's: `dose ?? 0.0 + 1.0` is refused, since a
+/// reader can take it as `(dose ?? 0.0) + 1.0`.
+pub fn is_arithmetic(op: Operator) -> bool {
+    R8_INFIX.iter().any(|x| x.1 == op && x.2 > R8_COMPARISON)
+}
 
 #[cfg(test)]
 mod tests {
@@ -719,7 +732,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 15 * 17 * 2 + 2 * 17);
+        assert_eq!(checked, 16 * 18 * 2 + 2 * 18);
         let f = Form::Function;
         assert!(!is_r8_parentheses_required(
             Operator::Sum,

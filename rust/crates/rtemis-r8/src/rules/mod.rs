@@ -127,7 +127,7 @@ use crate::name::Name;
 use crate::problem::pointer_token;
 use crate::validate::ValueError;
 
-pub use rtemis_r8_parser::MAX_EXPRESSION_DEPTH;
+pub use rtemis_r8_parser::{MAX_EXPRESSION_DEPTH, is_arithmetic};
 
 /// Whether `l` nests at most [`MAX_EXPRESSION_DEPTH`] levels.
 pub fn is_within_max_depth(l: &crate::ir::Logic) -> bool {

@@ -137,6 +137,13 @@ impl Block<'_> {
     /// The values that `e`, a condition, can have; [`Answers::EITHER`] of each expression
     /// that no bounds decide.
     fn answers(&self, e: &Expr) -> Answers {
+        if let Some((a, b)) = e.as_or_else() {
+            let (a, b) = (self.answers(a), self.answers(b));
+            return Answers {
+                yes: a.yes || b.yes,
+                no: a.no || b.no,
+            };
+        }
         match e {
             Expr::Lit(Scalar::Bool(b)) => Answers { yes: *b, no: !*b },
             // A missing part leaves `&&` true in no row and `||` false in no row, so that

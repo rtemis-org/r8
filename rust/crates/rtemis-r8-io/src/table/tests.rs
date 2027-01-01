@@ -1496,6 +1496,8 @@ fn a_group_that_the_statistics_exclude_is_not_read() {
     }
     std::fs::write(&path, bytes).unwrap();
     assert_eq!(by_condition().unwrap().0, filtered);
+    let or_else = options().filter(condition("age > 65 ?? false"));
+    assert_eq!(read(&path, None, or_else).unwrap().0, filtered);
     assert_eq!(
         read(&path, None, options()).unwrap_err().code(),
         "file_unreadable"

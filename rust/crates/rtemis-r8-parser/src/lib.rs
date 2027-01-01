@@ -37,7 +37,7 @@ pub use parse::{
     is_infix, is_of_complete_rows, parse,
 };
 pub use spelling::{
-    ArgumentOrder, Form, foreign_function, foreign_replacement, is_na_rm_allowed,
+    ArgumentOrder, Form, foreign_function, foreign_replacement, is_arithmetic, is_na_rm_allowed,
     is_r8_parentheses_required, is_without_counterpart, named_arguments, operand_names,
     r8_function, r8_spelling,
 };

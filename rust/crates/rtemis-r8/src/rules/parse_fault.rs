@@ -488,6 +488,24 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             op,
             right,
         } => negation_ambiguous(logic(negation, place)?, *op, logic(right, place)?),
+        K::CoalesceAmbiguous { operand, readings } => {
+            let mut hint = phrase!["write "];
+            for (i, x) in readings.iter().enumerate() {
+                hint.0.extend((i > 0).then(|| Part::from(" or ")));
+                hint.0.push(Part::Expr(Box::new(logic(x, place)?)));
+            }
+            Fault::required(
+                Shape::Form,
+                phrase![
+                    Part::Expr(Box::new(logic(operand, place)?)),
+                    " beside ",
+                    Operator::Coalesce
+                ],
+                "must have",
+                "parentheses",
+            )
+            .hint(hint)
+        }
         K::IfWithoutElse { branches } => {
             let mut args = Vec::with_capacity(2 * branches.len());
             for (condition, value) in branches {

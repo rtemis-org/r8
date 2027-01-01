@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The rule functions sd(), var(), quantile(), n_distinct(), na_count(), first(), and last() of one array, and log10(), sign(), trunc(), and coalesce() of numbers.",
+  "description": "The rule functions sd(), var(), quantile(), n_distinct(), na_count(), first(), and last() of one array, and log10(), sign(), trunc(), and ?? of numbers.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -159,7 +159,7 @@
             "invariant": {
               ">=": [
                 {
-                  "coalesce": [
+                  "??": [
                     {
                       "val": [
                         "z"
@@ -295,7 +295,7 @@
   "cases": [
     {
       "id": "all-hold",
-      "description": "`sd`, `var`, and `quantile` of a vector, and `log10`, `sign`, `trunc`, and `coalesce` of a number: the whole part of 5.9 is 5, and a missing `z` takes 1.",
+      "description": "`sd`, `var`, and `quantile` of a vector, and `log10`, `sign`, `trunc`, and `??` of a number: the whole part of 5.9 is 5, and a missing `z` takes 1.",
       "op": "decode",
       "type": "ns::S",
       "input": {
@@ -498,7 +498,7 @@
     },
     {
       "id": "coalesce",
-      "description": "A given `z` is the value of `coalesce`.",
+      "description": "A given `z` is the value of `z ?? 1`.",
       "op": "decode",
       "type": "ns::S",
       "input": {

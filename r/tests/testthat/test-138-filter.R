@@ -660,6 +660,15 @@ test_that("Inf, -Inf, and NaN are constants of a rule and a calculation", {
   )
 })
 
+test_that("`??` decides a row whose condition is missing", {
+  x <- r8to_raven(list(y = c(1, NA, -1, NaN), z = 1:4), verbosity = 0L)
+  at <- function(rule) r8filter(x, rule, verbosity = 1L)$z
+  expect_silent(expect_identical(at(rule(y > 0 ?? FALSE)), 1L))
+  expect_silent(expect_identical(at(rule(y > 0 ?? TRUE)), c(1L, 2L, 4L)))
+  none <- 0
+  expect_identical(at(rule((y ?? val(none)) == 0)), 2L)
+})
+
 test_that("a rule is checked against the columns before a row is read", {
   x <- visits()
   refuses(

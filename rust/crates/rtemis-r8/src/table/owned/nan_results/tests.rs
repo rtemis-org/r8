@@ -548,10 +548,10 @@ fn a_mean_a_spread_and_a_correlation_are_missing_in_a_cell_without_rows() {
         ("cor(a, c)", None),
         ("max(a)", None),
         ("mean(a) + 1", None),
-        ("coalesce(mean(a), 7) + sum(a)", Some(7.0)),
+        ("(mean(a) ?? 7) + sum(a)", Some(7.0)),
         // An aggregate of others reads the missing answer.
-        ("max(coalesce(mean(a), 7), 1)", Some(7.0)),
-        ("min(coalesce(sd(a), 7), 9)", Some(7.0)),
+        ("max(mean(a) ?? 7, 1)", Some(7.0)),
+        ("min(sd(a) ?? 7, 9)", Some(7.0)),
         ("sum(a)", Some(0.0)),
         ("n()", Some(0.0)),
     ] {

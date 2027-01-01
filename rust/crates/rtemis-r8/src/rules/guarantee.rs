@@ -553,7 +553,7 @@ fn keep<'a, A: Access<'a>>(env: &Env<'_, A>, part: &KeptPart) -> Kept<A> {
 /// is the guarantee's invariant or an operand of an `&&` that is.
 ///
 /// An operand of `||`, and of `&&` within another operation, can be decided
-/// without the part; `if`, to which `coalesce()` and `is.finite()` compile, reads a
+/// without the part; `if`, to which `??` and `is.finite()` compile, reads a
 /// branch where a condition selects it; an empty collection reads no condition of a
 /// quantifier, to which `in_bounds()` and `disjoint()` compile too; and
 /// `is.null()`, `is.na()`, and `is.nan()` answer without a value. Every variant is
@@ -1041,7 +1041,7 @@ mod tests {
                         self.number(depth - 1, in_all),
                         self.number(depth - 1, in_all),
                     ];
-                    self.op(&["+", "-", "*", "/", "coalesce"], args)
+                    self.op(&["+", "-", "*", "/", "??"], args)
                 }
                 _ => json!({"if": [self.test(depth - 1, in_all),
                     self.number(depth - 1, in_all), self.number(depth - 1, in_all)]}),

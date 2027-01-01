@@ -835,7 +835,7 @@ mod tests {
             ("mean(crp, ‸", "mean", ""),
             ("mean(crp, skip_missing = ‸", "mean", "skip_missing"),
             ("quantile(crp, ‸", "quantile", "p"),
-            ("coalesce(crp, 1.0, ‸", "coalesce", "values"),
+            ("pmin(crp, 1.0, ‸", "pmin", "values"),
             ("n(‸", "n", ""),
             ("labs |> select(each(crp, ‸", "each", "names"),
             ("labs |> select(each(starts_with = ‸", "each", "starts_with"),

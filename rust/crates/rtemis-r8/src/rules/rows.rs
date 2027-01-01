@@ -3536,7 +3536,21 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 Block::Nothing(s) if s > MISSING => vec![logical_of_state(s); n],
                 _ => vec![0; n],
             })),
-            Expr::If(parts) => self.choice(parts, lo, hi),
+            Expr::If(parts) => {
+                // `c ?? false` computes the condition `c` once. Where a `NaN` is refused or
+                // traced, `is.na()` reads other cells than `c` gives ([`Eval::tested`]).
+                let is_one_pass = !matches!(self.on_nan.get(), OnNan::Refuses | OnNan::Traces);
+                if is_one_pass
+                    && let Some((c, Expr::Lit(Scalar::Bool(b)))) = e.as_or_else()
+                    && let Block::Bool(mut x) = self.block(c, lo, hi)?
+                {
+                    x.iter_mut()
+                        .filter(|v| **v == NA)
+                        .for_each(|v| *v = u8::from(*b));
+                    return Ok(Block::Bool(x));
+                }
+                self.choice(parts, lo, hi)
+            }
             Expr::Op(op, args) => {
                 let marks_nan = matches!(self.on_nan.get(), OnNan::Refuses | OnNan::Traces);
                 self.operation(e, *op, args, (lo, hi), marks_nan)
@@ -5373,7 +5387,7 @@ fn gathered_of(op: Op, p: f64, cells: &mut [f64]) -> f64 {
 
 /// The aggregates and the calls of `of` with their places, in the order of their places:
 /// one within the operand of another comes before it. The compiler writes the operand of
-/// `coalesce()` and of `is_finite()` in several places of the expression, with the place
+/// `??` and of `is_finite()` in several places of the expression, with the place
 /// of its aggregate in each: such an aggregate is one of the list.
 pub(super) fn aggregates_of(of: &Rows) -> Vec<(usize, Found<'_>)> {
     let mut found = Vec::with_capacity(of.aggregates);

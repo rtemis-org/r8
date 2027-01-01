@@ -232,11 +232,43 @@ r8> labs |> summarize({m: AVG(crp)})
     labs |> summarize({m: AVG(crp)})
                           ^^^^^^^^
   Suggestion: write `mean(crp)`
+r8> labs |> set({l: coalesce(crp, age, 0)})
+`coalesce()` must be written `??`. [unknown_rule_function]
+    labs |> set({l: coalesce(crp, age, 0)})
+                    ^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `crp ?? age ?? 0`
+r8> labs |> set({l: crp ?? 0 + 1}) |> head(2)
+`0 + 1` beside `??` must have parentheses. [rule_coalesce_ambiguous]
+    labs |> set({l: crp ?? 0 + 1}) |> head(2)
+                    ^^^^^^^^^^^^
+  Suggestion: write `(crp ?? 0) + 1` or `crp ?? (0 + 1)`
+r8> labs |> set({l: crp / age ?? 0}) |> head(2)
+`crp / age` beside `??` must have parentheses. [rule_coalesce_ambiguous]
+    labs |> set({l: crp / age ?? 0}) |> head(2)
+                    ^^^^^^^^^^^^^^
+  Suggestion: write `(crp / age) ?? 0` or `crp / (age ?? 0)`
+r8> labs |> set({l: crp ?? 0 + age ?? 0}) |> head(2)
+`0 + age` beside `??` must have parentheses. [rule_coalesce_ambiguous]
+    labs |> set({l: crp ?? 0 + age ?? 0}) |> head(2)
+                    ^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `(crp ?? 0) + (age ?? 0)`
+r8> labs |> filter(!(crp > 10) ?? true) |> select([crp])
+<raven table> 4 rows × 1 column
+┌───┬───────────┐
+│   │       crp │
+│   │    double │
+│   │ 1 missing │
+├───┼───────────┤
+│ 1 │       4.2 │
+│ 2 │   missing │
+│ 3 │       9.8 │
+│ 4 │       6.0 │
+└───┴───────────┘
 r8> labs |> set({l: nvl(crp, 0)})
-`nvl()` must be written `coalesce()`. [unknown_rule_function]
+`nvl()` must be written `??`. [unknown_rule_function]
     labs |> set({l: nvl(crp, 0)})
                     ^^^^^^^^^^^
-  Suggestion: write `coalesce(crp, 0)`
+  Suggestion: write `crp ?? 0`
 r8> labs |> set({map([crp, age], .x * 2)})
 `map()` over an array is not available in a column of a table. [expression_problems]
     labs |> set({map([crp, age], .x * 2)})

@@ -95,8 +95,8 @@
 #' @section Operators and functions:
 #' Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`,
 #' `*`, `/`, `%/%`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
-#' same as `&&` and `||`), `%in%`, `if`, `is.na()`, `is.nan()`, `is.null()`, `is_variant()`,
-#' `is.finite()`, `coalesce()`, `length()`, `nchar()` or `n_chars()`,
+#' same as `&&` and `||`), `%in%`, `??`, `if`, `is.na()`, `is.nan()`, `is.null()`,
+#' `is_variant()`, `is.finite()`, `length()`, `nchar()` or `n_chars()`,
 #' `contains()`, `starts_with()`, `ends_with()`, `matches()`,
 #' `trim()`, `to_lowercase()`, `to_uppercase()`, `replace()`, `replace_matches()`,
 #' `extract_match()`, `extract_part()`, `parse_double()`, `parse_date()`, `parse_logical()`,
@@ -242,6 +242,7 @@
 #' | `disjoint(x, y)` | No element of the vector `x` is an element of `y`, a vector of the same element type. |
 #' | `in_bounds(p, n)` | Each position of `p`, a [type_position()] or a vector of them, names one of `n` elements: from 1 to `n` in R. |
 #' | `non_decreasing(x)`, `non_increasing(x)` | The vector `x` is in order. |
+#' | `x ?? y` | `x`, and `y` where `x` is missing: `crp > 8 ?? FALSE`. It takes all that stands on each side, and arithmetic beside it takes parentheses, `(dose ?? 0) + 1`. `NaN` is not missing. |
 #' | `&`, `\|` | The same as `&&` and `\|\|`. |
 #' | `==` | Strict equality: values of different types are never equal. |
 #' | `{ expr }` | The same as `expr`: braces hold one expression, and `{}` or braces of two or more expressions are refused. |
@@ -991,7 +992,7 @@ each_call <- function(s) {
 #' * Integer: an integer column, an integer constant (`1L`), `n()`, `count()`,
 #'   `n_distinct()`, `na_count()`, `nchar()`, and `as_integer()`; and, of integers,
 #'   `+`, `-`, `*`, `%%`, `abs()`, `sum()`, and a choice (`min()`, `max()`, `first()`,
-#'   `last()`, `pmin()`, `pmax()`, `if`, and `coalesce()`).
+#'   `last()`, `pmin()`, `pmax()`, `if`, and `??`).
 #' * Double: a double operand, a double constant (`1`), `/`, `^`, a root, a
 #'   logarithm, `exp()`, the roundings, `mean()`, `median()`, `quantile()`,
 #'   `sd()`, `var()`, `cor()`, `rank()`, `as_double()`, and `parse_double()`.
@@ -1017,7 +1018,7 @@ each_call <- function(s) {
 #' * The common unit of the operands: `sum()`, `mean()`, `median()`,
 #'   `quantile()`, `sd()`, `min()`, `max()`, `first()`, `last()`, `+`, `-`,
 #'   `abs()`, `floor()`, `ceiling()`, `trunc()`, `round()`, `pmin()`, `pmax()`,
-#'   `if`, and `coalesce()`.
+#'   `if`, and `??`.
 #' * No unit: `*`, `/`, `^`, `sqrt()`, the logarithms, `exp()`, `sign()`,
 #'   `var()`, `cor()`, `rank()`, `row_number()`, and the counts.
 #'
