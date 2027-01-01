@@ -121,6 +121,10 @@
 - `median()` in `calc()` and in a rule gives the mean of the two middle numbers where their sum is beyond the greatest double, such as 1.7e308 and 1.7e308, in place of `Inf`.
 - `r8to_json()` writes the time zone of a date-time of `type_posixct_open()` beside its instant, `{"zone": "Europe/Athens", "instant": "2026-12-28T07:30:00.000000Z"}`, so `r8from_json()` gives 09:30 in Athens back as 09:30 in Athens. A vector, a map, and a declared column state their zone once. `r8from_json()` refuses a text alone (`zone_form`); R8 0.7.3 wrote one and lost the zone.
 
+# R8 0.7.4
+
+- `r8summarize()`, `r8set()`, and `r8filter()` give each aggregate its own value in an expression in which `coalesce()` or `is.finite()` reads one aggregate beside another, as in `coalesce(mean(x), 0) + sd(y)`.
+
 # R8 0.7.3
 
 - `r8update()` refuses a table with a column in another unit than the one that the type states for it (`unit_differs`). R8 0.7.2 gave the column of a unit that `r8set()` stated, such as `mg`, the declared one, such as `g`, with its numbers unchanged.
