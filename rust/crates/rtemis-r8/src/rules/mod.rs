@@ -84,6 +84,7 @@ pub use aggregate_na::{
 pub use blocks::CellBounds;
 pub use items_missing::ItemsMissing;
 pub use no_column::{NoColumnRead, repeated as no_column_repeated};
+pub use r_meaning::NanMeaning;
 pub use rows_missing::{ChosenFor, MissingRows, RowsMissing, repeated as rows_missing_repeated};
 
 pub use closures::{Closures, of_function};

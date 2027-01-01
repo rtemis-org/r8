@@ -19,6 +19,21 @@ use super::{ExprPlace, RowScope, TypeLookup};
 use crate::ir::build::call;
 use crate::ir::{Logic, Operator};
 
+/// Whose meaning a `NaN` has in the expression of a filter or of a calculation.
+///
+/// The compilation of an expression of R gives the same form as that of its core's form,
+/// which [`r_meanings()`](super::calc::r_meanings) writes, so that a call compiles its
+/// expressions once. A plan holds the core's form, whose hash tells the two meanings apart.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NanMeaning {
+    /// A `NaN` is a number, which a comparison reads and a test for missing values does not.
+    #[default]
+    Core,
+    /// A `NaN` is a missing value where R takes it as one: in a comparison, in `is.na()`, and
+    /// beside `na.rm = TRUE`.
+    R,
+}
+
 /// Whether R takes a `NaN` among the operands of `op` as a missing value: in a comparison, in
 /// `is.na()`, and beside `na.rm = TRUE`.
 fn takes_nan_as_missing(op: Operator) -> bool {
@@ -78,11 +93,13 @@ pub(super) fn as_r_writes(e: &Logic) -> Logic {
 #[cfg(test)]
 mod tests {
     use crate::access::Json;
-    use crate::ir::TableDef;
+    use crate::ir::{Logic, TableDef};
     use crate::problem::{Neutral, RSyntax};
     use crate::rules::calc::r_meanings;
+    use crate::rules::compile::{Cell, compile_calc, compile_rows};
+    use crate::rules::rows::TableNotRead;
     use crate::rules::text::{call_text_in, text_in};
-    use crate::rules::{ExprPlace, NoLookup, NoSession, parse};
+    use crate::rules::{ExprPlace, NanMeaning, NoLookup, NoSession, RowScope, parse};
     use serde_json::json;
 
     /// The form of `text`, r8's text of a calculation, over a column of doubles `x`, of
@@ -101,7 +118,45 @@ mod tests {
         let place = ExprPlace::Calculation;
         let meant = r_meanings(Json::new(&rows), &def, &[&e], place, &NoLookup).remove(0);
         assert_eq!(call_text_in(&meant, &RSyntax), text_in(&e, &RSyntax));
+        for place in [ExprPlace::Calculation, ExprPlace::Filter] {
+            let columns = def.columns.as_slice();
+            assert_eq!(
+                compiled(&e, &OfR(&columns), place),
+                compiled(&meant, &columns, place),
+                "{text}"
+            );
+        }
         (text_in(&meant, &Neutral), call_text_in(&meant, &Neutral))
+    }
+
+    /// The columns of a scope as the expressions of R read them.
+    struct OfR<'a>(&'a dyn RowScope);
+
+    impl RowScope for OfR<'_> {
+        fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), TableNotRead>> {
+            self.0.column(name)
+        }
+        fn names(&self) -> Box<dyn Iterator<Item = &str> + '_> {
+            self.0.names()
+        }
+        fn nan_meaning(&self) -> NanMeaning {
+            NanMeaning::R
+        }
+    }
+
+    /// The compiled form of `e`, or the codes and the places of its errors.
+    fn compiled(e: &Logic, columns: &dyn RowScope, place: ExprPlace) -> String {
+        let rows = match place {
+            ExprPlace::Filter => compile_rows(e, None, columns, &NoLookup, true, place),
+            _ => compile_calc(e, columns, &NoLookup, false, None, None).map(|calc| calc.rows),
+        };
+        match rows {
+            Ok(rows) => format!("{:?}", rows.invariant),
+            Err(errors) => {
+                let at = errors.iter().map(|e| (&e.code, &e.path));
+                format!("{:?}", at.collect::<Vec<_>>())
+            }
+        }
     }
 
     #[test]
@@ -114,6 +169,19 @@ mod tests {
                 "mean(nan_to_missing(x), skip_missing = true)",
             ),
             ("x / n > x", "nan_to_missing(x / n) > nan_to_missing(x)"),
+            ("1 < x", "1 < nan_to_missing(x)"),
+            (
+                "x != sqrt(x)",
+                "nan_to_missing(x) != nan_to_missing(sqrt(x))",
+            ),
+            (
+                "cor(x, n, skip_missing = true)",
+                "cor(nan_to_missing(x), n, skip_missing = true)",
+            ),
+            (
+                "if x > 0 { mean(x, skip_missing = true) } else { x }",
+                "if nan_to_missing(x) > 0 { mean(nan_to_missing(x), skip_missing = true) } else { x }",
+            ),
         ] {
             let (meant, in_r8) = meant(given);
             assert_eq!(meant, form);

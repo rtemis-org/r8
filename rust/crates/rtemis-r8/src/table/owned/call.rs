@@ -9,7 +9,7 @@ use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::diagnostic::types::TypeChanged;
 use crate::memory::{MemoryLimit, MemoryShare};
 use crate::name::QualifiedName;
-use crate::rules::{ItemsMissing, RowsNote};
+use crate::rules::{ItemsMissing, NanMeaning, RowsNote};
 use crate::settings::builtin_threads;
 use crate::table::convert::Replaced;
 use crate::table::facts_dropped::FactsDropped;
@@ -45,7 +45,7 @@ pub struct Settings {
     /// rows where the rule of a filter is missing.
     pub verbosity: u32,
     /// Whether the condition of a filter is an expression that R captured, whose comparisons
-    /// and `is.na()` take a `NaN` as a missing value ([`crate::rules::calc::r_meanings()`]).
+    /// and `is.na()` take a `NaN` as a missing value ([`NanMeaning::R`](crate::rules::NanMeaning)).
     pub expressions_of_r: bool,
 }
 
@@ -76,6 +76,14 @@ impl Settings {
         Settings {
             expressions_of_r: true,
             ..self
+        }
+    }
+
+    /// The meaning of a `NaN` in the condition of a filter.
+    pub(super) fn nan_meaning(&self) -> NanMeaning {
+        match self.expressions_of_r {
+            true => NanMeaning::R,
+            false => NanMeaning::Core,
         }
     }
 }

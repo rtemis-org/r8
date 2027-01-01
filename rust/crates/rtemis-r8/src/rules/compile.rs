@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use regex::Regex;
 
+use super::NanMeaning;
 use super::calc::{Kind, kind_of};
 use super::correlation::Coefficient;
 use super::date_format::{DateFormat, FormatFault};
@@ -504,6 +505,10 @@ pub trait RowScope {
     fn held_levels(&self, _name: &str) -> Option<Vec<Box<str>>> {
         None
     }
+    /// The meaning of a `NaN` in the expressions that read the columns.
+    fn nan_meaning(&self) -> NanMeaning {
+        NanMeaning::Core
+    }
 }
 
 /// The cell of the declared column `f`, and its unit.
@@ -787,6 +792,9 @@ struct Compiler<'a> {
     /// leaves the missing values out reads ([`doubles_tested`]); `None` where nothing asks
     /// for them.
     doubles: Option<Vec<*const Logic>>,
+    /// Whether these operands compile with `nan_to_missing()` around them
+    /// ([`NanMeaning::R`]).
+    nan_is_missing: bool,
     /// Where the expression stands, which words the suggestions of a fault.
     place: ExprPlace,
 }
@@ -2401,7 +2409,7 @@ impl Compiler<'_> {
         if !self.arity(op, &args, path) {
             return (Expr::Lit(Scalar::Null), Ty::Any);
         }
-        let parts = self.operands(&args, path);
+        let mut parts = self.operands(&args, path);
         if !self.errors.is_empty() {
             return (Expr::Lit(Scalar::Null), Ty::Any);
         }
@@ -2427,8 +2435,8 @@ impl Compiler<'_> {
         // others.
         if code == Op::Cor {
             if skip {
-                for (x, of) in args.iter().zip(&parts).take(2) {
-                    self.note_double(x, of);
+                for (x, of) in args.iter().zip(&mut parts).take(2) {
+                    self.tested_double(x, of);
                 }
             }
             return self.correlation(parts, &args, (written, skip), path);
@@ -2605,8 +2613,8 @@ impl Compiler<'_> {
             }
         };
         if skip {
-            for (x, of) in args.iter().zip(&parts) {
-                self.note_double(x, of);
+            for (x, of) in args.iter().zip(&mut parts) {
+                self.tested_double(x, of);
             }
         }
         let operands = parts.into_iter().map(|(e, _)| e).collect();
@@ -3386,9 +3394,8 @@ impl Compiler<'_> {
                 if !self.arity(op, args, path) {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
-                let (e, t) = self.compile(args[0], &format!("{path}/0"));
-                let of = (e, t);
-                self.note_double(args[0], &of);
+                let mut of = self.compile(args[0], &format!("{path}/0"));
+                self.tested_double(args[0], &mut of);
                 let (e, t) = of;
                 if matches!(e, Expr::Var { .. }) && self.no_value == NoValue::Absent {
                     return self.error(
@@ -3723,8 +3730,8 @@ impl Compiler<'_> {
         ) {
             self.read_dates(&mut parts, path, &|_| true, None);
             if code != Op::In {
-                for (x, of) in args.iter().zip(&parts) {
-                    self.note_double(x, of);
+                for (x, of) in args.iter().zip(&mut parts) {
+                    self.tested_double(x, of);
                 }
             }
             if matches!(code, Op::Eq | Op::Ne | Op::In) {
@@ -5587,6 +5594,10 @@ fn into_quantifier(e: &mut Expr, within: u8) {
 }
 
 fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) -> Compiler<'a> {
+    let nan_is_missing = match &names {
+        Names::Columns { columns, .. } => columns.nan_meaning() == NanMeaning::R,
+        _ => false,
+    };
     Compiler {
         lookup,
         names,
@@ -5604,6 +5615,7 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) 
         kept_missing: Vec::new(),
         calls: false,
         doubles: None,
+        nan_is_missing,
         place,
     }
 }
@@ -5630,15 +5642,19 @@ pub(super) fn doubles_tested(
 }
 
 impl Compiler<'_> {
-    /// Notes the operand `logic` for [`doubles_tested`], whose compiled form is `of`, where
-    /// it holds doubles.
-    fn note_double(&mut self, logic: &Logic, of: &(Expr, Ty)) {
+    /// Takes the operand `logic`, whose compiled form is `of`, as one whose `NaN` R reads as
+    /// a missing value, where it holds doubles: notes it for [`doubles_tested`], and in an
+    /// expression of R puts `nan_to_missing()` around it.
+    fn tested_double(&mut self, logic: &Logic, of: &mut (Expr, Ty)) {
         let is_double = matches!(of.1, Ty::Number { int: false, .. });
-        if let Some(doubles) = &mut self.doubles
-            && is_double
-            && !matches!(of.0, Expr::Lit(_) | Expr::Op(Op::NanToMissing, _))
-        {
+        if !is_double || matches!(of.0, Expr::Lit(_) | Expr::Op(Op::NanToMissing, _)) {
+            return;
+        }
+        if let Some(doubles) = &mut self.doubles {
             doubles.push(std::ptr::from_ref(logic));
+        } else if self.nan_is_missing {
+            let x = std::mem::replace(&mut of.0, Expr::Lit(Scalar::Null));
+            of.0 = Expr::Op(Op::NanToMissing, vec![x]);
         }
     }
 

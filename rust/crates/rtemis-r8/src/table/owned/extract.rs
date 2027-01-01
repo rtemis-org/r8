@@ -19,9 +19,8 @@ use crate::ir::Logic;
 use crate::memory::{Budget, MemoryLimit, MemoryRefusal, MemoryShare};
 use crate::metadata::Distinct;
 use crate::name_index::NameIndex;
-use crate::rules::calc::r_meanings;
 use crate::rules::key_cells::key_columns;
-use crate::rules::{CellBounds, ChosenFor, ExprPlace, NotChosen, choose_rows, row_rule};
+use crate::rules::{CellBounds, ChosenFor, NotChosen, choose_rows, row_rule};
 use crate::table::distinct::{first_rows, has_compared};
 use crate::table::extract::{
     ExtractCall, Extracted, Rows, as_raven, extract, kept_columns, unique_columns,
@@ -149,15 +148,6 @@ impl Table {
         )
     }
 
-    /// The meaning of `rule` in the host that captured it, by `settings`.
-    fn meaning_of(&self, rule: &Logic, settings: &Settings) -> Logic {
-        if !settings.expressions_of_r {
-            return rule.clone();
-        }
-        let (view, place) = (OwnedView::new(self), ExprPlace::Filter);
-        r_meanings(view, self.def(), &[rule], place, self.table_type()).remove(0)
-    }
-
     /// `(table, rule, blocks, bounds, settings) -> blocks`: for each of `blocks` blocks of rows,
     /// whether [`Table::filter()`] can keep a row of it, by the bounds that `bounds` gives
     /// of the cells of a block in a column that the rule reads. `None` where the rule reads
@@ -171,8 +161,8 @@ impl Table {
         bounds: impl Fn(usize, &str) -> CellBounds,
         settings: &Settings,
     ) -> Result<Option<Vec<bool>>, Error> {
-        let rule = &self.meaning_of(rule, settings);
-        let made = row_rule(OwnedView::new(self), self.def(), rule, self.table_type());
+        let (view, nan) = (OwnedView::new(self), settings.nan_meaning());
+        let made = row_rule(view, self.def(), rule, nan, self.table_type());
         let can_hold = made.map(|rule| {
             let block = |k| rule.can_hold_in(&|column| bounds(k, column));
             let decided = rule.is_decided_by_row();
@@ -192,7 +182,8 @@ impl Table {
         let chosen = choose_rows(
             OwnedView::new(self),
             self.def(),
-            &self.meaning_of(rule, settings),
+            rule,
+            settings.nan_meaning(),
             self.table_type(),
             settings.verbosity > 0,
         )

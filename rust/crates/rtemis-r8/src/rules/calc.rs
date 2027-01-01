@@ -36,7 +36,7 @@ use super::rows::{
     typed_column,
 };
 use super::sums::SumBatch;
-use super::{Ty, TypeLookup, Undefined};
+use super::{NanMeaning, Ty, TypeLookup, Undefined};
 use crate::access::{Access, is_na_real};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::{ColumnDef, FieldType, Logic, TableDef};
@@ -2174,7 +2174,7 @@ fn with_row_scope<'a, A: Access<'a>, R, E: From<NotGrouped>>(
     table: A,
     def: &TableDef,
     grouping: Grouping<'_>,
-    exprs: &[&Logic],
+    (exprs, nan): (&[&Logic], NanMeaning),
     threads: usize,
     arrays: bool,
     then: impl FnOnce(&Named<'_, 'a, A, ColumnDef>, usize, Option<Arc<Groups>>, Instant) -> Result<R, E>,
@@ -2187,7 +2187,8 @@ fn with_row_scope<'a, A: Access<'a>, R, E: From<NotGrouped>>(
     };
     names.extend(read.iter().map(String::as_str));
     let held = Named::new(&def.columns, def.open, table, &names)
-        .map_err(|f| E::from(NotGrouped::Table(f.into())))?;
+        .map_err(|f| E::from(NotGrouped::Table(f.into())))?
+        .with_nan(nan);
     let rows = held.rows() as usize;
     if u32::try_from(rows).is_err() {
         return Err(E::from(NotGrouped::Table(
@@ -2290,6 +2291,8 @@ pub struct StatedTypes<'t> {
     /// (`zone_mismatch`). `None` for a call without the argument
     /// `convert_zones`, whose refusal does not suggest it.
     pub convert_zones: Option<bool>,
+    /// The meaning of a `NaN` in the expressions.
+    pub nan: NanMeaning,
 }
 
 impl<'t> StatedTypes<'t> {
@@ -2305,6 +2308,7 @@ impl<'t, T: AsRef<[Option<FieldType>]> + ?Sized> From<&'t T> for StatedTypes<'t>
         StatedTypes {
             types: types.as_ref(),
             convert_zones: None,
+            nan: NanMeaning::Core,
         }
     }
 }
@@ -2569,7 +2573,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
         table,
         def,
         grouping,
-        exprs,
+        (exprs, types.nan),
         threads,
         true,
         |held, rows, groups, begun| {
@@ -2957,7 +2961,7 @@ pub fn plan<'a, 't, A: Access<'a>>(
         table,
         def,
         Grouping::By(by, budget),
-        exprs,
+        (exprs, types.nan),
         threads,
         true,
         |held, rows, groups, _| {
@@ -2991,22 +2995,12 @@ pub fn gives_every_row<'a, A: Access<'a>>(
         table,
         def,
         Grouping::By(&[], None),
-        &[expr],
+        (&[expr], NanMeaning::Core),
         1,
         false,
         |held, _, _, _| {
             let scope: &dyn RowScope = held;
-            compile_exprs(
-                &[expr],
-                StatedTypes {
-                    types: &[],
-                    convert_zones: None,
-                },
-                scope,
-                lookup,
-                true,
-            )
-            .map(|_| ())
+            compile_exprs(&[expr], StatedTypes::default(), scope, lookup, true).map(|_| ())
         },
     );
     let Err(NotComputed::Rule { errors, .. }) = of_one else {
@@ -3034,7 +3028,7 @@ pub fn kinds<'a, 't, A: Access<'a>>(
         table,
         def,
         Grouping::By(&[], None),
-        exprs,
+        (exprs, types.nan),
         1,
         false,
         |held, _, _, _| {
@@ -3079,7 +3073,7 @@ pub fn r_meanings<'a, A: Access<'a>>(
         table,
         def,
         Grouping::NoRows,
-        exprs,
+        (exprs, NanMeaning::Core),
         1,
         false,
         |held, _, _, _| {
@@ -3121,7 +3115,7 @@ pub fn groups_of<'a, A: Access<'a>>(
         table,
         def,
         Grouping::By(by, budget),
-        &[],
+        (&[], NanMeaning::Core),
         threads,
         false,
         |_, _, groups, _| Ok(groups.map(|g| Arc::try_unwrap(g).unwrap_or_else(|g| (*g).clone()))),

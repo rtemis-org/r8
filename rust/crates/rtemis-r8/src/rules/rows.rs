@@ -46,7 +46,7 @@ use super::nan_causes::ComparedNan;
 use super::parallel::{self, Cells, Part, STATES};
 use super::rows_missing::MissingRows;
 use super::sums::SumBatch;
-use super::{Shown, TypeLookup};
+use super::{NanMeaning, Shown, TypeLookup};
 use crate::access::{Access, Factor, MISSING_ANSWER, Read, Table, TextTest, is_na_real};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::civil::Zone;
@@ -641,6 +641,7 @@ pub(crate) struct Held<'t, 'a, A, C> {
     meta: &'t crate::metadata::TableMetadata,
     declared_index: NameIndex,
     nearest: super::compile::Nearest,
+    nan: NanMeaning,
 }
 
 impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Held<'t, 'a, A, C> {
@@ -659,7 +660,13 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Held<'t, 'a, A, C> {
             t,
             meta,
             declared_index: NameIndex::new(declared.len()),
+            nan: NanMeaning::Core,
         }
+    }
+
+    /// The columns as expressions read them where a `NaN` has the meaning `nan`.
+    pub(crate) fn with_nan(self, nan: NanMeaning) -> Self {
+        Held { nan, ..self }
     }
 
     /// The column at position `i`, or an error where its cells do not read
@@ -754,6 +761,10 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
     fn held_levels(&self, name: &str) -> Option<Vec<Box<str>>> {
         levels_held(self.t.column(name)?)
     }
+
+    fn nan_meaning(&self) -> NanMeaning {
+        self.nan
+    }
 }
 
 /// The levels of the factor `cells` in their order, `None` for another value and for a
@@ -780,6 +791,7 @@ pub(crate) struct Named<'t, 'a, A, C> {
     declared_index: NameIndex,
     names_index: NameIndex,
     nearest: super::compile::Nearest,
+    nan: NanMeaning,
 }
 
 impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Named<'t, 'a, A, C> {
@@ -796,7 +808,13 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Named<'t, 'a, A, C> {
             whole: std::cell::OnceCell::new(),
             declared_index: NameIndex::new(declared.len()),
             names_index: NameIndex::new(names.len()),
+            nan: NanMeaning::Core,
         })
+    }
+
+    /// The columns as expressions read them where a `NaN` has the meaning `nan`.
+    pub(crate) fn with_nan(self, nan: NanMeaning) -> Self {
+        Named { nan, ..self }
     }
 
     /// The number of rows.
@@ -881,6 +899,10 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Named<'_, 'a, A, C> {
     fn held_levels(&self, name: &str) -> Option<Vec<Box<str>>> {
         levels_held(self.found(name).ok()?.1?)
     }
+
+    fn nan_meaning(&self) -> NanMeaning {
+        self.nan
+    }
 }
 
 /// The refusal of a rule that chooses rows and states a condition `when`: a
@@ -904,11 +926,12 @@ pub fn when_refusal() -> RuleError {
 /// 0 and in order, the aggregates of the condition whose value is missing
 /// ([`super::AggregateNa`]), and, where `counts` is true, the rows where it is
 /// missing ([`MissingRows`]), which only a message states. A name in the
-/// condition is a column that the value has.
+/// condition is a column that the value has, and a `NaN` has the meaning `nan`.
 pub fn choose_rows<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     condition: &Logic,
+    nan: NanMeaning,
     lookup: &dyn TypeLookup,
     counts: bool,
 ) -> Result<Chosen, NotChosen> {
@@ -916,7 +939,7 @@ pub fn choose_rows<'a, A: Access<'a>>(
     let t = table.table(&def.columns, def.open).map_err(unread)?;
     let meta = table.table_metadata(&def.columns, &t).map_err(unread)?;
     let rows = t.rows as usize;
-    let held = Held::new(&def.columns, table, &t, &meta);
+    let held = Held::new(&def.columns, table, &t, &meta).with_nan(nan);
     RowRule::filter(condition, &held, lookup)
         .map_err(NotChosen::Rule)?
         .choose(table, rows, counts)
@@ -933,12 +956,13 @@ pub(crate) fn row_rule<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     condition: &Logic,
+    nan: NanMeaning,
     lookup: &dyn TypeLookup,
 ) -> Result<RowRule, NotChosen> {
     let unread = |f: crate::access::Form| NotChosen::Table(f.into());
     let t = table.table(&def.columns, def.open).map_err(unread)?;
     let meta = table.table_metadata(&def.columns, &t).map_err(unread)?;
-    let held = Held::new(&def.columns, table, &t, &meta);
+    let held = Held::new(&def.columns, table, &t, &meta).with_nan(nan);
     RowRule::filter(condition, &held, lookup).map_err(NotChosen::Rule)
 }
 
