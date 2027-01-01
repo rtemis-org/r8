@@ -394,5 +394,6 @@ def test_a_table_counts_nan_apart_from_missing() -> None:
     assert x.filter("is_missing(crp)").rows == 1
     assert x.filter("is_nan(crp)").rows == 2
     assert x.deduplicate(by="crp").rows == 3
-    assert "is_nan()" in refused("template_value", x.filter, t"crp > {nan}")
+    assert "`is_nan(crp)`" in refused("expression_problems", x.filter, t"crp > {nan}")
+    assert x.filter(t"crp < {float('inf')}").rows == 1
     assert "is_missing()" in refused("template_value", x.filter, t"crp > {missing}")
