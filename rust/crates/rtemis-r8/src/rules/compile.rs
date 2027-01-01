@@ -1057,6 +1057,25 @@ fn test_of_calculated(op: Operator, of: &Logic, test: &Logic) -> Option<Logic> {
     found.then(|| Logic::quantifier(op, of.clone(), test))
 }
 
+/// The refusal of `args`, the two operands of `??`, of the types `first` and `second`.
+fn replacement_refused(args: &[&Logic], first: &Ty, second: &Ty) -> Fault {
+    let hint = match first_before_comparison(args[0], args[1]) {
+        Some(e) if *second == Ty::Bool => Some(phrase!["write ", Part::Expr(Box::new(e))]),
+        _ if *second == Ty::Bool && !matches!(args[1], Logic::Bool(_)) => None,
+        _ => value_like(first),
+    };
+    let replacement = phrase![
+        "the value after ",
+        Operator::Coalesce,
+        " takes the place of a missing one, so it"
+    ];
+    let of = Part::Expr(Box::new(args[0].clone()));
+    let expected = phrase!["the type of ", of, ", ", first];
+    Fault::wrong(Shape::Operand, replacement, "must have", expected)
+        .found(second)
+        .hint_of(hint)
+}
+
 /// The suggestion of a value of the type `first` after `??`, for a string and a number.
 fn value_like(first: &Ty) -> Option<Phrase> {
     let (what, example) = match first {
@@ -1658,14 +1677,14 @@ impl Compiler<'_> {
 
     /// The type of the values of `op`, `if` or `??`, of the types `a`, the values before,
     /// and `b`: one type, a number of one unit, exact where both are, and a
-    /// string of a factor's label and a string. Another pair is refused with the
-    /// suggestion `hint`, and has no type, so that what reads it is not refused as well.
+    /// string of a factor's label and a string. Another pair is refused by `refused`,
+    /// and has no type, so that what reads it is not refused as well.
     fn one_value_type(
         &mut self,
         op: Operator,
         (a, b): (&Ty, &Ty),
         path: &str,
-        hint: Option<Phrase>,
+        refused: impl FnOnce() -> Fault,
     ) -> Ty {
         match (a, b) {
             (Ty::SemiStructured, _) | (_, Ty::Any | Ty::SemiStructured) => a.clone(),
@@ -1684,13 +1703,7 @@ impl Compiler<'_> {
             (Ty::String, Ty::Factor { .. }) | (Ty::Factor { .. }, Ty::String) => Ty::String,
             _ if std::mem::discriminant(a) == std::mem::discriminant(b) => a.clone(),
             _ => {
-                self.error(
-                    "rule_type",
-                    path,
-                    Fault::wrong(Shape::Operand, op, "must give", "values of one type")
-                        .found(phrase![a, " and ", b])
-                        .hint_of(hint),
-                );
+                self.error("rule_type", path, refused());
                 Ty::Any
             }
         }
@@ -3545,19 +3558,10 @@ impl Compiler<'_> {
                     if result == Ty::Any {
                         result = t.clone();
                     } else if *t != Ty::Any {
-                        let hint = match first_before_comparison(args[0], args[1]) {
-                            Some(e) if *t == Ty::Bool => {
-                                Some(phrase!["write ", Part::Expr(Box::new(e))])
-                            }
-                            _ if *t == Ty::Bool && !matches!(args[1], Logic::Bool(_)) => None,
-                            _ => value_like(&result),
-                        };
-                        result = self.one_value_type(
-                            Operator::Coalesce,
-                            (&result, t),
-                            &format!("{path}/{i}"),
-                            hint,
-                        );
+                        let refused = || replacement_refused(args, &result, t);
+                        let at = format!("{path}/{i}");
+                        result =
+                            self.one_value_type(Operator::Coalesce, (&result, t), &at, refused);
                     }
                 }
                 let mut parts = parts.into_iter().map(|(e, _)| e);
@@ -3741,7 +3745,16 @@ impl Compiler<'_> {
                         result = t.clone();
                     } else if *t != Ty::Any {
                         let at = format!("{path}/{i}");
-                        result = self.one_value_type(Operator::If, (&result, t), &at, None);
+                        let refused = || {
+                            Fault::wrong(
+                                Shape::Operand,
+                                Operator::If,
+                                "must give",
+                                "values of one type",
+                            )
+                            .found(phrase![&result, " and ", t])
+                        };
+                        result = self.one_value_type(Operator::If, (&result, t), &at, refused);
                     }
                 }
                 return (
