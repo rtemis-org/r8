@@ -1716,13 +1716,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             levels: RefCell::default(),
             met: RefCell::default(),
         };
-        let mut found: Vec<(usize, Found<'_>)> = Vec::with_capacity(of.aggregates);
-        aggregates(&of.invariant, &mut found);
-        if let Some(w) = &of.when {
-            aggregates(w, &mut found);
-        }
-        // One within the operand of another comes before it.
-        found.sort_by_key(|(at, _)| *at);
+        let found = placed_aggregates(of);
         for (at, f) in found {
             let started = std::time::Instant::now();
             let v = match f {
@@ -3749,17 +3743,27 @@ fn gathered_of(op: Op, p: f64, cells: &mut [f64]) -> f64 {
     }
 }
 
-/// The aggregates of `of` over one column, each as its operation, the
-/// column's place among `of.cells`, and `skip`, in the order in which
-/// [`Eval::with_functions`] evaluates them.
-pub(super) fn column_aggregates(of: &Rows) -> Vec<(Op, usize, bool)> {
-    let mut found: Vec<(usize, Found<'_>)> = Vec::with_capacity(of.aggregates);
+/// The aggregates and the calls of `of` in the order of their places, each
+/// once: one within the operand of another comes before it. `coalesce()` and
+/// `is.finite()` read their operand twice, so one aggregate can stand in two
+/// parts of the expression under one place, and the evaluator holds one value
+/// for each place.
+fn placed_aggregates(of: &Rows) -> Vec<(usize, Found<'_>)> {
+    let mut found = Vec::with_capacity(of.aggregates);
     aggregates(&of.invariant, &mut found);
     if let Some(w) = &of.when {
         aggregates(w, &mut found);
     }
     found.sort_by_key(|(at, _)| *at);
+    found.dedup_by_key(|(at, _)| *at);
     found
+}
+
+/// The aggregates of `of` over one column, each as its operation, the
+/// column's place among `of.cells`, and `skip`, in the order in which
+/// [`Eval::with_functions`] evaluates them.
+pub(super) fn column_aggregates(of: &Rows) -> Vec<(Op, usize, bool)> {
+    placed_aggregates(of)
         .into_iter()
         .filter_map(|(_, f)| match f {
             Found::Aggregate(op, [Expr::Cell(k)], skip) => Some((op, *k, skip)),
