@@ -80,8 +80,9 @@
 #' A violation of an invariant that is an `all()` reports each failing
 #' element's path. `length()`, `sum()`, `mean()`, `median()`, `min()`, `max()`,
 #' `sd()`, `var()`, `quantile(x, p)`, `non_decreasing()`, and `non_increasing()`
-#' read a whole vector, without copying it; `n_distinct()`, `na_count()`,
-#' `first()`, and `last()` read its elements. Paired elements of two vectors are columns of a
+#' read a whole vector, without copying it; `n_distinct()`, `na_count()`, `n_nonmissing()`,
+#' `first()`, and `last()` read its elements, and `omit_missing()` gives those that are not
+#' missing. Paired elements of two vectors are columns of a
 #' `type_table()`, whose `rules` apply to each row.
 #'
 #' @section Constants:
@@ -105,17 +106,17 @@
 #' `minutes_between()`, `hours_between()`, `days_between()`, `years_between()`,
 #' `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
-#' `nan_to_missing()`, `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
+#' `nan_to_missing()`, `omit_missing()`, `require_nonmissing()`, `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
 #' `as_integer()`, `as_double()`,
 #' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
 #' `quantile()`, `sd()`, `var()`, `cor()`, `rank()`, `row_number()`, `n()`, `count()`,
-#' `na_count()`, `n_distinct()`,
+#' `na_count()`, `n_nonmissing()`, `n_distinct()`,
 #' `first()`, `last()`, `all()`, `any()`, `subset()`, `is_subsequence()`,
 #' `disjoint()`, `in_bounds()`, `non_decreasing()`, `non_increasing()`,
 #' `paste0()` or `concat()`, `c()` of constants, `NA`, and `val()`; in an
 #' expression of [calc()], [each()]. `na.rm = TRUE` in an aggregate other than `n()`,
-#' `na_count()`, `rank()`, and `row_number()`
+#' `na_count()`, `n_nonmissing()`, `rank()`, and `row_number()`
 #' leaves out the missing cells of a table's column.
 #'
 #' `contains(x, part)`, `starts_with(x, prefix)`, and `ends_with(x, suffix)` search the strings
@@ -1057,7 +1058,7 @@ each_call <- function(s) {
 #' A number's kind follows R's arithmetic and is known before the expression runs:
 #'
 #' * Integer: an integer column, an integer constant (`1L`), `n()`, `count()`,
-#'   `n_distinct()`, `na_count()`, `nchar()`, and `as_integer()`; and, of integers,
+#'   `n_distinct()`, `na_count()`, `n_nonmissing()`, `nchar()`, and `as_integer()`; and, of integers,
 #'   `+`, `-`, `*`, `%%`, `abs()`, `sum()`, and a choice (`min()`, `max()`, `first()`,
 #'   `last()`, `pmin()`, `pmax()`, `if`, and `%??%`).
 #' * Double: a double operand, a double constant (`1`), `/`, `^`, a root, a
@@ -1096,6 +1097,7 @@ each_call <- function(s) {
 #' * `n()`: the number of rows.
 #' * `count(cond)`: the rows where `cond` is true.
 #' * `na_count(x)`: the missing cells of `x`, without `NaN`.
+#' * `n_nonmissing(x)`: the cells of `x` that are not missing, `NaN` among them.
 #' * `n_distinct(x)`: the distinct values of `x`, the missing cells counted as one, and
 #'   every `NaN` as another.
 #' * `sum()`: of integers an integer, and of doubles the exact sum, rounded once.
@@ -1125,12 +1127,18 @@ each_call <- function(s) {
 #' * An aggregate over a missing cell is missing, and so are `first()` and
 #'   `last()` of a missing first or last cell. An aggregate over a `NaN` and no missing cell
 #'   is `NaN`.
-#' * `na.rm = TRUE` leaves out the missing cells and every `NaN`, and `na_count()` takes none.
+#' * `na.rm = TRUE` leaves out the missing cells and every `NaN`. `na_count()` and
+#'   `n_nonmissing()` take none.
 #'   `cor()` leaves out the rows where one of its two columns has either.
+#' * `omit_missing(x)` as the operand of an aggregate, `calc(mean(omit_missing(crp)))`, leaves
+#'   out the missing cells and keeps every `NaN`. It stands nowhere else in `calc()`, since it
+#'   gives fewer values than the table has rows.
+#' * `require_nonmissing(x)` is `x`, and an error of its row where `x` is missing. A `NaN`
+#'   stays.
 #' * `rank()` of a missing cell is missing, and that of `NaN` is `NaN`. Neither counts among
 #'   the places of the others, as with `na.last = "keep"` of R's `rank()`, so `rank()` takes
 #'   no `na.rm`.
-#' * With no cell left, `sum()`, `n_distinct()`, and `na_count()` are 0. `mean()`,
+#' * With no cell left, `sum()`, `n_distinct()`, `na_count()`, and `n_nonmissing()` are 0. `mean()`,
 #'   `median()`, `quantile()`, `sd()`, and `var()` are `NaN`, with the message
 #'   `calculation_nan`, and so are `sd()` and `var()` of one cell, and `cor()` of fewer than
 #'   two rows or of a column whose numbers are all equal. `min()`, `max()`, `first()`,

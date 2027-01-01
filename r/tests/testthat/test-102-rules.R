@@ -182,6 +182,7 @@ test_that("sd(), quantile(), n_distinct(), na_count(), first(), and last() of a 
         rule(quantile(p, 0.9) <= 10, id = "Q90"),
         rule(n_distinct(s) == length(s), id = "DISTINCT"),
         rule(na_count(c) == 0, id = "COMPLETE"),
+        rule(n_nonmissing(c) == length(omit_missing(c)), id = "COUNTED"),
         rule(first(c) <= last(c), id = "ORDER")
       )
     )

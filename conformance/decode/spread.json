@@ -266,6 +266,8 @@
           }
         ]
       },
+      {"kind": "struct", "name": "Omits", "description": "", "version": 1, "fields": [{"name": "x", "type": {"kind": "vec", "element": {"kind": "double", "allow_missing": true}}, "description": ""}], "rules": [{"id": "ENOUGH", "invariant": {">=": [{"n_nonmissing": [{"val": ["x"]}]}, 2]}}, {"id": "POSITIVE", "invariant": {">": [{"mean": [{"omit_missing": [{"val": ["x"]}]}]}, 0]}}]},
+      {"kind": "struct", "name": "Requires", "description": "", "version": 1, "fields": [{"name": "x", "type": {"kind": "vec", "element": {"kind": "double", "allow_missing": true}}, "description": ""}], "rules": [{"id": "FIRST", "invariant": {">": [{"require_nonmissing": [{"first": [{"val": ["x"]}]}]}, 0]}}]},
       {
         "kind": "struct",
         "name": "Middle",
@@ -706,6 +708,10 @@
       "type": "ns::Tested",
       "input": {"x": [1.0, 2.0]},
       "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "MEAN"}, {"code": "rule_violation", "path": "", "rule": "MEDIAN"}, {"code": "rule_violation", "path": "", "rule": "QUANTILE"}, {"code": "rule_violation", "path": "", "rule": "SD"}, {"code": "rule_violation", "path": "", "rule": "MAX"}, {"code": "rule_violation", "path": "", "rule": "FIRST"}, {"code": "rule_violation", "path": "", "rule": "FINITE"}, {"code": "rule_violation", "path": "", "rule": "TO_MISSING"}]}
-    }
+    },
+    {"id": "omit-missing-of-a-vector", "description": "`n_nonmissing` counts the elements that are not missing, and `omit_missing` leaves the missing ones out.", "op": "decode", "type": "ns::Omits", "input": {"x": [1.0, null, 2.0]}, "expect": {"valid": true}},
+    {"id": "omit-missing-of-a-vector-fails", "description": "One element is not missing, and it is negative.", "op": "decode", "type": "ns::Omits", "input": {"x": [null, -1.0]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "ENOUGH"}, {"code": "rule_violation", "path": "", "rule": "POSITIVE"}]}},
+    {"id": "require-nonmissing-in-a-rule", "description": "The first element has a value.", "op": "decode", "type": "ns::Requires", "input": {"x": [1.0, null]}, "expect": {"valid": true}},
+    {"id": "require-nonmissing-in-a-rule-of-a-missing-element", "description": "`require_nonmissing` of a missing value is an error of the rule, which a comparison of it is not.", "op": "decode", "type": "ns::Requires", "input": {"x": [null, 1.0]}, "expect": {"errors": [{"code": "rule_error", "path": "", "rule": "FIRST"}]}}
   ]
 }

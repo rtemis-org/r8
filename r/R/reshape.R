@@ -193,7 +193,7 @@ r8unpivot <- function(
 #' rows of each cell, computed as [r8summarize()] computes it, and each entry
 #' takes the name and the type that [r8summarize()] gives it. A cell that no
 #' row gives takes `fill`, or the entry's aggregate of no rows: 0 for `n()`,
-#' `count()`, `sum()`, `n_distinct()`, and `na_count()`, and a missing value for
+#' `count()`, `sum()`, `n_distinct()`, `na_count()`, and `n_nonmissing()`, and a missing value for
 #' the others. A column that holds such a cell without `fill` stores the
 #' optional form of its type. A typed function that an entry calls is called
 #' over the rows of each cell, and over no rows where such a cell takes its
