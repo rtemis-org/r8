@@ -5,8 +5,8 @@
 
 use extendr_api::{GetSexp, Result, Robj, SEXP};
 use extendr_ffi::{REAL, Rf_allocVector, SEXPTYPE};
-use rtemis_r8::diagnostic::types::TypeChanged;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::types::TypeChanged;
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::table::assign::NotAssigned;

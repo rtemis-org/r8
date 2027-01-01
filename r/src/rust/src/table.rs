@@ -21,11 +21,11 @@ use rtemis_r8::diagnostic::calculation_nan::{CalculationNan, NanPlaces};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::diagnostic::rules_dropped::{Lacking, RulesDropped};
-use rtemis_r8::diagnostic::types::TypeChanged;
 use rtemis_r8::diagnostic::tables::{
     Altered, Check, ExpressionNoValue, IndexRefusal, Internal, ObjectAltered, Part as IndexPart,
     Taking, expression_problems,
 };
+use rtemis_r8::diagnostic::types::TypeChanged;
 use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::notation::notation;
 use rtemis_r8::ir::{ColumnDef, FieldType, Logic, RuleDef, TableDef, TypeDef};
@@ -1542,7 +1542,14 @@ fn value_as_raven(
     // SAFETY: a raven has the columns of `h` in their order, so the names are those of `h`,
     // which holds the columns and the names.
     let made = unsafe {
-        value_of(&raven(), &columns, h.names_of, e.meta.into_owned(), &*h.docs, h.rows)
+        value_of(
+            &raven(),
+            &columns,
+            h.names_of,
+            e.meta.into_owned(),
+            &*h.docs,
+            h.rows,
+        )
     }?;
     Ok((made, e.type_changed))
 }

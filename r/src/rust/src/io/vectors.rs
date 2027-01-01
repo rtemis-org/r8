@@ -173,9 +173,7 @@ pub(super) fn scalar(x: &Robj, i: usize, kind: &Kind) -> Option<Scalar> {
     let number = || -> Option<f64> {
         match (x.as_real_slice(), x.as_integer_slice()) {
             // NaN is a double alone.
-            (Some(s), _) if matches!(kind, Kind::Double) => {
-                Some(s[i]).filter(|v| !is_na_real(*v))
-            }
+            (Some(s), _) if matches!(kind, Kind::Double) => Some(s[i]).filter(|v| !is_na_real(*v)),
             (Some(s), _) => Some(s[i]).filter(|v| !v.is_nan()),
             (_, Some(s)) => Some(s[i]).filter(|v| *v != NA_INTEGER).map(f64::from),
             _ => None,
