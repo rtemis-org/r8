@@ -3544,9 +3544,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     && let Some((c, Expr::Lit(Scalar::Bool(b)))) = e.as_or_else()
                     && let Block::Bool(mut x) = self.block(c, lo, hi)?
                 {
+                    // Every state is written, so that the loop runs over vectors.
+                    let other = u8::from(*b);
                     x.iter_mut()
-                        .filter(|v| **v == NA)
-                        .for_each(|v| *v = u8::from(*b));
+                        .for_each(|v| *v = if *v == NA { other } else { *v });
                     return Ok(Block::Bool(x));
                 }
                 self.choice(parts, lo, hi)
