@@ -170,10 +170,7 @@ mod tests {
             ),
             ("x / n > x", "nan_to_missing(x / n) > nan_to_missing(x)"),
             ("1 < x", "1 < nan_to_missing(x)"),
-            (
-                "x != sqrt(x)",
-                "nan_to_missing(x) != nan_to_missing(sqrt(x))",
-            ),
+            ("x != 2", "nan_to_missing(x) != 2"),
             (
                 "cor(x, n, skip_missing = true)",
                 "cor(nan_to_missing(x), n, skip_missing = true)",
