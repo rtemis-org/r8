@@ -637,3 +637,39 @@ fn a_block_that_its_bounds_leave_out_holds_no_row_of_a_filter() {
     let whole = x.filter(&rule("m > 4"), &settings);
     assert_eq!(refused.unwrap_err().code(), whole.unwrap_err().code());
 }
+
+/// `x ?? 0`, which fills the missing values of `x` in one pass, gives what the choice by
+/// `is_missing(x)` gives, over a column and over calculations, `NaN` as itself.
+#[test]
+fn a_replaced_value_is_that_of_the_choice() {
+    let cells = [
+        1.0,
+        f64::from_bits(crate::abi::NA_DOUBLE_BITS),
+        f64::NAN,
+        0.25,
+        f64::INFINITY,
+    ];
+    let columns = vec![
+        OwnedColumn::Double(cells.to_vec().into()),
+        OwnedColumn::Integer(vec![1, 2, 3, i32::MIN, 5].into()),
+    ];
+    let names = Arc::new(ColumnNames::from_iter(["v", "k"]));
+    let mut meta = TableMetadata::builder(columns.len());
+    for c in &columns {
+        meta.push(c.stored_type(), ColumnFacts::default());
+    }
+    let x = Table::new(5, names, columns, Arc::new(meta.finish())).unwrap();
+    let kept = |text: &str| {
+        let condition = parse(text, ExprPlace::Filter, &NoSession).expect(text);
+        let made = x.rows_where(&condition, &Settings::default());
+        made.expect(text).0
+    };
+    for of in ["v", "k", "v + k", "if k > 2 { v } else { missing }"] {
+        for other in ["0.5", "max(k, skip_missing = true)"] {
+            let replaced = format!("(({of}) ?? {other}) >= 0.5");
+            let chosen = format!("(if is_missing({of}) {{ {other} }} else {{ {of} }}) >= 0.5");
+            assert_eq!(kept(&replaced), kept(&chosen), "{replaced}");
+        }
+    }
+    assert_eq!(kept("(v ?? 0.5) >= 0.5"), [0, 1, 4]);
+}

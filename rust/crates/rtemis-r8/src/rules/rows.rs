@@ -1192,6 +1192,36 @@ impl<'e, 'a> Block<'e, 'a> {
         }
     }
 
+    /// The block with `other` in the place of each missing value: of logicals and a logical,
+    /// and of numbers and a number. `None` for any other two.
+    fn filled(self, other: &Scalar) -> Option<Self> {
+        // Every cell is written, so that each loop runs over vectors.
+        match (self, other) {
+            (Block::Bool(mut x), Scalar::Bool(other)) => {
+                let other = u8::from(*other);
+                x.iter_mut()
+                    .for_each(|v| *v = if *v == NA { other } else { *v });
+                Some(Block::Bool(x))
+            }
+            (Block::Number(x, mut states), Scalar::Num(other)) => {
+                let of = |x: f64| if is_na_real(x) { *other } else { x };
+                let mut x = match x {
+                    Numbers::Host(x) => x.iter().map(|x| of(*x)).collect(),
+                    Numbers::Own(mut x) => {
+                        x.iter_mut().for_each(|x| *x = of(*x));
+                        x
+                    }
+                };
+                let states_of = states.iter_mut().flatten();
+                for (x, s) in x.iter_mut().zip(states_of).filter(|(_, s)| **s == MISSING) {
+                    (*x, *s) = (*other, 0);
+                }
+                Some(Block::Number(Numbers::Own(x), states))
+            }
+            _ => None,
+        }
+    }
+
     /// The numbers, or the one of every row, and the states.
     fn numbers(&self, n: usize) -> Result<(Operand<'_>, States), RowsNotEvaluated> {
         match self {
@@ -3537,18 +3567,17 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 _ => vec![0; n],
             })),
             Expr::If(parts) => {
-                // `c ?? false` computes the condition `c` once. Where a `NaN` is refused or
-                // traced, `is.na()` reads other cells than `c` gives ([`Eval::tested`]).
+                // `x ?? 0` computes `x` once. Where a `NaN` is refused or traced, `is.na()`
+                // reads other cells than `x` gives ([`Eval::tested`]).
                 let is_one_pass = !matches!(self.on_nan.get(), OnNan::Refuses | OnNan::Traces);
                 if is_one_pass
-                    && let Some((c, Expr::Lit(Scalar::Bool(b)))) = e.as_or_else()
-                    && let Block::Bool(mut x) = self.block(c, lo, hi)?
+                    && let Some((x, other @ (Expr::Lit(_) | Expr::Aggregate { .. }))) =
+                        e.as_or_else()
+                    && let Block::One(other) = self.block(other, lo, hi)?
+                    && matches!(other, Scalar::Bool(_) | Scalar::Num(_))
+                    && let Some(filled) = self.block(x, lo, hi)?.filled(&other)
                 {
-                    // Every state is written, so that the loop runs over vectors.
-                    let other = u8::from(*b);
-                    x.iter_mut()
-                        .for_each(|v| *v = if *v == NA { other } else { *v });
-                    return Ok(Block::Bool(x));
+                    return Ok(filled);
                 }
                 self.choice(parts, lo, hi)
             }
