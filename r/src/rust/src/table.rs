@@ -41,7 +41,7 @@ use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::calc::ComputedType;
 use rtemis_r8::rules::key_cells::{KeyColumns, key_columns};
 use rtemis_r8::rules::{
-    Chosen, ChosenFor, ExprPlace, NotChosen, TableNotRead, TypeLookup, choose_rows,
+    Chosen, ChosenFor, ExprPlace, NanMeaning, NotChosen, TableNotRead, TypeLookup, choose_rows,
 };
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, assign, dry_run};
@@ -1981,10 +1981,14 @@ fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str, chosen_for: ChosenFor) 
     Ok(rows)
 }
 
-/// The expressions `exprs` that R captured, over the columns of the table value `x`, held as
-/// `h`, in the core's form with the meaning that R gives a `NaN` written out.
-fn r_meanings(x: SEXP, h: &Held, exprs: &[&Logic], place: ExprPlace) -> Vec<Logic> {
-    rtemis_r8::rules::calc::r_meanings(RView::Whole(x), h.def(), exprs, place, &*h.docs)
+/// The calculations `exprs` that R captured, over the columns of the table value `x`, held
+/// as `h`, in the core's form with the meaning that R gives a `NaN` written out, as a plan
+/// and a pivot hold them. A call that computes alone compiles the expressions as captured,
+/// with [`NanMeaning::R`].
+fn r_meanings(x: SEXP, h: &Held, exprs: &[Logic]) -> Vec<Logic> {
+    let refs: Vec<&Logic> = exprs.iter().collect();
+    let place = ExprPlace::Calculation;
+    rtemis_r8::rules::calc::r_meanings(RView::Whole(x), h.def(), &refs, place, &*h.docs)
 }
 
 /// The condition of `rule`, a list of one `rule()`, and what it chooses of the
@@ -2000,8 +2004,8 @@ fn chosen_by(
 ) -> std::result::Result<(Logic, Chosen), NotAsked> {
     let s = RSyntax;
     let condition = condition_of(rule)?;
-    let meant = r_meanings(x, h, &[&condition], ExprPlace::Filter);
-    let found = choose_rows(RView::Whole(x), h.def(), &meant[0], &*h.docs, counts);
+    let (view, nan) = (RView::Whole(x), NanMeaning::R);
+    let found = choose_rows(view, h.def(), &condition, nan, &*h.docs, counts);
     let found = found.map(|chosen| (condition, chosen));
     found.map_err(|e| {
         NotAsked::Record(Box::new(match e {
@@ -4529,7 +4533,10 @@ fn calc_run(
     let hold = crate::conversion::Hold::new();
     let h = c.h;
     let names = &c.computed.names;
-    let refs: Vec<&rtemis_r8::ir::Logic> = c.computed.logic.iter().collect();
+    let meant = trace
+        .as_ref()
+        .map(|_| r_meanings(c.x, h, &c.computed.logic));
+    let refs: Vec<&Logic> = meant.as_ref().unwrap_or(&c.computed.logic).iter().collect();
     let key_names: Vec<String> = c.keys.iter().map(|k| k.to_string()).collect();
     let host = crate::typed_calls::RFunctions::new(
         h.names.of,
@@ -4759,7 +4766,8 @@ fn calc_plan(
     function: &str,
     label: Option<&str>,
 ) -> std::result::Result<rtemis_r8::plan::Plan, Robj> {
-    let refs: Vec<&rtemis_r8::ir::Logic> = computed.logic.iter().collect();
+    let meant = r_meanings(x, h, &computed.logic);
+    let refs: Vec<&Logic> = meant.iter().collect();
     let label = label.map_or_else(|| computed.label(), str::to_string);
     let budget = grouping_budget(function, keys)?;
     let planned = match rtemis_r8::rules::calc::plan(
@@ -5153,6 +5161,7 @@ impl CallColumns {
         rtemis_r8::rules::calc::StatedTypes {
             types: &self.types,
             convert_zones: self.convert_zones,
+            nan: NanMeaning::R,
         }
     }
 
@@ -5241,8 +5250,6 @@ impl CallColumns {
             out.entry.push(c.entry);
             out.logic.push(c.expr);
         }
-        let exprs: Vec<&Logic> = out.logic.iter().collect();
-        out.logic = r_meanings(x, h, &exprs, ExprPlace::Calculation);
         Ok(out)
     }
 

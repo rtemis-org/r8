@@ -45,8 +45,8 @@ use super::gather::{RVectors, held_or_copy};
 use super::{
     CalcEntries, CallColumns, Held, Mode, NewColumns, RColumns, calc_settled, call_threads,
     computed_table, computed_vector, is_refusal, memory_refused, named_list, not_computed_refusal,
-    not_held_refusal_of, raven, refusal, threads, typed_functions, value_of, with_members,
-    with_threads,
+    not_held_refusal_of, r_meanings, raven, refusal, threads, typed_functions, value_of,
+    with_members, with_threads,
 };
 use crate::rview::{RView, element, inherits, is_null, sexptype, string_elt, strings, xlen};
 
@@ -419,7 +419,10 @@ fn read_call(
             let e =
                 CalcEntries::of_calcs(tags.iter().map(String::as_str).zip(calcs.iter().copied()));
             match CallColumns::of_entries(x, &h, &e, &keys, false) {
-                Ok(c) => Some(c),
+                Ok(mut c) => {
+                    c.logic = r_meanings(x, &h, &c.logic);
+                    Some(c)
+                }
                 Err(refused) => return Ok(Err(refused)),
             }
         }
