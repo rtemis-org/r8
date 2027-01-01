@@ -520,7 +520,7 @@ impl Refusal for ExpressionNoValue {
                 "round the number first, as in `as_integer(round(x))`",
             )),
             Undefined::IntegerOfNan => out.push(Suggestion::words(
-                "make NaN missing first, as in `as_integer(nan_to_missing(x))`",
+                "make NaN missing first, with `nan_to_missing()`",
             )),
             Undefined::NotNumber
             | Undefined::NotDate

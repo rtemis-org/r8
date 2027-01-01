@@ -108,7 +108,8 @@ pub struct GivenColumn<'a> {
     /// the table does.
     pub converts: bool,
     /// Whether that conversion gives distinct cells for distinct ones, missing cells
-    /// aside, so that a unique column stays unique.
+    /// aside, so that a unique column stays unique. The host's conversion itself
+    /// establishes it, since the cells are not compared.
     pub keeps_distinct: bool,
     /// The type that the host infers of its vector, `None` for the default of
     /// the vector's kind.

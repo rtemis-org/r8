@@ -187,6 +187,14 @@ impl Undefined {
         }
     }
 
+    /// The sentence of this error where it says all without the operands: that of
+    /// `as_integer()` of `NaN`.
+    pub fn sentence(self, s: &dyn Syntax) -> Option<String> {
+        let function = || in_backticks(&operator_in(Operator::AsInteger, s));
+        (self == Undefined::IntegerOfNan)
+            .then(|| format!("{} must be given a number, not NaN.", function()))
+    }
+
     /// `(operation, operands) -> sentence`: the sentence of this error of `op` over
     /// `operands`, constants all, which `written` writes; `None` where the operands say no
     /// more than the cause.
@@ -224,10 +232,6 @@ impl Undefined {
         }
         if self == Undefined::DivisionByZero {
             return None;
-        }
-        if self == Undefined::IntegerOfNan {
-            let function = in_backticks(&operator_in(op, s));
-            return Some(format!("{function} must be given a number, not NaN."));
         }
         let [Logic::String(given), ..] = operands else {
             return None;

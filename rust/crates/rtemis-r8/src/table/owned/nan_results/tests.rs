@@ -344,7 +344,14 @@ fn as_integer_refuses_nan_in_every_calculation() {
         "as_integer(c) + 1.0",
         "as_integer(a / b) * 2.0",
     ] {
-        assert!(assigned(text, None).is_err(), "{text}");
+        let why = assigned(text, None).unwrap_err();
+        let said = why.diagnostic(&Neutral).render(&Neutral);
+        // The ratio of the first row is a number that is not whole.
+        let cause = match text.contains('/') {
+            true => "an integer made of a number that is not whole in row 1, and in 3 other rows",
+            false => "an integer made of NaN in row 2",
+        };
+        assert!(said.contains(cause), "{text}: {said}");
     }
     let mut cells = vec![1.0; 200_000];
     (cells[99_999], cells[100_000]) = (NAN, 1.5);
