@@ -142,7 +142,8 @@ impl ReadTableOptions {
     ///
     /// Of a Parquet file the row groups whose statistics exclude the condition stay unread,
     /// and of the columns that the condition does not read, those without a row that it
-    /// keeps. A cell of a row that the condition leaves out is not checked, where another
+    /// keeps. A condition that is missing in a row is refused. A cell of a row that the condition
+    /// leaves out is not checked, where another
     /// column holds it, and refuses nothing.
     pub fn filter(mut self, condition: Logic) -> Self {
         self.filter = Some(condition);

@@ -1224,10 +1224,9 @@ mod tests {
         let of = arranged(&mut told);
         assert_eq!((&of["request"], &of["rows"]), (&json!(1), &json!(2)));
         assert_eq!(of["total"], 4);
-        let statement = "labs |>\n  filter(crp > 5) |>\n  sort(crp, descending = crp)";
+        let statement = "labs |>\n  filter(crp > 5 ?? false) |>\n  sort(crp, descending = crp)";
         assert_eq!(of["statement"], statement);
-        let message = of["message"].as_str().expect("a message");
-        assert!(message.starts_with("1 of 4 rows was left out"), "{message}");
+        assert_eq!(of["undecided"], 1);
         let page = json!({
             "output": 1, "rows": [0, 200], "columns": [0, 2], "count_missing": true,
         });

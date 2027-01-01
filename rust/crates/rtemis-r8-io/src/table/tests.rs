@@ -1194,10 +1194,33 @@ fn condition(text: &str) -> Logic {
     parse(text, ExprPlace::Filter, &NoSession).unwrap()
 }
 
-/// The text of the message of the rows whose condition is missing.
-fn rows_missing(notes: &Notes) -> Option<String> {
-    let note = notes.rows_missing.as_ref()?;
-    Some(note.record(&Neutral).headline)
+/// `(path, options, table, condition) -> (read, filtered)`: the read of the file with the
+/// condition that `??` decides in every row, and the filter of its `table`. The condition
+/// alone gives both the same rows, or the same refusal of the rows where it is missing.
+fn read_and_filtered(
+    (path, ty): (&Path, Option<&TableType>),
+    options: &ReadTableOptions,
+    whole: &Table,
+    text: &str,
+) -> (Table, Table) {
+    let settings = Settings::default();
+    let both = |text: &str| {
+        let read = read(path, ty, options.clone().filter(condition(text)));
+        let filtered = whole.filter(&condition(text), &settings);
+        (read.map(|x| x.0), filtered.map(|x| x.0))
+    };
+    let at = format!("{}: {text}", path.display());
+    match both(text) {
+        (Ok(read), Ok(filtered)) => assert_eq!(read, filtered, "{at}"),
+        (Err(read), Err(filtered)) => {
+            assert_eq!(read.code(), "condition_missing", "{at}: {read}");
+            assert_eq!(read.to_string(), filtered.to_string(), "{at}");
+        }
+        other => panic!("{at}: {other:?}"),
+    }
+    let (read, filtered) = both(&format!("({text}) ?? false"));
+    let of = |x: Result<Table, Error>| x.unwrap_or_else(|e| panic!("{at}: {e:#}"));
+    (of(read), of(filtered))
 }
 
 /// Twelve visits as a CSV file and, in groups of 4 rows, as a Parquet file.
@@ -1276,19 +1299,16 @@ fn a_read_with_a_condition_is_the_whole_read_filtered() {
         let (whole, _) = read(&path, None, options()).unwrap();
         for text in CONDITIONS {
             let at = format!("{}: {text}", path.display());
-            let (filtered, by_filter) = whole.filter(&condition(text), &settings).unwrap();
-            let read_with = |o: ReadTableOptions| {
-                let read = read(&path, None, o.filter(condition(text)));
-                let (x, notes) = read.unwrap_or_else(|e| panic!("{at}: {e:#}"));
-                // A text is read whole, so that its message counts every row.
-                if path.extension().is_some_and(|e| e == "csv") {
-                    assert_eq!(rows_missing(&notes), rows_missing(&by_filter), "{at}");
-                }
-                x
-            };
-            assert_eq!(read_with(options()), filtered, "{at}");
+            let (x, filtered) = read_and_filtered((&path, None), &options(), &whole, text);
+            assert_eq!(x, filtered, "{at}");
             let (some, _) = filtered.select(&["site", "id"], &settings).unwrap();
-            assert_eq!(read_with(options().columns(["site", "id"])), some, "{at}");
+            let o = options().columns(["site", "id"]);
+            let decided = condition(&format!("({text}) ?? false"));
+            assert_eq!(
+                read(&path, None, o.filter(decided)).unwrap().0,
+                some,
+                "{at}"
+            );
         }
     }
 }
@@ -1318,7 +1338,7 @@ fn a_condition_leaves_the_types_of_the_whole_file() {
 }
 
 /// A condition over a column of whole numbers whose last row makes it one of doubles gives
-/// the rows, the message, and the refusal of the whole table.
+/// the rows and the refusals of the whole table.
 #[test]
 fn a_condition_goes_on_where_whole_numbers_become_doubles() {
     let dir = Dir::new("condition-late");
@@ -1339,10 +1359,8 @@ fn a_condition_goes_on_where_whole_numbers_become_doubles() {
         "n > id",
         "!(n < 5)",
     ] {
-        let (filtered, by_filter) = whole.filter(&condition(text), &settings).unwrap();
-        let (x, notes) = read(&path, None, options().filter(condition(text))).unwrap();
+        let (x, filtered) = read_and_filtered((&path, None), &options(), &whole, text);
         assert_eq!(x, filtered, "{text}");
-        assert_eq!(rows_missing(&notes), rows_missing(&by_filter), "{text}");
     }
     // Exact in whole numbers, and refused of doubles.
     let inexact = condition("n * 2 == 4");
@@ -1393,19 +1411,17 @@ fn a_condition_over_a_marked_column_reads_a_typed_table() {
     let ty = labs_of(true, true);
     let (whole, _) = read(&path, Some(&ty), options()).unwrap();
     for text in ["crp > 2", "id == \"1\"", "crp > 1000"] {
-        let (filtered, _) = whole
-            .filter(&condition(text), &Settings::default())
-            .unwrap();
-        let (x, notes) = read(&path, Some(&ty), options().filter(condition(text))).unwrap();
+        let (x, filtered) = read_and_filtered((&path, Some(&ty)), &options(), &whole, text);
         assert_eq!(
             (&x, x.metadata()),
             (&filtered, filtered.metadata()),
             "{text}"
         );
         assert_eq!(x.type_name(), ty.name(), "{text}");
-        let said = rows_missing(&notes).unwrap_or_default();
-        assert!(!said.contains("731.25"), "{said}");
     }
+    let refused = read(&path, Some(&ty), options().filter(condition("crp > 2"))).unwrap_err();
+    assert_eq!(refused.code(), "condition_missing");
+    assert!(!format!("{refused:#}").contains("731.25"), "{refused:#}");
     let path = dir.file("y.csv", "id,crp,site\n1,2,a\n2,low-zq,b\n");
     let refused = read(&path, Some(&ty), options().filter(condition("crp > 2"))).unwrap_err();
     assert_eq!(refused.code(), "cells_unread");
@@ -1435,7 +1451,7 @@ fn a_condition_that_does_not_fit_the_file_is_refused() {
     }
 }
 
-/// The message of a condition over a file that is read in parts counts the missing values
+/// The refusal of a condition over a file that is read in parts counts the missing values
 /// and the `NaN` of every part.
 #[test]
 fn a_condition_counts_missing_values_and_nan_of_every_part() {
@@ -1447,23 +1463,13 @@ fn a_condition_counts_missing_values_and_nan_of_every_part() {
     let ty = labs_of(false, true);
     let (x, _) = read(&path, Some(&ty), options()).unwrap();
     for text in ["nan_to_missing(crp) > 0", "nan_to_missing(sqrt(crp)) > 0"] {
-        let (whole, by_filter) = x.filter(&condition(text), &Settings::default()).unwrap();
-        let o = options().filter(condition(text));
-        let (y, notes) = read(&path, Some(&ty), o).unwrap();
-        assert_eq!(y, whole, "{text}");
-        assert_eq!(
-            notes.rows_missing,
-            by_filter
-                .rows_missing
-                .map(|n| n.of_read("R8::read_table", 0)),
-            "{text}"
-        );
+        let (y, filtered) = read_and_filtered((&path, Some(&ty)), &options(), &x, text);
+        assert_eq!(y, filtered, "{text}");
     }
 }
 
-/// A group that the statistics exclude stays unread, also one that holds a missing cell:
-/// the table is that of the whole read, and the count of the rows whose condition is
-/// missing covers the rows that were read.
+/// A group stays unread where the statistics show that the condition is false in each of its
+/// rows: also one that holds a missing cell where `??` decides it, and otherwise one without.
 #[cfg(feature = "parquet")]
 #[test]
 fn a_group_that_the_statistics_exclude_is_not_read() {
@@ -1472,16 +1478,22 @@ fn a_group_that_the_statistics_exclude_is_not_read() {
     let csv = "id,age\n1,40\n2,NA\n3,70\n4,NA\n";
     let (x, _) = read(&dir.file("x.csv", csv), None, options()).unwrap();
     let path = grouped(&dir, "x.parquet", &x, 2);
-    let rule = condition("age > 65");
     let (whole, _) = read(&path, None, options()).unwrap();
-    let (filtered, by_filter) = whole.filter(&rule, &Settings::default()).unwrap();
-    let by_condition = || read(&path, None, options().filter(rule.clone()));
-    let (y, notes) = by_condition().unwrap();
+    let (y, filtered) = read_and_filtered((&path, None), &options(), &whole, "age > 65");
     assert_eq!((&y, y.rows()), (&filtered, 1));
-    let missing = "rows were left out because `age` is missing in them.";
-    assert_eq!(rows_missing(&by_filter), Some(format!("2 of 4 {missing}")));
-    let of_part = "1 of the 2 rows read was left out because `age` is missing in it.";
-    assert_eq!(rows_missing(&notes).as_deref(), Some(of_part));
+    // Whether a read with the condition `text` skips the rows of a group.
+    let skipped = |text: &str| {
+        let (_, notes) = read(&path, None, options().filter(condition(text))).unwrap();
+        let said: Vec<String> = notes
+            .diagnostics(&Neutral)
+            .iter()
+            .map(|d| d.render(&Neutral))
+            .collect();
+        said.join("\n").contains("The read skipped 2 rows")
+    };
+    assert!(skipped("age > 65 ?? false"));
+    assert!(skipped("id > 2"));
+    assert!(!skipped("age > 65 ?? true"));
     // A refusal of the condition names the row of the file.
     let divides = condition("age > 65 && id * 2147483647 > 0");
     let by_filter = whole.filter(&divides, &Settings::default()).unwrap_err();
@@ -1495,9 +1507,11 @@ fn a_group_that_the_statistics_exclude_is_not_read() {
         bytes[start as usize..(start + length) as usize].fill(0xFF);
     }
     std::fs::write(&path, bytes).unwrap();
-    assert_eq!(by_condition().unwrap().0, filtered);
-    let or_else = options().filter(condition("age > 65 ?? false"));
-    assert_eq!(read(&path, None, or_else).unwrap().0, filtered);
+    let of = |text: &str| read(&path, None, options().filter(condition(text)));
+    assert_eq!(of("age > 65 ?? false").unwrap().0, filtered);
+    assert_eq!(of("id > 2").unwrap().0.rows(), 2);
+    // The group whose missing cell refuses the condition is read.
+    assert_eq!(of("age > 65").unwrap_err().code(), "file_unreadable");
     assert_eq!(
         read(&path, None, options()).unwrap_err().code(),
         "file_unreadable"

@@ -54,10 +54,7 @@ r8> labs %>% filter(crp > 1)
     labs %>% filter(crp > 1)
          ^^^
   Suggestion: labs |> filter(crp > 1)
-r8> filter(labs, crp > 10)
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+r8> filter(labs, crp > 10 ?? false)
 <raven table> 4 rows × 5 columns
 ┌───┬────────┬────────┬────────────┬────────┬─────────┐
 │   │ id     │ site   │ visit      │    crp │     age │
@@ -165,14 +162,11 @@ The shell has no function `view`. [function_unknown]
     view(labs)
     ^^^^
   Suggestion: show the table in VS Code at the prompt with `:view labs`
-r8> labs |> filter(crp > 10) |> View()
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+r8> labs |> filter(crp > 10 ?? false) |> View()
 The shell has no function `View`. [function_unknown]
-    labs |> filter(crp > 10) |> View()
-                                ^^^^
-  Suggestion: show the table in VS Code at the prompt with `:view labs |> filter(crp > 10)`
+    labs |> filter(crp > 10 ?? false) |> View()
+                                         ^^^^
+  Suggestion: show the table in VS Code at the prompt with `:view labs |> filter(crp > 10 ?? false)`
 r8> a = labs |> view()
 The shell has no function `view`. [function_unknown]
     a = labs |> view()

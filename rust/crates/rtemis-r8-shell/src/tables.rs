@@ -5,12 +5,12 @@ use rtemis_r8::Error;
 use rtemis_r8::table::owned::Notes;
 use rtemis_r8_lang::SourceSpan;
 pub(crate) use rtemis_r8_run::tables::settings;
-use rtemis_r8_run::tables::{self, TableArguments, as_written};
+use rtemis_r8_run::tables::{self, TableArguments};
 
 use crate::call::Arguments;
 use crate::files;
 use crate::refusal::Refusal;
-use crate::session::SYNTAX;
+use crate::session::{RowsFound, SYNTAX};
 use crate::value::Value;
 
 /// What a function gives.
@@ -30,19 +30,19 @@ pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
 }
 
 /// `(name, arguments, found) -> value`: the table that a `filter()` or a `sort()` takes,
-/// with the messages and the refusals of the call, whose rows go into `found` as positions;
-/// `None` for another function.
-pub(crate) fn positions(name: &str, a: &Arguments, found: &mut Vec<u32>) -> Option<Made> {
+/// with the messages and the refusals of the call, whose rows go into `found` as positions,
+/// with the number of those where the condition is missing; `None` for another function.
+pub(crate) fn positions(name: &str, a: &Arguments, found: &mut RowsFound) -> Option<Made> {
     let (x, settings) = (a.table("x"), settings(a));
     let made = match name {
         "filter" => {
-            let (rule, written) = a.condition("rule").expect("declared");
-            let made = x.rows_where(rule, &settings);
-            made.map(|(rows, notes)| (rows, as_written(notes, written)))
+            let (rule, _) = a.condition("rule").expect("declared");
+            x.rows_shown(rule, &settings)
+                .map(|(rows, undecided, notes)| (RowsFound { rows, undecided }, notes))
         }
         "sort" => x
             .row_order(&a.strings("by"), &a.strings("descending"), &settings)
-            .map(|rows| (rows, Notes::default())),
+            .map(|rows| (RowsFound { rows, undecided: 0 }, Notes::default())),
         _ => return None,
     };
     Some(made.map(|(rows, notes)| {
@@ -128,8 +128,11 @@ pub(crate) mod tests {
     fn each_function_gives_the_table_of_the_core() {
         for (text, expected) in [
             ("labs |> filter(crp > 10) |> select([crp])", "crp: 12 20"),
-            // A condition that is missing keeps no row.
-            ("labs |> filter(age > 50) |> select([age])", "age: 52 61"),
+            // `??` decides a row where the condition is missing.
+            (
+                "labs |> filter(age > 50 ?? false) |> select([age])",
+                "age: 52 61",
+            ),
             (
                 "labs |> sort([site, crp], descending = [crp]) |> drop([age])",
                 "site: a a b b; crp: 12 8 20 4",

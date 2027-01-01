@@ -18,7 +18,7 @@ pub struct KeptRows {
     kept: RowsKept,
     /// The rows of the row groups that the statistics exclude.
     skipped: u64,
-    /// The missing values of the condition, over the rows whose cells were read.
+    /// The missing values that the calculations of the condition left out.
     rows_missing: Option<RowsNote>,
     /// Where the condition compares `NaN`, over the same rows.
     comparison_nan: Option<ComparisonNan>,
@@ -40,10 +40,10 @@ impl KeptRows {
         self.kept.row(k)
     }
 
-    /// The message of the rows read whose condition is missing.
+    /// The message of the missing values that the calculations of the condition left out.
     pub fn rows_missing(&self) -> Option<RowsNote> {
         let note = self.rows_missing.clone();
-        note.map(|note| note.of_read(FUNCTION, self.skipped))
+        note.map(|note| note.of_call(FUNCTION))
     }
 
     /// The message of a read of the file `label` that left rows out: how many it kept, and
@@ -347,12 +347,12 @@ impl<F: FileCells> Reads<'_, F> {
         let groups = self.groups_of(rule, &columns, settings, memory)?;
         let table = self.table(&columns, self.read(&columns, memory, groups.as_ref())?)?;
         let at = |k| groups.as_ref().map_or(k, |read| read.row(k));
-        let (rows, notes) = table
-            .rows_where(rule, settings)
-            .map_err(|e| e.map_rows(at))?;
         let of_file = groups
             .as_ref()
             .map_or(table.rows() as u64, RowsKept::of_file);
+        let (rows, notes) = table
+            .rows_where(rule, settings)
+            .map_err(|e| e.map_rows(at).map_undecided(|u| u.rows = of_file))?;
         Ok(KeptRows {
             kept: RowsKept::at(groups.as_ref(), of_file, &rows),
             skipped: of_file - table.rows() as u64,
@@ -408,12 +408,7 @@ impl<F: FileCells> Reads<'_, F> {
             let (rows, notes) = table.rows_where(rule, settings).ok()?;
             let from = before;
             before += table.rows() as u64;
-            if let Some(more) = notes.rows_missing {
-                rows_missing = Some(match rows_missing.take() {
-                    Some(before) => before.joined(more),
-                    None => more,
-                });
-            }
+            rows_missing = rows_missing.take().or(notes.rows_missing);
             if let Some(more) = notes.comparisons_nan.into_iter().next() {
                 let more = more.map_rows(|k| from + k);
                 comparison_nan = Some(match comparison_nan.take() {

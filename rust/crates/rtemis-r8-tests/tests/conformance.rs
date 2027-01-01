@@ -2813,20 +2813,28 @@ fn filter_of<'a, A: rtemis_r8::access::Access<'a>>(
     case: &Value,
 ) -> Option<String> {
     use rtemis_r8::ir::Logic;
-    use rtemis_r8::rules::{NotChosen, choose_rows};
+    use rtemis_r8::rules::{NotChosen, choose_rows, choose_true_rows};
     let rule = need!(
         Logic::from_value(&case["options"]["rule"]).map_err(|e| format!("{e:?}")),
         "`options.rule`"
     );
-    let got = match choose_rows(
-        table,
-        def,
-        &rule,
-        rtemis_r8::rules::NanMeaning::Core,
-        docs,
-        true,
-    ) {
-        Ok(chosen) => serde_json::json!({ "rows": chosen.rows }),
+    let nan = rtemis_r8::rules::NanMeaning::Core;
+    let got = match choose_true_rows(table, def, &rule, nan, docs, true) {
+        Ok((chosen, _)) => {
+            let mut got = serde_json::json!({ "rows": chosen.rows });
+            let undecided = match choose_rows(table, def, &rule, nan, docs, true) {
+                Ok(_) => None,
+                Err(NotChosen::Undecided(e)) => Some(e.missing),
+                Err(e) => return Some(format!("{e:?}, where a viewer shows {got}")),
+            };
+            if undecided != chosen.missing {
+                return Some(format!("{undecided:?}, expected {:?}", chosen.missing));
+            }
+            if let Some(m) = undecided {
+                got["undecided"] = serde_json::json!({ "row": m.first, "count": m.count });
+            }
+            got
+        }
         Err(NotChosen::Row(e)) => {
             serde_json::json!({ "row_error": { "row": e.row, "count": e.count } })
         }
@@ -2843,7 +2851,9 @@ fn filter_of<'a, A: rtemis_r8::access::Access<'a>>(
             return (got != want).then(|| format!("errors {got:?}, expected {want:?}"));
         }
         Err(NotChosen::Table(m)) => return Some(m.text(&rtemis_r8::problem::Neutral)),
-        Err(NotChosen::Memory(m)) => return Some(format!("{m:?}")),
+        Err(e @ (NotChosen::Memory(_) | NotChosen::Undecided(_))) => {
+            return Some(format!("{e:?}"));
+        }
     };
     let want = without("assertion_errors", &case["expect"]);
     (got != want).then(|| format!("{got}, expected {want}"))

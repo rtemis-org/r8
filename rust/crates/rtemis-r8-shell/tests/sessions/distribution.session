@@ -37,10 +37,7 @@ crp     double         1           0 █▆▃▃  40  15.96 (10.96)
 age     integer        1          30 ▄▄██▄ 79  55.00 (13.06)
 first bin's start, plot, last bin's end, mean (sd); % of the rows not missing
 distribution(labs, "site") draws one column.
-r8> labs |> filter(crp > 5) |> distribution(each(base_type = "integer"))
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 5 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 5 && !is_missing(crp)`
+r8> labs |> filter(crp > 5 ?? false) |> distribution(each(base_type = "integer"))
 age  integer, 6 rows, 1 missing (17% of all rows)
 mean 57.20, sd 14.096, median 63.00, quartiles 52.00 and 66.00
                                                         rows  % of 5 not missing

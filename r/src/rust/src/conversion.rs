@@ -64,7 +64,7 @@ use rtemis_r8::diagnostic::unquoted::NameFromVariable;
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, summary_key};
 use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::problem::{RSyntax, positioned};
-use rtemis_r8::rules::{RowsMissing, RowsNote};
+use rtemis_r8::rules::RowsNote;
 use rtemis_r8::table::convert::Replaced;
 use rtemis_r8::table::facts_dropped::FactsDropped;
 use rtemis_r8::table::join::types::JoinTypes;
@@ -268,9 +268,8 @@ impl DefaultNote {
 /// names of a cleaning that lose characters or differ from `like`
 /// (`names_cleaned`, of the kind `conversion`), the
 /// columns that a join or a pivot takes by default (`join_by_default`,
-/// `pivot_by_default`, of the kind `default`), the missing values of a rule that
-/// chooses rows (`rule_aggregate_na` or `rule_rows_missing`, of the kind
-/// `cost`), the intervals of an overlap join of a missing endpoint (`join_endpoints_missing`, of the kind `cost`),
+/// `pivot_by_default`, of the kind `default`), the missing aggregates of a rule
+/// that chooses rows (`rule_aggregate_na`, of the kind `cost`), the intervals of an overlap join of a missing endpoint (`join_endpoints_missing`, of the kind `cost`),
 /// the sorts of an as-of or an overlap join that memory refused, with the
 /// search or the sort in place taken in their place (`join_sort_memory`, of
 /// the kind `cost`), the rules of its result (of the kind `rules`), the
@@ -317,10 +316,6 @@ struct Notes {
     memory: Option<MemoryShare>,
     /// The messages of the notes above, built by [`Notes::build()`].
     built: Vec<Diagnostic>,
-    /// The position in `built` of the message of `rows_missing`, and its facts,
-    /// from which [`Notes::take_written()`] words it with the condition as the
-    /// user's call writes it.
-    rows: Option<(usize, RowsNote)>,
 }
 
 impl Notes {
@@ -355,14 +350,13 @@ impl Notes {
     /// The messages, in the order in which they are raised, built once from
     /// the notes.
     fn build(&mut self) -> &[Diagnostic] {
-        let rows_missing = self.rows_missing.take();
         let (function, nan) = self.nan.take().unwrap_or_default();
         let records = [
             self.names
                 .take()
                 .and_then(|c| c.record("R8::clean_names", &RSyntax)),
             self.default_keys.take().map(|d| d.record()),
-            rows_missing.as_ref().map(|m| m.record(&RSyntax)),
+            self.rows_missing.take().map(|m| m.record(&RSyntax)),
             self.endpoints.take().map(|m| m.record(&RSyntax)),
             self.sort_memory.take().map(|m| m.record(&RSyntax)),
             self.rules.take().and_then(|r| r.record()),
@@ -372,7 +366,6 @@ impl Notes {
             self.host_calls.take().and_then(|c| c.record(&RSyntax)),
             self.memory.take().map(|m| m.record(&RSyntax)),
         ];
-        let start = self.built.len();
         let variables = std::mem::take(&mut self.variables);
         (self.built).extend(variables.iter().map(|v| v.record(&RSyntax)));
         self.built.extend(records.into_iter().flatten());
@@ -380,27 +373,7 @@ impl Notes {
             function: Some(function.clone()),
             ..n.record(&RSyntax)
         }));
-        if let Some(note @ RowsNote::Missing(_)) = rows_missing {
-            let at = self.built[start..]
-                .iter()
-                .position(|d| d.code == RowsMissing::CODE);
-            self.rows = at.map(|at| (start + at, note));
-        }
         &self.built
-    }
-
-    /// [`Notes::take()`] for messages that R signals: the condition of the
-    /// rows left out as the user's call writes it, `d1 > val(lo)`, where the
-    /// call holds its `rule()`. It evaluates R code.
-    fn take_written(mut self) -> Vec<Diagnostic> {
-        self.build();
-        if let Some((at, RowsNote::Missing(mut m))) = self.rows.take()
-            && let Some(written) = crate::caller::condition(&m.function)
-        {
-            m.written = Some(written);
-            self.built[at] = m.record(&RSyntax);
-        }
-        self.built
     }
 
     /// The messages, in the order in which they are raised; the notes start
@@ -657,10 +630,9 @@ pub(crate) fn note_join(m: JoinMessages<'_>, function: &str, x_type: &str) {
     });
 }
 
-/// Notes the missing values of the rule by which the call chose rows, for the
-/// call's message of the kind `cost` (`rule_aggregate_na` where an aggregate is
-/// missing, and otherwise `rule_rows_missing`), which the C routine that ends the call raises as it raises the changes; `verbosity =
-/// 0` adds none.
+/// Notes the missing aggregates of the rule by which the call chose rows, for the
+/// call's message of the kind `cost` (`rule_aggregate_na`), which the C routine that ends
+/// the call raises as it raises the changes; `verbosity = 0` adds none.
 pub(crate) fn note_rows_missing(note: RowsNote) {
     if MODE.with(Cell::get) == SILENT {
         return;
@@ -1070,9 +1042,7 @@ fn r8_conversion_drop() {
 /// @noRd
 #[extendr]
 fn r8_notes_take() -> List {
-    // The text of the user's call is read by R code, which may call R8.
-    let notes = OWN.with(|p| std::mem::take(&mut p.borrow_mut().notes));
-    let records = notes.take_written();
+    let records = OWN.with(|p| p.borrow_mut().notes.take());
     List::from_values(
         records
             .iter()

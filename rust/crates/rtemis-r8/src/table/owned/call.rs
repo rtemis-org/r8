@@ -9,7 +9,7 @@ use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::diagnostic::types::TypeChanged;
 use crate::memory::{MemoryLimit, MemoryShare};
 use crate::name::QualifiedName;
-use crate::rules::{ItemsMissing, NanMeaning, RowsNote};
+use crate::rules::{NanMeaning, RowsNote};
 use crate::settings::builtin_threads;
 use crate::table::convert::Replaced;
 use crate::table::facts_dropped::FactsDropped;
@@ -119,17 +119,14 @@ pub struct Notes {
     pub rules_dropped: Option<RulesDropped>,
     /// The change of the result to a raven, for `type_changed`.
     pub type_changed: Option<TypeChanged>,
-    /// The missing values of the condition that chose the rows, for
-    /// `rule_aggregate_na` or `rule_rows_missing`, or that it reads no column, for
+    /// The missing aggregates of the condition that chose the rows, for
+    /// `rule_aggregate_na`, or that it reads no column, for
     /// `rule_reads_no_column`.
     pub rows_missing: Option<RowsNote>,
     /// Where a calculation of the call gives `NaN`, for `calculation_nan`.
     pub nan_results: Vec<CalculationNan>,
     /// Where a comparison of the call met a `NaN`, for `comparison_nan`.
     pub comparisons_nan: Vec<ComparisonNan>,
-    /// The items that each `filter()` in the function of a map leaves out, for
-    /// `rule_items_missing`.
-    pub items_missing: Vec<ItemsMissing>,
     /// What the declaration of a type replaces in the table that a call converts
     /// to it, for `convert_replaced`.
     pub replaced: Option<Replaced>,
@@ -173,10 +170,8 @@ pub struct Notes {
 
 impl Notes {
     /// Adds what the calculation of `other` states of its values, for the message of the
-    /// call that reads its result: the items that it leaves out, and where it gives or
-    /// compares `NaN`.
+    /// call that reads its result: where it gives or compares `NaN`.
     pub fn add_calculation(&mut self, other: Notes) {
-        self.items_missing.extend(other.items_missing);
         self.nan_results.extend(other.nan_results);
         self.comparisons_nan.extend(other.comparisons_nan);
     }

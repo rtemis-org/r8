@@ -647,12 +647,8 @@ fn a_condition_counts_the_same_rows_alone_and_beside_another() {
     let table = table.unwrap();
     let filtered = |text: &str| {
         let e = logic(text, ExprPlace::Filter);
-        let (made, notes) = table.filter(&e, &Settings::default()).unwrap();
-        let kept: Vec<u64> = match &made.columns()[0] {
-            OwnedColumn::Double(x) => x.iter().map(|x| x.to_bits()).collect(),
-            _ => unreachable!(),
-        };
-        (kept, messages(&notes))
+        let (rows, undecided, notes) = table.rows_shown(&e, &Settings::default()).unwrap();
+        ((rows, undecided), messages(&notes))
     };
     for text in [
         "x > 0.5",
@@ -715,7 +711,7 @@ fn a_filter_counts_the_comparisons_of_each_block_alone() {
     let table = doubles(&[("x", x.collect()), ("y", y.collect())]);
     let condition = "mean(if x > 0 { 1.0 } else { sqrt(y) }) > y";
     let e = logic(condition, ExprPlace::Filter);
-    let (_, notes) = table.filter(&e, &Settings::default()).unwrap();
+    let (_, _, notes) = table.rows_shown(&e, &Settings::default()).unwrap();
     let said = messages(&notes).join("\n");
     assert!(!said.contains("2,048"), "{said}");
     assert!(said.contains("1,024"), "{said}");

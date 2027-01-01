@@ -85,10 +85,20 @@ pub(crate) struct Run<'a> {
     pub is_table: bool,
     /// Where a caller asks for them, the positions of the rows that the last `filter()`
     /// or `sort()` keeps, in place of a table of these rows.
-    pub positions: Option<Vec<u32>>,
+    pub positions: Option<RowsFound>,
     /// The items that a `filter()` over an array has left out, and where a calculation gave
     /// `NaN`, for the messages of the call or the calculation that reads them.
     pub notes: RefCell<Notes>,
+}
+
+/// The rows of a `filter()` or a `sort()` for a viewer, which states the rows that a call
+/// refuses.
+#[derive(Debug, Default)]
+pub struct RowsFound {
+    /// The positions of the rows kept, from 0 and in their order.
+    pub rows: Vec<u32>,
+    /// The number of the rows where the condition is missing.
+    pub undecided: u64,
 }
 
 impl<'a> Run<'a> {

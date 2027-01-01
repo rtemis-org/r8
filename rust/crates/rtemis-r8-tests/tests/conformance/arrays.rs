@@ -9,7 +9,7 @@ use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::problem::Neutral;
 use rtemis_r8::rules::calc::NotComputed;
 use rtemis_r8::rules::shapes::shape_of;
-use rtemis_r8::rules::{ExprPlace, ItemsMissing, NoSession, parse};
+use rtemis_r8::rules::{ExprPlace, NoSession, parse};
 use rtemis_r8::table::owned::{ArrayValue, ColumnNames, OwnedColumn, Settings, Table, TableError};
 use serde_json::{Value, json};
 
@@ -57,10 +57,6 @@ pub fn run(case: &Value) -> Option<String> {
     let shape = shape_of(&e, &shapes);
     let names: Vec<_> = names.iter().map(|(n, x)| (*n, x)).collect();
     let made = ArrayValue::calculate(&e, &names, &Settings::default());
-    let left_out = made.as_ref().map_or(0, |x| counted(&x.1.items_missing));
-    if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
-        return Some(format!("{left_out} items left out"));
-    }
     let differs = |x: &(_, rtemis_r8::table::owned::Notes)| super::nan_differs(&x.1, expect);
     if let Some(differs) = made.as_ref().ok().and_then(differs) {
         return Some(differs);
@@ -77,11 +73,6 @@ pub fn run(case: &Value) -> Option<String> {
         (Err(_), Err(why)) => refused(expect, why.code, &why.path, why.message(&Neutral)),
         (Err(e), Ok(_)) => refusal(expect, &e),
     }
-}
-
-/// The number of the items that every `filter()` leaves out.
-fn counted(left_out: &[ItemsMissing]) -> u64 {
-    left_out.iter().map(|x| x.count).sum()
 }
 
 /// What differs from `expect` in a refusal.
@@ -138,10 +129,6 @@ pub fn run_map_columns(case: &Value) -> Option<String> {
         Ok(made) => made,
         Err(e) => return refusal(expect, &e),
     };
-    let left_out = counted(&notes.items_missing);
-    if json!(left_out) != *expect.get("left_out").unwrap_or(&json!(0)) {
-        return Some(format!("{left_out} cells left out"));
-    }
     if let Some(differs) = super::nan_differs(&notes, expect) {
         return Some(differs);
     }

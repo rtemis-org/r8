@@ -349,7 +349,7 @@ fn a_name_holds_nan_and_an_infinite_value() {
     let told =
         "`x - x` is NaN: a calculation with an infinite value that has no result (`x` is Inf).";
     assert!(out.contains(told), "{out}");
-    for text in ["filter(crp < @x)", "set({z: crp * @x, y: @y})"] {
+    for text in ["filter(crp < @x ?? false)", "set({z: crp * @x, y: @y})"] {
         run(&mut session, &format!("labs |> {text}")).1.expect(text);
     }
     let refused = run(&mut session, "labs |> filter(crp < @y)").1;
@@ -650,7 +650,7 @@ fn an_assertion_ends_a_script_where_it_fails() {
 /// A script says that no row was tested, since a condition of rows then holds.
 #[test]
 fn an_assertion_over_no_rows_is_told_in_a_script() {
-    let text = "old = cohort |> filter(age > 100, verbosity = 0)\nassert old { age >= 18 }";
+    let text = "old = cohort |> filter(age > 100 ?? false)\nassert old { age >= 18 }";
     let (_, out, failure) = over_patients(Session::of_file(), text);
     assert!(failure.is_none());
     let told = "`old` has no rows, so `age >= 18` was not tested and counts as met.\n";
@@ -804,14 +804,14 @@ fn a_column_with_a_dot_is_refused_with_its_right_form() {
     let backticks = "must be in backticks, since it has a dot.";
     for (text, headline, right) in [
         (
-            "iris |> filter(Sepal.Length > 7.5)",
+            "iris |> filter(Sepal.Length > 7.5 ?? false)",
             backticks,
-            "iris |> filter(`Sepal.Length` > 7.5)",
+            "iris |> filter(`Sepal.Length` > 7.5 ?? false)",
         ),
         (
-            "filter(iris, mean(Sepal.Length) > 1 && crp.max < 3)",
+            "filter(iris, mean(Sepal.Length) > 1 && crp.max < 3 ?? false)",
             backticks,
-            "filter(iris, mean(`Sepal.Length`) > 1 && `crp.max` < 3)",
+            "filter(iris, mean(`Sepal.Length`) > 1 && `crp.max` < 3 ?? false)",
         ),
         (
             "filter(filter(iris, site == \"a\"), Sepal.Length > 1)",
@@ -893,8 +893,8 @@ fn a_count_of_rows_and_a_longer_name_have_their_edits() {
             "labs |> summarize({n: n() + 1}, by = site)",
         ),
         (
-            "labs |> filter(bill_length > 5)",
-            "labs |> filter(bill_len > 5)",
+            "labs |> filter(bill_length > 5 ?? false)",
+            "labs |> filter(bill_len > 5 ?? false)",
         ),
         ("labs |> select(bill_length)", "labs |> select(bill_len)"),
     ] {
@@ -964,7 +964,7 @@ fn no_output_shows_a_value_of_a_sensitive_column() {
     };
     check(&out, &setup);
     // `m` has a value: three patients are older.
-    let (out, ran) = run(&mut session, "labs |> filter(age > @m)");
+    let (out, ran) = run(&mut session, "labs |> filter(age > @m ?? false)");
     ran.expect("a condition reads it");
     assert!(out.contains("3 rows"), "{out}");
     for text in [

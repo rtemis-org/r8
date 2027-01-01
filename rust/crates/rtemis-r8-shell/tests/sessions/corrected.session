@@ -1043,10 +1043,7 @@ r8> labs |> filter(visit > "January")
 A string compared with a date must be a date, YYYY-MM-DD, not "January". [expression_problems]
     labs |> filter(visit > "January")
                    ^^^^^^^^^^^^^^^^^
-r8> labs |> filter(site == "north" && crp > 10)
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `site == "north" && (crp > 10 || is_missing(crp))`;
-              leave it out without this message with the condition `site == "north" && crp > 10 && !is_missing(crp)`
+r8> labs |> filter(site == "north" && crp > 10 ?? false)
 <raven table> 1 row × 5 columns
 ┌───┬────────┬────────┬────────────┬────────┬─────────┐
 │   │ id     │ site   │ visit      │    crp │     age │

@@ -53,9 +53,12 @@ r8> from_mean |> select([id, diff])
 │ 8 │ p08    │   -0.9667 │
 └───┴────────┴───────────┘
 r8> labs |> filter(crp > 1000)
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 1000 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 1000 && !is_missing(crp)`
+The condition `crp > 1000` is missing in 1 of 8 rows, row 3, because `crp` is missing in it. [condition_missing]
+    labs |> filter(crp > 1000)
+                   ^^^^^^^^^^
+  Suggestion: leave this row out with `crp > 1000 ?? false`;
+              keep it with `crp > 1000 ?? true`
+r8> labs |> filter(crp > 1000 ?? false)
 <raven table> 0 rows × 5 columns
 ┌────────┬────────┬───────┬────────┬─────────┐
 │ id     │ site   │ visit │    crp │     age │
@@ -210,10 +213,7 @@ r8> labs |> summarize({n: n()}, by = keys)
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
     Received: the name `keys`
   Suggestion: write `summarize({n: n()}, by = @keys)` for the value that you named `keys`
-r8> labs |> filter(crp > 20) |> select(id)
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
+r8> labs |> filter(crp > 20 ?? false) |> select(id)
 <raven table> 2 rows × 1 column
 ┌───┬────────┐
 │   │ id     │
@@ -274,7 +274,7 @@ r8> labs |> sort(crp, descending = true)
     labs |> sort(crp, descending = true)
                                    ^^^^
   Suggestion: write it as in `descending = crp`, where `descending` lists the columns that go from high to low
-r8> labs |> filter(crp > 20, verbosity = 0) |> select(["id", each(base_type = "double")])
+r8> labs |> filter(crp > 20 ?? false, verbosity = 0) |> select(["id", each(base_type = "double")])
 <raven table> 2 rows × 2 columns
 ┌───┬────────┬────────┐
 │   │ id     │    crp │
@@ -283,7 +283,7 @@ r8> labs |> filter(crp > 20, verbosity = 0) |> select(["id", each(base_type = "d
 │ 1 │ p04    │   27.1 │
 │ 2 │ p06    │   33.4 │
 └───┴────────┴────────┘
-r8> labs |> filter(crp > 20, verbosity = 0) |> drop(each(starts_with = ["v", "a"]))
+r8> labs |> filter(crp > 20 ?? false, verbosity = 0) |> drop(each(starts_with = ["v", "a"]))
 <raven table> 2 rows × 3 columns
 ┌───┬────────┬────────┬────────┐
 │   │ id     │ site   │    crp │
@@ -292,7 +292,7 @@ r8> labs |> filter(crp > 20, verbosity = 0) |> drop(each(starts_with = ["v", "a"
 │ 1 │ p04    │ east   │   27.1 │
 │ 2 │ p06    │ north  │   33.4 │
 └───┴────────┴────────┴────────┘
-r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), "crp", @keys, each()])
+r8> labs |> filter(crp > 20 ?? false, verbosity = 0) |> select([each(base_type = "integer"), "crp", @keys, each()])
 <raven table> 2 rows × 5 columns
 ┌───┬─────────┬────────┬────────┬────────┬────────────┐
 │   │     age │    crp │ site   │ id     │ visit      │
@@ -301,10 +301,10 @@ r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer
 │ 1 │      70 │   27.1 │ east   │ p04    │ 2026-01-15 │
 │ 2 │      66 │   33.4 │ north  │ p06    │ 2026-01-19 │
 └───┴─────────┴────────┴────────┴────────┴────────────┘
-r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), crp, keys, each()])
+r8> labs |> filter(crp > 20 ?? false, verbosity = 0) |> select([each(base_type = "integer"), crp, keys, each()])
 `keys` is not a column of the table. [unknown_column]
-    labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), crp, keys, each()])
-                                                                                         ^^^^
+    labs |> filter(crp > 20 ?? false, verbosity = 0) |> select([each(base_type = "integer"), crp, keys, each()])
+                                                                                                  ^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
     Received: the name `keys`, at element 3
   Suggestion: write `@keys` for the value that you named `keys`

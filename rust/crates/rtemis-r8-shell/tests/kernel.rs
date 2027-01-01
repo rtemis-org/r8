@@ -321,7 +321,7 @@ fn a_table_is_shown_as_html_and_as_text() {
     );
     assert_eq!(results[1]["execution_count"], 1);
     // The next cell has the names of this one, and the next number.
-    let (outputs, reply) = kernel.run("labs |> filter(crp > 1)");
+    let (outputs, reply) = kernel.run("labs |> filter(true)");
     let kinds: Vec<&str> = outputs.iter().map(|(kind, _)| &**kind).collect();
     assert_eq!(kinds, ["stream", "execute_result"]);
     assert_eq!(outputs[0].1["name"], "stderr");
@@ -648,10 +648,10 @@ fn a_viewer_shows_a_table_over_a_comm() {
 #[test]
 fn a_command_gives_a_table_to_a_viewer() {
     let mut kernel = with_labs("view");
-    let code = ":view labs |> filter(crp > 2)";
+    let code = ":view labs |> filter(crp > 2 ?? false)";
     let first = metadata(&mut kernel, code)["r8"]["view"].clone();
     kernel.say("comm_open", "a", json!({"output": first}));
-    let opened = json!({"output": first, "text": "labs |> filter(crp > 2)"});
+    let opened = json!({"output": first, "text": "labs |> filter(crp > 2 ?? false)"});
     assert_eq!(
         kernel.heard("a"),
         ("comm_msg".into(), json!({"opened": opened}))

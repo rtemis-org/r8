@@ -166,13 +166,15 @@ pub fn read_table<'py>(
             ty: ty.as_ref(),
             options: &options,
         };
-        let read = call.cells(settings)?;
+        let read = call
+            .cells(settings)
+            .map_err(|e| e.map_undecided(|e| e.written = written))?;
         match read.failure(None) {
             Some(why) => Err(why.error("R8::read_table")),
             None => read.into_table_and_message(settings),
         }
     });
-    let (made, mut notes, said) = read.map_err(|e| refused(py, &e, &label, &place, ty.as_ref()))?;
+    let (made, notes, said) = read.map_err(|e| refused(py, &e, &label, &place, ty.as_ref()))?;
     let made: Table = match as_registered(Cell::Table(Arc::new(made.clone()))) {
         Ok(Cell::Table(x)) => Arc::unwrap_or_clone(x),
         _ => made,
@@ -187,8 +189,6 @@ pub fn read_table<'py>(
             py,
             &said.record(made.table_type(), shape, lines, &PythonSyntax),
         )?;
-        let missing = notes.rows_missing.take();
-        notes.rows_missing = missing.map(|n| n.with_written(written));
         tell(py, &notes.diagnostics(&PythonSyntax))?;
     }
     table_instance(py, made)

@@ -33,6 +33,10 @@ impl Rows for Words {
                 (0..table.rows() as u32).rev().collect(),
                 "reversed\n".into(),
             )),
+            "half" => {
+                arrangement.undecided = 20;
+                Ok(((0..150).collect(), String::new()))
+            }
             "gone" if is_new => {
                 arrangement.condition.clear();
                 Ok(((0..table.rows() as u32).collect(), "turned off".into()))
@@ -51,7 +55,7 @@ impl Rows for Words {
     }
 
     fn statement(&self, text: &str, arrangement: &Arrangement) -> Option<String> {
-        Some(format!("{text} |> {}()", arrangement.condition))
+        Some(format!("{text} |> {}()", arrangement.decided()))
     }
 
     fn fault(&self) -> String {
@@ -103,8 +107,8 @@ fn a_page_holds_the_rows_that_the_host_found() {
     };
     let of = ask(json!({"request": 1, "condition": "reverse"})).expect("a question");
     let expected = json!({
-        "output": output, "request": 1, "rows": 300, "total": 300, "condition": "reverse",
-        "by": [], "message": "reversed", "statement": "labs |> reverse()",
+        "output": output, "request": 1, "rows": 300, "total": 300, "undecided": 0,
+        "condition": "reverse", "by": [], "message": "reversed", "statement": "labs |> reverse()",
     });
     assert_eq!(of, expected);
     let reversed = json!([["299", "298"], [300, 299]]);
@@ -119,7 +123,12 @@ fn a_page_holds_the_rows_that_the_host_found() {
         assert_eq!(of["message"], message);
         assert_eq!(cells(&viewers, output), reversed);
     }
-    let of = ask(json!({"request": 4, "condition": "gone", "is_new": true}));
+    // The rows where the condition is missing stand beside those found, and `??` decides them
+    // in the statement.
+    let of = ask(json!({"request": 4, "condition": "half"})).expect("a question");
+    assert_eq!((&of["rows"], &of["undecided"]), (&json!(150), &json!(20)));
+    assert_eq!(of["statement"], "labs |> half ?? false()");
+    let of = ask(json!({"request": 5, "condition": "gone", "is_new": true}));
     assert_eq!(of.expect("a question")["condition"], Json::Null);
     assert_eq!(cells(&viewers, output), json!([["0", "1"], null]));
     assert!(ask(json!({"condition": "reverse"})).is_none());

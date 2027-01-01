@@ -101,6 +101,8 @@ export type TextDocument = {
    * has none, such as "a string that is not a number", its number, from 1, and their count.
    */
   rows_without_value?: { reason: string; first_row_number: number; n_rows: number };
+  /** The rows in which the condition of a filter is missing. */
+  rows_undecided?: { first_row_number: number; n_rows: number };
   /** The entry of a recipe that r8 refuses, by its position from 0. */
   entry?: number;
   /** The session started over, by `:reset`: `reads` counts the statements after it from 0. */

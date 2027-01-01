@@ -457,7 +457,8 @@ fn a_text_read_in_place_answers_as_one_made_first() {
     };
     let settings = Settings::default();
     let rows = |table: &Table, rule: &str| -> Vec<i32> {
-        let rule = parse(rule, ExprPlace::Filter, &NoSession).unwrap();
+        let rule = format!("({rule}) ?? false");
+        let rule = parse(&rule, ExprPlace::Filter, &NoSession).unwrap();
         let made = table.filter(&rule, &settings).unwrap().0;
         let OwnedColumn::Integer(rows) = &made.columns()[3] else {
             panic!("the numbers of the rows")

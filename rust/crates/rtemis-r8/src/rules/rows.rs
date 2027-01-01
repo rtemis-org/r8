@@ -304,8 +304,8 @@ impl RowRule {
 
     /// The rows of `0..rows` where the rule is true, in order, the aggregates of
     /// the rule whose value is missing ([`super::AggregateNa`]), and the rows
-    /// where the rule is missing ([`MissingRows`]), which are counted in the
-    /// blocks that hold one where `counts` is true.
+    /// where the rule is missing ([`MissingRows`]); where `counts` is true, the
+    /// rows too in which a comparison met a `NaN`, which only a message states.
     pub fn choose<'a, A: Access<'a>>(
         &self,
         table: A,
@@ -344,7 +344,7 @@ impl RowRule {
                 highest = highest.max(v);
             }
             out.truncate(at);
-            if counts && highest >= NA {
+            if highest >= NA {
                 missing.add(&eval, &self.rows, &found, lo)?;
             }
             if highest > NA {
@@ -623,6 +623,8 @@ pub enum NotChosen {
     Rule(Vec<RuleError>),
     /// The condition is an error in a row.
     Row(RowError),
+    /// The condition is missing in a row.
+    Undecided(Box<super::RowsUndecided>),
     /// The table does not read.
     Table(TableNotRead),
     /// The memory of the rows kept, or of the condition's aggregates, is refused.
@@ -926,9 +928,10 @@ pub fn when_refusal() -> RuleError {
 
 /// The rows of a valid value of the table `def` where `condition` is true, from
 /// 0 and in order, the aggregates of the condition whose value is missing
-/// ([`super::AggregateNa`]), and, where `counts` is true, the rows where it is
-/// missing ([`MissingRows`]), which only a message states. A name in the
-/// condition is a column that the value has, and a `NaN` has the meaning `nan`.
+/// ([`super::AggregateNa`]), and, where `counts` is true, the rows where a comparison met a
+/// `NaN`, which only a message states. A condition that is missing in a row is refused
+/// ([`NotChosen::Undecided`]). A name in the condition is a column that the value has, and a
+/// `NaN` has the meaning `nan`.
 pub fn choose_rows<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
@@ -937,6 +940,29 @@ pub fn choose_rows<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     counts: bool,
 ) -> Result<Chosen, NotChosen> {
+    let (chosen, rows) = choose_true_rows(table, def, condition, nan, lookup, counts)?;
+    match chosen.missing {
+        None => Ok(chosen),
+        Some(missing) => Err(NotChosen::Undecided(Box::new(super::RowsUndecided {
+            condition: condition.clone(),
+            written: None,
+            missing,
+            aggregates: chosen.na_aggregates,
+            rows,
+        }))),
+    }
+}
+
+/// What [`choose_rows()`] gives, with the rows where the condition is missing in place of
+/// their refusal, and the number of the table's rows.
+pub fn choose_true_rows<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    condition: &Logic,
+    nan: NanMeaning,
+    lookup: &dyn TypeLookup,
+    counts: bool,
+) -> Result<(Chosen, u64), NotChosen> {
     let unread = |f: crate::access::Form| NotChosen::Table(f.into());
     let t = table.table(&def.columns, def.open).map_err(unread)?;
     let meta = table.table_metadata(&def.columns, &t).map_err(unread)?;
@@ -949,6 +975,7 @@ pub fn choose_rows<'a, A: Access<'a>>(
             RowsNotEvaluated::Memory(refused) => NotChosen::Memory(refused),
             e => NotChosen::Table(TableNotRead::Rows(e)),
         })?
+        .map(|chosen| (chosen, rows as u64))
         .map_err(NotChosen::Row)
 }
 
@@ -5513,6 +5540,8 @@ fn missing_by_cells(e: &Expr) -> bool {
 #[derive(Default)]
 struct MissingCount {
     count: u64,
+    /// The first of them.
+    first: u64,
     /// Each column of [`cells_kept()`], as the test whether it is missing, with
     /// its place and its number of these rows; empty until a block holds one.
     columns: Vec<(Expr, usize, u64)>,
@@ -5554,6 +5583,10 @@ impl MissingCount {
                 && missing_by_cells(&of.invariant);
         }
         let here = found.iter().filter(|&&v| v == NA).count() as u64;
+        if self.count == 0 {
+            let first = found.iter().position(|&v| v == NA);
+            self.first = first.map_or(0, |i| (lo + i) as u64);
+        }
         self.count += here;
         if self.one {
             self.columns[0].2 = self.count;
@@ -5581,6 +5614,7 @@ impl MissingCount {
         let (missing, nan) = self.columns.split_at(self.columns.len() - self.nan);
         (self.count > 0).then(|| MissingRows {
             count: self.count,
+            first: self.first,
             columns: named(missing),
             nan: named(nan),
             calculated_nan: self.calculated.as_ref().map_or(0, |(_, n)| *n),

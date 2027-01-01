@@ -157,7 +157,7 @@ const HELP: [About; 36] = [
         "filter",
         "keeps the rows where a condition is true",
         ["filter(labs, crp > 10)", "labs |> filter(crp > 10)"],
-        "A table with the same columns and the rows where the condition is true, in their order. A row where the condition is missing is left out, with a message. A condition that reads no column, such as `true`, keeps every row or none, with a message that `verbosity = 0` leaves out.",
+        "A table with the same columns and the rows where the condition is true, in their order. A condition that is missing in a row is refused: `crp > 10 ?? false` leaves these rows out, and `crp > 10 ?? true` keeps them. A condition that reads no column, such as `true`, keeps every row or none, with a message that `verbosity = 0` leaves out.",
     )
     .more(
         "Over an array, it keeps the items for which a function of the item `.x` is true:",

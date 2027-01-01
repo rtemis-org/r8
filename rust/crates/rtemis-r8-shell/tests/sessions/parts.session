@@ -1,9 +1,6 @@
 Some columns and some rows of a file.
 
-r8> old = read_table("labs.csv", filter = age > 60)
-1 of 8 rows was left out because `age` is missing in it.
-  Suggestion: keep it with the condition `age > 60 || is_missing(age)`;
-              leave it out without this message with the condition `age > 60 && !is_missing(age)`
+r8> old = read_table("labs.csv", filter = age > 60 ?? false)
 `labs.csv`: `filter` kept 3 of 8 rows.
   Cells of the rows left out were not checked, apart from those that the condition reads, so a wrong cell there gives no error.
   To check every cell, read the file without `filter`.
@@ -33,10 +30,7 @@ r8> read_table("labs.csv", columns = [id, site], filter = age > 60 && !is_missin
 └───┴────────┴────────┘
 r8> cutoff = 10
 cutoff: 10
-r8> high = read_table("labs.csv", filter = crp > @cutoff)
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > @cutoff || is_missing(crp)`;
-              leave it out without this message with the condition `crp > @cutoff && !is_missing(crp)`
+r8> high = read_table("labs.csv", filter = crp > @cutoff ?? false)
 `labs.csv`: `filter` kept 4 of 8 rows.
   Cells of the rows left out were not checked, apart from those that the condition reads, so a wrong cell there gives no error.
   To check every cell, read the file without `filter`.
@@ -66,7 +60,7 @@ The argument `age > 60` follows `file`, the last parameter of `read_table()` tha
     Expected: arguments of `file` by position or by name, and of `columns`, `filter`, `infer_types`, `missing_strings`, `missing_strings_in`, `missing_if_quoted`, `categorical_text_max_levels`, `categorical_integer_max_levels`, `keep_text_in`, `format`, `header`, `delimiter`, `encoding`, `time_zone`, `descriptor`, and `verbosity` by their full names
     Received: the argument `age > 60`
   Suggestion: write `read_table("labs.csv", filter = age > 60)`
-r8> above = read_table("labs.csv", filter = crp > mean(crp, skip_missing = true), verbosity = 0)
+r8> above = read_table("labs.csv", filter = crp > mean(crp, skip_missing = true) ?? false, verbosity = 0)
 above: 3 rows × 5 columns
 r8> above
 <raven table> 3 rows × 5 columns
@@ -89,7 +83,7 @@ r8> east = read_table("by_visit.parquet", filter = site == "east")
 Read by_visit.parquet with the column types stored in the file: 2 rows × 5 columns.
 east: 2 rows × 5 columns
 r8> # No row of the file can meet the condition.
-r8> empty = read_table("by_visit.parquet", filter = age > 100)
+r8> empty = read_table("by_visit.parquet", filter = age > 100 ?? false)
 `by_visit.parquet`: `filter` kept 0 of 8 rows.
   The read skipped 8 rows: the file stores the lowest and the highest values of its columns, and they show that none of these rows meets the condition.
   Cells of the rows left out were not checked, apart from those that the condition reads, so a wrong cell there gives no error.

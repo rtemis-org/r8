@@ -17,11 +17,8 @@ r8> nan_to_missing(labs, [crp, ratio]) |> select(ratio) |> inspect(head = 8)
 NaN became missing in 3 of 8 rows of `ratio`.
 <raven table> 8 rows × 1 column
   ratio  double  missing 2.140066 missing 2.839078 missing 3.152736 missing ...
-r8> labs |> nan_to_missing() |> filter(ratio > 2)
+r8> labs |> nan_to_missing() |> filter(ratio > 2 ?? false)
 NaN became missing in 3 of 8 rows of `ratio`.
-4 of 8 rows were left out because `ratio` is missing in them.
-  Suggestion: keep them with the condition `ratio > 2 || is_missing(ratio)`;
-              leave them out without this message with the condition `ratio > 2 && !is_missing(ratio)`
 <raven table> 3 rows × 4 columns
 ┌───┬────────┬────────┬─────────┬────────┐
 │   │ id     │    crp │     age │  ratio │
@@ -53,12 +50,7 @@ r8> clean |> nan_to_missing()
 r8> labs |> set({half: nan_to_missing(ratio) / 2}) |> select(half) |> inspect(head = 8)
 <raven table> 8 rows × 1 column
   half  double  missing 1.070033 missing 1.419539 missing 1.576368 missing ...
-r8> labs |> filter(nan_to_missing(ratio) > 2) |> select([id, ratio])
-4 of 8 rows were left out because `ratio` is missing or NaN in them.
-  `ratio` is missing in 1 of them
-  `ratio` is NaN in 3 of them
-  Suggestion: keep them with the condition `nan_to_missing(ratio) > 2 || is_missing(nan_to_missing(ratio) > 2)`;
-              leave them out without this message with the condition `nan_to_missing(ratio) > 2 && !is_missing(nan_to_missing(ratio) > 2)`
+r8> labs |> filter(nan_to_missing(ratio) > 2 ?? false) |> select([id, ratio])
 <raven table> 3 rows × 2 columns
 ┌───┬────────┬────────┐
 │   │ id     │  ratio │
@@ -99,10 +91,7 @@ r8> nan_to_missing(x) * 2
 [3.0, missing, missing]
 r8> x |> nan_to_missing()
 [1.5, missing, missing]
-r8> filter(nan_to_missing(x), .x > 1)
-2 of 3 items were left out because they are missing.
-  Suggestion: keep them with the condition `.x > 1 || is_missing(.x)`;
-              leave them out without this message with the condition `.x > 1 && !is_missing(.x)`
+r8> filter(nan_to_missing(x), .x > 1 ?? false)
 [1.5]
 r8> nan_to_missing(0 / 0)
 missing

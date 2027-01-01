@@ -22,23 +22,31 @@ test_that("`filter` reads the rows of a condition, as r8filter() keeps them", {
   on.exit(unlink(parquet), add = TRUE)
   whole <- r8read_table(csv, verbosity = 0L)
   r8write_table(whole, parquet, verbosity = 0L)
-  kept <- r8filter(whole, rule(age > 65), verbosity = 0L)
+  above <- rule(age > 65??FALSE)
+  kept <- r8filter(whole, above)
   for (file in c(csv, parquet)) {
     read <- function(...) r8read_table(file, ..., verbosity = 0L)
-    expect_identical(read(filter = rule(age > 65)), kept)
+    expect_identical(read(filter = above), kept)
     # The rule reads a column that `columns` leaves out.
     expect_identical(
-      read(columns = "id", filter = rule(age > 65)),
+      read(columns = "id", filter = above),
       r8select(kept, "id", verbosity = 0L)
     )
-    expect_identical(nrow(as.data.frame(read(filter = rule(age > 99)))), 0L)
+    expect_identical(
+      nrow(as.data.frame(read(filter = rule(age > 99??FALSE)))),
+      0L
+    )
     expect_identical(read(filter = rule(age > 1 || is.na(age))), whole)
     said <- testthat::capture_messages(
-      r8read_table(file, filter = rule(age > 65), verbosity = 1L)
+      r8read_table(file, filter = above, verbosity = 1L)
     )
     said <- paste(said, collapse = "")
     expect_match(said, "`filter` kept 2 of 4 rows.", fixed = TRUE)
-    expect_match(said, "because `age` is missing in it", fixed = TRUE)
+    refuses_file(
+      read(filter = rule(age > 65)),
+      "`age > 65` is missing in 1 of 4 rows, row 2, because `age`",
+      "r8_error_condition_missing"
+    )
     refuses_file(
       read(filter = rule(agee > 65)),
       "The table has no column `agee`",
@@ -164,9 +172,15 @@ test_that("`filter` over a sensitive column states none of its cells", {
   for (f in both(c("id,crp", "1,1.5", "2,", "3,731.25"))) {
     whole <- r8read_table(f, type = Marked, verbosity = 0L)
     said <- testthat::capture_messages(
-      x <- r8read_table(f, type = Marked, filter = rule(crp > 2))
+      x <- r8read_table(f, type = Marked, filter = rule(crp > 2??FALSE))
     )
-    expect_identical(x, r8filter(whole, rule(crp > 2), verbosity = 0L))
+    expect_identical(x, r8filter(whole, rule(crp > 2??FALSE)))
+    e <- refuses_file(
+      r8read_table(f, type = Marked, filter = rule(crp > 2)),
+      "is missing in 1 of 3 rows",
+      "r8_error_condition_missing"
+    )
+    expect_no_match(without_random(conditionMessage(e)), "731", fixed = TRUE)
     expect_no_match(without_random(said), "731", fixed = TRUE)
   }
   for (f in both(
@@ -202,12 +216,12 @@ test_that("`filter` reads the original texts of a column, and signals nothing at
     of <- function(...) {
       r8read_table(f, keep_text_in = "age", ..., verbosity = 0L)
     }
-    condition <- rule(age.text == "70")
+    condition <- rule(age.text == "70"??FALSE)
     expect_identical(
       of(filter = condition),
       r8filter(of(), condition, verbosity = 0L)
     )
-    expect_no_condition(of(filter = rule(age > 65)))
+    expect_no_condition(of(filter = rule(age > 65??FALSE)))
   }
 })
 

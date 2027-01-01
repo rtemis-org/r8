@@ -68,14 +68,15 @@ def test_filter_keeps_the_rows_where_the_condition_is_true() -> None:
     assert list(x.filter("crp > 2", n_threads=1)["id"]) == ["b", "c"]
 
 
-def test_the_missing_rows_of_a_filter_are_a_message(messages: list[str]) -> None:
+def test_a_filter_refuses_a_condition_that_is_missing_in_a_row() -> None:
     x = labs()
-    assert list(x.filter("bmi > 0")["id"]) == ["a", "c"]
-    (message,) = messages
-    assert message.startswith("1 of 3 rows was left out because `bmi` is missing")
-    assert "`bmi > 0 || is_missing(bmi)`" in message
-    x.filter("bmi > 0", verbosity=0)
-    assert len(messages) == 1
+    message = raised(r8.ValidationError, x.filter, "bmi > 0")
+    headline = (
+        "The condition `bmi > 0` is missing in 1 of 3 rows, row 2, because `bmi` is"
+    )
+    assert headline in message and "`bmi > 0 ?? false`" in message
+    assert list(x.filter("bmi > 0 ?? false")["id"]) == ["a", "c"]
+    assert list(x.filter("bmi > 0 ?? true")["id"]) == ["a", "b", "c"]
 
 
 def test_a_message_prints_once_in_a_run(capfd: pytest.CaptureFixture[str]) -> None:
@@ -83,11 +84,11 @@ def test_a_message_prints_once_in_a_run(capfd: pytest.CaptureFixture[str]) -> No
     propagates, logger.propagate = logger.propagate, False
     try:
         for _ in range(2):
-            labs().filter("bmi > 1000")
+            labs().filter("true")
     finally:
         logger.propagate = propagates
     out, err = capfd.readouterr()
-    assert out == "" and err.count("left out because") == 1
+    assert out == "" and err.count("The condition reads no column, so") == 1
 
 
 def test_select_and_drop_name_columns(messages: list[str]) -> None:
@@ -1058,12 +1059,11 @@ def test_map_gives_a_value_for_each_column(messages: list[str]) -> None:
     low = 40
     assert list(x.map(t"|col| col - {low}")["age"]) == [0.0, 31.5, 26.0]
     assert messages == []
-    counts = "|col| length(filter(col, .x > 30))"
-    assert list(x.map(counts)["bmi"]) == [1]
-    (message,) = messages
-    assert message.startswith("1 of 3 items was left out because it is missing")
-    x.map(counts, verbosity=0)
-    assert len(messages) == 1
+    counts = "|col| length(filter(col, .x > 30{}))"
+    assert list(x.map(counts.format(" ?? false"))["bmi"]) == [1]
+    message = raised(r8.ValidationError, x.map, counts.format(""))
+    assert "not missing for 1 of 3 items, item 2" in message
+    assert messages == []
 
 
 def test_map_keeps_the_mark_of_a_sensitive_column() -> None:

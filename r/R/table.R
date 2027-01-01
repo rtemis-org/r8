@@ -1467,10 +1467,10 @@ index_names <- function(e) {
 #' `each()` apart, so the items are joined with `list()`.
 #'
 #' @section Missing cells:
-#' A row is kept where the rule is true. Where a cell is missing or `NaN`, a
-#' comparison is missing, and the row is left out, by the rule and by its negation;
-#' `is.na()` tests for such a cell. `FALSE && NA` is false and `TRUE || NA` true, as in
-#' R.
+#' A row is kept where the rule is true. Where a cell is missing or `NaN`, a comparison is
+#' missing, and the call stops, for the rule and for its negation: `age > 40 ?? FALSE`
+#' leaves such a row out. `is.na()` tests for such a cell. `FALSE && NA` is false and
+#' `TRUE || NA` true, as in R.
 #'
 #' @section Whole columns:
 #' `mean(x)`, `sum(x)`, `min(x)`, and `max(x)` read the whole column `x`, and are
@@ -1479,7 +1479,7 @@ index_names <- function(e) {
 #'
 #' @section Errors:
 #' A calculation without a value, such as a division of 0 by 0 or `sqrt(-1)`, is `NaN`,
-#' and a comparison with it is missing, so the row is left out and counted in the message.
+#' and a comparison with it is missing, which `??` decides.
 #' A division of another number by 0 is
 #' infinite, and `log(0)` is `-Inf`, as in R. An integer divided by `0L` with `%/%`, and
 #' a result outside R's integers, are errors, unless another part decides the row:
@@ -1514,8 +1514,7 @@ index_names <- function(e) {
 #'   `r words_help("R8::select|select$columns")`
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
 #'   the message of the rules of `x` that the result leaves (`rules_dropped`)
-#'   and, for `r8filter()`, of the rows left out because `rule` is missing in them
-#'   (`rule_rows_missing`), of its aggregates whose value is missing
+#'   and, for `r8filter()`, of the aggregates of `rule` whose value is missing
 #'   (`rule_aggregate_na`), or that it reads no column
 #'   (`rule_reads_no_column`).
 #'
@@ -1531,13 +1530,11 @@ index_names <- function(e) {
 #' rule, since each row they keep satisfies it.
 #'
 #' @section Missing cells:
-#' A row where `rule` is missing, such as `age > 40` where `age` is `NA` or `NaN`, is left
-#' out. `r8filter()` and `x[rule, ]` count these rows, and name the columns that
-#' are missing or `NaN` in them, in one message (`rule_rows_missing`, of the condition
-#' class `r8_cost`). It suggests the condition that keeps them,
-#' `age > 40 | is.na(age)`, and the one that leaves them out without a message,
-#' `age > 40 & !is.na(age)`. A write by a rule, `x[rule, "high"] <- TRUE`, counts
-#' the rows that it leaves as they are.
+#' `rule` must be true or false in every row. Where it is missing in a row, such as
+#' `age > 40` where `age` is `NA` or `NaN`, `r8filter()`, `x[rule, ]`, and a write by a
+#' rule, `x[rule, "high"] <- TRUE`, stop (`condition_missing`), and the error counts these
+#' rows and names the columns that are missing or `NaN` in them. `??` decides them:
+#' `age > 40 ?? FALSE` leaves them out, and `age > 40 ?? TRUE` keeps them.
 #'
 #' @section A rule without a column:
 #' A rule that reads no column, such as the `TRUE` by which a program states that
@@ -1548,11 +1545,11 @@ index_names <- function(e) {
 #' @section Missing aggregates:
 #' An aggregate of `rule` without `na.rm = TRUE`, such as `mean(age)`, is
 #' missing where its column holds a missing cell, and a comparison with it is
-#' missing in every row. `r8filter()` and `x[rule, ]` then state each such
-#' aggregate outside `is.na()`, its columns, and the rows that the rule keeps
-#' in one message (`rule_aggregate_na`, of the condition class `r8_cost`), in
-#' place of that of the rows left out,
-#' with the aggregate with `na.rm = TRUE` as the suggestion.
+#' missing in every row, which stops the call; the error suggests the aggregate with
+#' `na.rm = TRUE`. Where `??` or another condition decides every row, `r8filter()` and
+#' `x[rule, ]` state each such aggregate outside `is.na()`, its columns, and the rows
+#' that the rule keeps in one message (`rule_aggregate_na`, of the condition class
+#' `r8_cost`).
 #'
 #' @examples
 #' r <- r8to_raven(iris)

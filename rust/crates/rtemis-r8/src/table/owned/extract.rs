@@ -20,7 +20,9 @@ use crate::memory::{Budget, MemoryLimit, MemoryRefusal, MemoryShare};
 use crate::metadata::Distinct;
 use crate::name_index::NameIndex;
 use crate::rules::key_cells::key_columns;
-use crate::rules::{CellBounds, ChosenFor, NotChosen, choose_rows, row_rule};
+use crate::rules::{
+    CellBounds, Chosen, ChosenFor, NotChosen, choose_rows, choose_true_rows, row_rule,
+};
 use crate::table::distinct::{first_rows, has_compared};
 use crate::table::extract::{
     ExtractCall, Extracted, Rows, as_raven, extract, kept_columns, unique_columns,
@@ -52,6 +54,13 @@ pub(super) fn columns_at(
         }))
     })?;
     Ok(at.into_iter().map(|i| i as usize).collect())
+}
+
+fn not_chosen(why: NotChosen) -> TableError {
+    match why {
+        NotChosen::Memory(refused) => TableError::Memory(*refused),
+        why => TableError::NotChosen(Box::new(why)),
+    }
 }
 
 impl Table {
@@ -106,14 +115,13 @@ impl Table {
     }
 
     /// `(table, rule) -> (table, notes)`: the rows where `rule` is true, in order,
-    /// as `r8filter()` keeps them. A row where it is missing is left out. A result of
+    /// as `r8filter()` keeps them. A result of
     /// every row shares the columns.
     ///
-    /// The notes hold the aggregates of the rule whose value is missing, the
-    /// count of the rows left out because the rule is missing in them, or that the
+    /// The notes hold the aggregates of the rule whose value is missing, or that the
     /// rule reads no column, so that every row or none is kept. The refusals: a
-    /// rule that does not fit the columns, or that has no value in a row, and the
-    /// memory of the columns.
+    /// rule that does not fit the columns, that is missing in a row, or that has no value
+    /// in one, and the memory of the columns.
     pub fn filter(&self, rule: &Logic, settings: &Settings) -> Result<(Table, Notes), Error> {
         self.done("R8::filter", self.filtered(rule, settings))
     }
@@ -179,18 +187,40 @@ impl Table {
         rule: &Logic,
         settings: &Settings,
     ) -> Result<(Vec<u32>, Notes), TableError> {
-        let chosen = choose_rows(
+        let (view, nan, counts) = (
             OwnedView::new(self),
-            self.def(),
-            rule,
             settings.nan_meaning(),
-            self.table_type(),
             settings.verbosity > 0,
-        )
-        .map_err(|why| match why {
-            NotChosen::Memory(refused) => TableError::Memory(*refused),
-            why => TableError::NotChosen(Box::new(why)),
-        })?;
+        );
+        let chosen = choose_rows(view, self.def(), rule, nan, self.table_type(), counts);
+        Ok(self.with_notes(rule, chosen.map_err(not_chosen)?))
+    }
+
+    /// `(table, rule) -> (positions, undecided, notes)`: the positions of the rows where
+    /// `rule` is true, as [`Table::rows_where()`] gives them, and the number of those where
+    /// it is missing, which a viewer states beside the rows that it shows.
+    pub fn rows_shown(
+        &self,
+        rule: &Logic,
+        settings: &Settings,
+    ) -> Result<(Vec<u32>, u64, Notes), Error> {
+        let (view, nan, counts) = (
+            OwnedView::new(self),
+            settings.nan_meaning(),
+            settings.verbosity > 0,
+        );
+        let chosen = choose_true_rows(view, self.def(), rule, nan, self.table_type(), counts);
+        let made = chosen.map_err(not_chosen).map(|(chosen, _)| {
+            let undecided = chosen.missing.as_ref().map_or(0, |m| m.count);
+            let (rows, notes) = self.with_notes(rule, chosen);
+            ((rows, undecided), notes)
+        });
+        let ((rows, undecided), notes) = self.done(ExtractCall::Filter.function(), made)?;
+        Ok((rows, undecided, notes))
+    }
+
+    /// The rows `chosen` by `rule`, with the notes of the call.
+    fn with_notes(&self, rule: &Logic, chosen: Chosen) -> (Vec<u32>, Notes) {
         let function = ExtractCall::Filter.function();
         let compared = chosen.compared.iter().map(|found| {
             let condition = NanSubject::Calculation(rule.clone());
@@ -204,7 +234,7 @@ impl Table {
             comparisons_nan: compared,
             ..Notes::default()
         };
-        Ok((rows, notes))
+        (rows, notes)
     }
 
     /// `(table, columns) -> (table, notes)`: the columns named, which the result

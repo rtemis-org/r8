@@ -975,6 +975,7 @@ impl Session {
                 }
                 Refusal::Record { mut error, at } => {
                     name_received(&mut error, &run.text[at.start as usize..at.end as usize]);
+                    of_a_column(&mut error, c, &arguments, run.text);
                     let near = near_column(&error, &arguments, at, run.text);
                     let of_rows = count_of_rows(c).filter(|_| near.is_none());
                     let of_rows = of_rows.and_then(|at| {
@@ -1002,13 +1003,7 @@ impl Session {
             _ => notes.diagnostics(SYNTAX),
         };
         for note in &mut notes {
-            if note.code == NoColumnRead::CODE
-                && let (Some(Given::Value(Value::Table(x))), Some(at)) =
-                    (arguments.get("x"), arguments.place("rule"))
-                && let Some(better) = of_no_column(c, x, at, run.text)
-            {
-                note.suggestions = vec![better];
-            }
+            of_a_column(note, c, &arguments, run.text);
         }
         if arguments.integer("verbosity") == Some(0) {
             run.notes.take();
@@ -2392,6 +2387,18 @@ fn rule(a: &Arguments) -> Result<Value, Refusal> {
         error: Box::new(Diagnostic::message(&why, SYNTAX)),
     })?;
     Ok(Value::Rule(Box::new(made)))
+}
+
+/// Words the suggestion of `said`, a message or a refusal of the call `c` over a condition that
+/// reads no column, for the condition as it is written.
+fn of_a_column(said: &mut Diagnostic, c: &Call, arguments: &Arguments, text: &str) {
+    if said.suggestions == [Suggestion::words(NoColumnRead::SUGGESTION)]
+        && let (Some(Given::Value(Value::Table(x))), Some(at)) =
+            (arguments.get("x"), arguments.place("rule"))
+        && let Some(better) = of_no_column(c, x, at, text)
+    {
+        said.suggestions = vec![better];
+    }
 }
 
 /// The suggestion for a condition at `at` of `text` that reads no column. `@age >= 18` over a

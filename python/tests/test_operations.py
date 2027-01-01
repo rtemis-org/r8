@@ -167,6 +167,11 @@ def test_filter(case: Case) -> None:
             t.filter(rule)
         assert e.value.code in {"expression_problems", "expression_no_value"}
         return
+    if "undecided" in expect:
+        with pytest.raises(R8Error) as e:
+            t.filter(rule)
+        assert e.value.code == "condition_missing"
+        rule = {"??": [rule, False]}
     kept, _ = t.filter(rule)
     assert document(d, kept) == document(d, t.take(expect["rows"])[0])
 
@@ -478,5 +483,4 @@ def test_map_columns(case: Case) -> None:
     assert [[type(v) for v in made.column(n)] for n in want] == [
         [type(v) for v in c] for c in want.values()
     ]
-    said = ["rule_items_missing"] * ("left_out" in expect)
-    assert codes(messages) == said + ["calculation_nan"] * len(expect.get("nan", []))
+    assert codes(messages) == ["calculation_nan"] * len(expect.get("nan", []))

@@ -235,12 +235,11 @@ def test_a_viewer_filters_as_the_call_does(shell: Shell) -> None:
     rows = arrange(1, " age > 60 ", by)
     assert (rows["rows"], rows["total"]) == (2, 4)
     assert comm.ask("r8/page", **ALL)["numbers"] == [3, 2]
-    assert rows["statement"] == 'visits.filter("age > 60").sort(by="age")'
+    assert rows["statement"] == 'visits.filter("age > 60 ?? false").sort(by="age")'
     made = eval(rows["statement"], {"visits": VISITS})
     assert list(made["age"]) == [65, 72]
-    # The missing age is stated, as `filter()` states it.
-    missing = "1 of 4 rows was left out because `age` is missing in it.\n"
-    assert rows["message"].startswith(missing)
+    # The row without an age is counted beside the others.
+    assert (rows["undecided"], rows["message"]) == (1, "")
     rows = arrange(2, 'site == "a"', [])
     assert (rows["rows"], rows["message"]) == (2, "")
     assert eval(rows["statement"], {"visits": VISITS}).rows == 2

@@ -124,8 +124,7 @@ pub fn argument_missing(
 /// names (`column_name_from_variable_repeated`), of the cleanings of names
 /// (`names_cleaned_repeated`), of the columns that joins and pivots take by
 /// default (`by_default_repeated`), of the rules whose aggregates are
-/// missing (`rule_aggregate_na_repeated`), of the conditions that are missing in
-/// some rows (`rule_rows_missing_repeated`), of the calculations that are `NaN`
+/// missing (`rule_aggregate_na_repeated`), of the calculations that are `NaN`
 /// (`calculation_nan_repeated`), of the comparisons with `NaN`
 /// (`comparison_nan_repeated`), of those that read no column
 /// (`rule_reads_no_column_repeated`), of the intervals of a missing
@@ -164,7 +163,6 @@ pub fn summaries(
         crate::name::clean::repeated(&of(Kind::Conversion.name(), None), s),
         join::default_keys::repeated(&of(Kind::Default.name(), None), s),
         crate::rules::aggregate_na_repeated(&of(crate::rules::AggregatesNa::CODE, None), s),
-        crate::rules::rows_missing_repeated(&of(crate::rules::RowsMissing::CODE, None), s),
         crate::diagnostic::calculation_nan::repeated(&of(CalculationNan::CODE, None), s),
         crate::diagnostic::comparison_nan::repeated(&of(ComparisonNan::CODE, None), s),
         crate::rules::no_column_repeated(&of(crate::rules::NoColumnRead::CODE, None), s),

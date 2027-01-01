@@ -47,32 +47,59 @@ impl CellBounds {
     }
 }
 
-/// The values that a condition can have in the rows of a block, beside the missing one.
+/// The answers that a condition can give in the rows of a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Answers {
     /// It can be true.
     yes: bool,
     /// It can be false.
     no: bool,
+    /// It can be missing.
+    missing: bool,
 }
 
 impl Answers {
     /// Nothing is known.
-    const EITHER: Answers = Answers {
+    const ANY: Answers = Answers {
         yes: true,
         no: true,
+        missing: true,
     };
     /// It is missing in every row.
-    const NEITHER: Answers = Answers {
+    const MISSING: Answers = Answers {
         yes: false,
         no: false,
+        missing: true,
     };
+
+    /// The one answer `yes`.
+    fn of(yes: bool) -> Answers {
+        Answers {
+            yes,
+            no: !yes,
+            missing: false,
+        }
+    }
 
     fn not(self) -> Answers {
         Answers {
             yes: self.no,
             no: self.yes,
+            missing: self.missing,
         }
+    }
+
+    /// Those of `self && other`, which is missing where one is missing and neither false.
+    fn and(self, other: Answers) -> Answers {
+        Answers {
+            yes: self.yes && other.yes,
+            no: self.no || other.no,
+            missing: self.missing && (other.yes || other.missing) || other.missing && self.yes,
+        }
+    }
+
+    fn or(self, other: Answers) -> Answers {
+        self.not().and(other.not()).not()
     }
 }
 
@@ -86,10 +113,10 @@ impl RowRule {
         rows.aggregates == 0 && rows.when.is_none() && never_fails(&rows.invariant)
     }
 
-    /// Whether the condition can be true in a row of a block whose cells of the column named
-    /// have the bounds that `bounds` gives. It is false only where the bounds exclude every
-    /// row: a comparison with a missing cell is missing, and a filter leaves such a row
-    /// out, so that a block is excluded by its bounds although it holds some.
+    /// Whether the condition can be true or missing in a row of a block whose cells of the
+    /// column named have the bounds that `bounds` gives. A block is excluded only where the
+    /// condition is false in every row: one in which it can be missing is read, since a
+    /// filter refuses such a row.
     pub(crate) fn can_hold_in(&self, bounds: &dyn Fn(&str) -> CellBounds) -> bool {
         let rows = self.rows();
         let of_cell = |k: usize| match &rows.cells[k] {
@@ -101,7 +128,8 @@ impl RowRule {
             cells: &rows.cells,
             bounds: &of_cell,
         };
-        block.answers(&rows.invariant).yes
+        let answers = block.answers(&rows.invariant);
+        answers.yes || answers.missing
     }
 }
 
@@ -134,150 +162,120 @@ struct Block<'a> {
 }
 
 impl Block<'_> {
-    /// The values that `e`, a condition, can have; [`Answers::EITHER`] of each expression
+    /// The answers that `e`, a condition, can give; [`Answers::ANY`] of each expression
     /// that no bounds decide.
     fn answers(&self, e: &Expr) -> Answers {
         if let Some((a, b)) = e.as_or_else() {
             let (a, b) = (self.answers(a), self.answers(b));
             return Answers {
-                yes: a.yes || b.yes,
-                no: a.no || b.no,
+                yes: a.yes || a.missing && b.yes,
+                no: a.no || a.missing && b.no,
+                missing: a.missing && b.missing,
             };
         }
         match e {
-            Expr::Lit(Scalar::Bool(b)) => Answers { yes: *b, no: !*b },
-            // A missing part leaves `&&` true in no row and `||` false in no row, so that
-            // the parts decide without it.
+            Expr::Lit(Scalar::Bool(b)) => Answers::of(*b),
             Expr::And(xs) => {
                 let xs = xs.iter().map(|x| self.answers(x));
-                xs.fold(
-                    Answers {
-                        yes: true,
-                        no: false,
-                    },
-                    |a, b| Answers {
-                        yes: a.yes && b.yes,
-                        no: a.no || b.no,
-                    },
-                )
+                xs.fold(Answers::of(true), Answers::and)
             }
             Expr::Or(xs) => {
                 let xs = xs.iter().map(|x| self.answers(x));
-                xs.fold(
-                    Answers {
-                        yes: false,
-                        no: true,
-                    },
-                    |a, b| Answers {
-                        yes: a.yes || b.yes,
-                        no: a.no && b.no,
-                    },
-                )
+                xs.fold(Answers::of(false), Answers::or)
             }
             Expr::Op(Op::Not, xs) => self.answers(&xs[0]).not(),
             Expr::Op(op, xs) => match (op, xs.as_slice()) {
                 (Op::In, [Expr::Cell(k), Expr::Lit(Scalar::Array(items))]) => {
                     let items = items.iter().filter(|x| !matches!(x, Scalar::Null));
-                    let items = items.map(|x| self.compared(Op::Eq, *k, x));
-                    items.fold(self.compared_with_none(*k), |a, b| Answers {
-                        yes: a.yes || b.yes,
-                        no: a.no && b.no,
-                    })
+                    let items = items.map(|x| self.compared(Op::Eq, *k, x, false));
+                    items.fold(self.compared_with_none(*k), Answers::or)
                 }
                 (op, [e, Expr::Lit(x)]) => match cell_of(e) {
-                    Some(k) => self.compared(*op, k, x),
-                    None => Answers::EITHER,
+                    Some(k) => self.compared(*op, k, x, !matches!(e, Expr::Cell(_))),
+                    None => Answers::ANY,
                 },
                 (op, [Expr::Lit(x), e]) => match (turned(*op), cell_of(e)) {
-                    (Some(op), Some(k)) => self.compared(op, k, x),
-                    _ => Answers::EITHER,
+                    (Some(op), Some(k)) => self.compared(op, k, x, !matches!(e, Expr::Cell(_))),
+                    _ => Answers::ANY,
                 },
-                _ => Answers::EITHER,
+                _ => Answers::ANY,
             },
-            Expr::Cell(k) => self.compared(Op::Eq, *k, &Scalar::Bool(true)),
+            Expr::Cell(k) => self.compared(Op::Eq, *k, &Scalar::Bool(true), false),
             Expr::IsNa(x) => match **x {
                 Expr::Cell(k) => {
                     let of = (self.bounds)(k);
                     Answers {
                         yes: of.has_missing != Some(false),
                         no: !of.is_all_missing,
+                        missing: false,
                     }
                 }
-                _ => Answers::EITHER,
+                _ => Answers::ANY,
             },
-            _ => Answers::EITHER,
+            _ => Answers::ANY,
         }
     }
 
-    /// The values of `in` a list of no item: false where the cell of the column `k` has a
+    /// The answers of `in` a list of no item: false where the cell of the column `k` has a
     /// value.
     fn compared_with_none(&self, k: usize) -> Answers {
+        let of = (self.bounds)(k);
         Answers {
             yes: false,
-            no: !(self.bounds)(k).is_all_missing,
+            no: !of.is_all_missing,
+            missing: of.has_missing != Some(false),
         }
     }
 
-    /// The values of the comparison `op` of the cell of the column `k` with the constant
-    /// `with`.
-    fn compared(&self, op: Op, k: usize, with: &Scalar) -> Answers {
+    /// The answers of the comparison `op` of the cell of the column `k` with the constant
+    /// `with`; where `is_nan_missing`, of the cell with a missing value for `NaN`.
+    fn compared(&self, op: Op, k: usize, with: &Scalar, is_nan_missing: bool) -> Answers {
         let of = (self.bounds)(k);
         if !matches!(op, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge) {
-            return Answers::EITHER;
+            return Answers::ANY;
         }
         if of.is_all_missing {
-            return Answers::NEITHER;
+            return Answers::MISSING;
         }
+        let is_double = matches!(self.cells[k].ty.present(), FieldType::Double(_));
+        // No bounds state whether a column of doubles holds `NaN`.
+        let missing = of.has_missing != Some(false) || is_nan_missing && is_double;
+        let either = Answers {
+            missing,
+            ..Answers::ANY
+        };
         // The labels of a factor are in the order of its levels, and not of their texts.
         let is_factor = matches!(self.cells[k].ty.present(), FieldType::Factor { .. });
         if is_factor && !matches!(op, Op::Eq | Op::Ne) {
-            return Answers::EITHER;
+            return either;
         }
         let Some((least, greatest)) = &of.range else {
-            return Answers::EITHER;
+            return either;
         };
         let (Some(low), Some(high)) = (order(least, with), order(greatest, with)) else {
-            return Answers::EITHER;
+            return either;
         };
         // Whether a cell from `least` to `greatest` can be below, equal to, and above.
         let below = low == Ordering::Less;
         let above = high == Ordering::Greater;
         let equal = low != Ordering::Greater && high != Ordering::Less;
-        let mut answers = match op {
-            Op::Eq => Answers {
-                yes: equal,
-                no: below || above,
-            },
-            Op::Ne => Answers {
-                yes: below || above,
-                no: equal,
-            },
-            Op::Lt => Answers {
-                yes: below,
-                no: equal || above,
-            },
-            Op::Le => Answers {
-                yes: below || equal,
-                no: above,
-            },
-            Op::Gt => Answers {
-                yes: above,
-                no: below || equal,
-            },
-            _ => Answers {
-                yes: equal || above,
-                no: below,
-            },
+        let (mut yes, mut no) = match op {
+            Op::Eq => (equal, below || above),
+            Op::Ne => (below || above, equal),
+            Op::Lt => (below, equal || above),
+            Op::Le => (below || equal, above),
+            Op::Gt => (above, below || equal),
+            _ => (equal || above, below),
         };
         // The bounds leave out the `NaN` that a column of doubles can hold, with which a
         // comparison is false, and one by `!=` true.
-        if matches!(self.cells[k].ty.present(), FieldType::Double(_)) {
+        if is_double {
             match op {
-                Op::Ne => answers.yes = true,
-                _ => answers.no = true,
+                Op::Ne => yes = true,
+                _ => no = true,
             }
         }
-        answers
+        Answers { yes, no, missing }
     }
 }
 

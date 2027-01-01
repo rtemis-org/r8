@@ -173,6 +173,7 @@ fn aggregates() -> Vec<Logic> {
 fn a_filter_that_the_allocator_refuses_is_refused() {
     unchanged(&table(), |x| {
         for text in ["r > 0", "s != \"é\"", "f == \"low\"", "r > median(r)"] {
+            let text = &format!("{text} ?? false");
             let rule = expr(text, ExprPlace::Filter);
             refused(text, "filter()", || x.filter(&rule, &settings()));
         }

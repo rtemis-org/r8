@@ -50,7 +50,6 @@ mod extremes;
 pub mod fault;
 mod guarantee;
 pub(crate) mod guarded;
-mod items_missing;
 mod kernel;
 pub mod key_cells;
 mod nan_causes;
@@ -82,10 +81,9 @@ pub use aggregate_na::{
     AggregateNa, AggregatesNa, Chosen, RowsNote, repeated as aggregate_na_repeated,
 };
 pub use blocks::CellBounds;
-pub use items_missing::ItemsMissing;
 pub use no_column::{NoColumnRead, repeated as no_column_repeated};
 pub use r_meaning::NanMeaning;
-pub use rows_missing::{ChosenFor, MissingRows, RowsMissing, repeated as rows_missing_repeated};
+pub use rows_missing::{ChosenFor, MissingRows, RowsUndecided};
 
 pub use closures::{Closures, of_function};
 pub(crate) use compile::declared_cell;
@@ -108,7 +106,7 @@ pub use parsed::{bare_function, call_with_function, from_parsed, item_name};
 pub use read::{ClosureFault, INTEGER_MIN, READ_CODES, ReadFault, read};
 pub use rows::{
     CallCause, Groups, NotChosen, OperandFault, RowError, RowRule, RowsNotEvaluated, TableNotRead,
-    Tally, choose_rows, when_refusal,
+    Tally, choose_rows, choose_true_rows, when_refusal,
 };
 pub(crate) use rows::{Held, KEPT, row_rule};
 pub use session::{NoSession, SessionValue, SessionValues, conditional_rule};

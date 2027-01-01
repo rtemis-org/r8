@@ -621,8 +621,8 @@ fn a_tab_has_the_table_of_its_file() {
     let by = json!([{"name": "crp", "descending": true}]);
     let asked = json!({"output": 1, "request": 1, "condition": "crp > 1", "by": by});
     let told = ask("r8/arrange", asked);
-    assert_eq!(told["rows"], 2);
-    let sorted = "table_2024 |>\n  filter(crp > 1) |>\n  sort(crp, descending = crp)";
+    assert_eq!((&told["rows"], &told["undecided"]), (&json!(2), &json!(1)));
+    let sorted = "table_2024 |>\n  filter(crp > 1 ?? false) |>\n  sort(crp, descending = crp)";
     assert_eq!(told["statement"], sorted);
 
     // A file that is half written leaves the table of the last read.

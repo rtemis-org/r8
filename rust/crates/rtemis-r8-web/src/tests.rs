@@ -245,7 +245,7 @@ fn a_viewer_asks_for_the_rows_that_it_shows() {
     let of = json!({"output": opened, "request": 1, "condition": "crp > 20", "by": by});
     let found = ask("r8/arrange", of);
     assert!(found["rows"].as_u64().is_some_and(|n| n > 0 && n < 120));
-    let statement = "labs |>\n  filter(crp > 20) |>\n  sort(arm, descending = arm)";
+    let statement = "labs |>\n  filter(crp > 20 ?? false) |>\n  sort(arm, descending = arm)";
     assert_eq!(found["statement"], statement);
     assert_eq!(ask("r8/page", page(&opened))["n_rows"], found["rows"]);
     let of = json!({"output": opened, "text": "cr", "cursor": 2});
@@ -903,14 +903,15 @@ fn a_file_opens_with_the_rows_of_a_condition() {
         read(&host.open(&asked.to_string()))
     };
     let above = |column: &str| json!({">": [{"val": [column]}, 60]});
-    let made = open(above("age"));
+    let refused = open(above("age"));
+    assert_eq!(refused["code"], "condition_missing", "{refused}");
+    let made = open(json!({"??": [above("age"), false]}));
     assert_eq!(
         (&made["n_rows"], &made["n_columns"]),
         (&json!(1), &json!(1))
     );
     let said = made["messages"].to_string();
     assert!(said.contains("`filter` kept 1 of 3 rows"), "{said}");
-    assert!(said.contains("`age` is missing"), "{said}");
     let unknown = text(&open(above("agee")));
     assert!(unknown.contains("agee"), "{unknown}");
     assert!(!text(&open(json!({"no such": []}))).is_empty());

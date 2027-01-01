@@ -26,8 +26,7 @@ of threads.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
 the message of the rules of \code{x} that the result leaves (\code{rules_dropped})
-and, for \code{r8filter()}, of the rows left out because \code{rule} is missing in them
-(\code{rule_rows_missing}), of its aggregates whose value is missing
+and, for \code{r8filter()}, of the aggregates of \code{rule} whose value is missing
 (\code{rule_aggregate_na}), or that it reads no column
 (\code{rule_reads_no_column}).}
 
@@ -72,19 +71,17 @@ A name written twice is refused, and \code{list()} gives no column. \code{c()} t
 
 \section{Missing cells}{
 
-A row is kept where the rule is true. Where a cell is missing or \code{NaN}, a
-comparison is missing, and the row is left out, by the rule and by its negation;
-\code{is.na()} tests for such a cell. \code{FALSE && NA} is false and \code{TRUE || NA} true, as in
-R.
+A row is kept where the rule is true. Where a cell is missing or \code{NaN}, a comparison is
+missing, and the call stops, for the rule and for its negation: \code{age > 40 ?? FALSE}
+leaves such a row out. \code{is.na()} tests for such a cell. \code{FALSE && NA} is false and
+\code{TRUE || NA} true, as in R.
 
 
-A row where \code{rule} is missing, such as \code{age > 40} where \code{age} is \code{NA} or \code{NaN}, is left
-out. \code{r8filter()} and \code{x[rule, ]} count these rows, and name the columns that
-are missing or \code{NaN} in them, in one message (\code{rule_rows_missing}, of the condition
-class \code{r8_cost}). It suggests the condition that keeps them,
-\code{age > 40 | is.na(age)}, and the one that leaves them out without a message,
-\code{age > 40 & !is.na(age)}. A write by a rule, \code{x[rule, "high"] <- TRUE}, counts
-the rows that it leaves as they are.
+\code{rule} must be true or false in every row. Where it is missing in a row, such as
+\code{age > 40} where \code{age} is \code{NA} or \code{NaN}, \code{r8filter()}, \code{x[rule, ]}, and a write by a
+rule, \code{x[rule, "high"] <- TRUE}, stop (\code{condition_missing}), and the error counts these
+rows and names the columns that are missing or \code{NaN} in them. \verb{??} decides them:
+\code{age > 40 ?? FALSE} leaves them out, and \code{age > 40 ?? TRUE} keeps them.
 }
 
 \section{Whole columns}{
@@ -97,7 +94,7 @@ the greatest cell of the row.
 \section{Errors}{
 
 A calculation without a value, such as a division of 0 by 0 or \code{sqrt(-1)}, is \code{NaN},
-and a comparison with it is missing, so the row is left out and counted in the message.
+and a comparison with it is missing, which \verb{??} decides.
 A division of another number by 0 is
 infinite, and \code{log(0)} is \code{-Inf}, as in R. An integer divided by \code{0L} with \code{\%/\%}, and
 a result outside R's integers, are errors, unless another part decides the row:
@@ -140,11 +137,11 @@ leaves it out.
 
 An aggregate of \code{rule} without \code{na.rm = TRUE}, such as \code{mean(age)}, is
 missing where its column holds a missing cell, and a comparison with it is
-missing in every row. \code{r8filter()} and \code{x[rule, ]} then state each such
-aggregate outside \code{is.na()}, its columns, and the rows that the rule keeps
-in one message (\code{rule_aggregate_na}, of the condition class \code{r8_cost}), in
-place of that of the rows left out,
-with the aggregate with \code{na.rm = TRUE} as the suggestion.
+missing in every row, which stops the call; the error suggests the aggregate with
+\code{na.rm = TRUE}. Where \verb{??} or another condition decides every row, \code{r8filter()} and
+\code{x[rule, ]} state each such aggregate outside \code{is.na()}, its columns, and the rows
+that the rule keeps in one message (\code{rule_aggregate_na}, of the condition class
+\code{r8_cost}).
 }
 
 \examples{

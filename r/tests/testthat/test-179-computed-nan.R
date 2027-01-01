@@ -256,27 +256,24 @@ test_that("an expression over a table takes a NaN as missing where R does", {
     verbosity = 0L
   )
   expect_identical(kinds(c(p$a, p$b)), c("value", "NaN"))
-  # A filter, `[`, and a conditional write leave the row out, with a message.
-  for (out in list(
-    expect_message(
-      r8filter(x, rule(crp > 0)),
-      class = "r8_info_rule_rows_missing"
-    ),
-    expect_message(
-      r8filter(x, rule(!(crp > 0))),
-      class = "r8_info_rule_rows_missing"
+  # A filter and `[` refuse the row, until the rule decides it.
+  for (condition in list(rule(crp > 0), rule(!(crp > 0)))) {
+    e <- expect_error(
+      r8filter(x, condition),
+      class = "r8_error_condition_missing"
     )
-  )) {
-    expect_match(conditionMessage(out), "`crp` is missing or NaN", fixed = TRUE)
+    expect_match(conditionMessage(e), "`crp` is missing or NaN", fixed = TRUE)
   }
   expect_identical(r8filter(x, rule(is.na(crp)))$row, 2:3)
   expect_identical(r8filter(x, rule(!is.na(crp)))$row, 1L)
-  expect_identical(suppressMessages(x[rule(crp != 1), ])$row, integer())
+  expect_identical(x[rule(crp != 1??FALSE), ]$row, integer())
   # Of a file, the same rows.
   file <- tempfile(fileext = ".csv")
   on.exit(unlink(file), add = TRUE)
   r8write_table(x, file, verbosity = 0L)
-  read <- function(rule) r8read_table(file, filter = rule, verbosity = 0L)$row
+  read <- function(rule) {
+    r8read_table(file, filter = decided(rule), verbosity = 0L)$row
+  }
   expect_identical(read(rule(crp > 0)), 1L)
   expect_identical(read(rule(is.na(crp))), 2:3)
   expect_identical(read(rule(!(crp > 0))), integer())

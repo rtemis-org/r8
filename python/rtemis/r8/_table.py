@@ -180,8 +180,8 @@ class Table(_core.TableValue, metaclass=TableMeta):
         constant, a list of constants, or an `r8.rule()`. A brace of r8's `if` is then
         doubled, ``t"if start > {limit} {{ end > 2 }} else {{ true }}"``.
 
-        A row where the condition is missing is left out, and a message states how many;
-        ``"is_missing(age) || age > 65"`` keeps the rows without an age. A column whose
+        A condition that is missing in a row is refused: ``"age > 65 ?? false"`` leaves the
+        rows without an age out, and ``"age > 65 ?? true"`` keeps them. A column whose
         name is no word stands in backticks: ``"`mean sbp` > 140"``. A name that no column
         has raises `ColumnNotFoundError`. A condition that reads no column, such as the
         ``"true"`` by which a program filters nothing, keeps every row or none, and an

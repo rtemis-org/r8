@@ -10,7 +10,7 @@ use crate::compiled::Snapshot;
 use crate::ir::json::test_support::from_value;
 use crate::metadata::TableMetadata;
 use crate::problem::Neutral;
-use crate::rules::{ExprPlace, NoLookup, NoSession, RowsNote, parse};
+use crate::rules::{ExprPlace, NoLookup, NoSession, RowsNote, RowsUndecided, parse};
 
 /// The type `t::Visits`, open: the distinct `id`, `w` above 0, an optional `note`,
 /// and the rule `light` that reads `w`.
@@ -49,6 +49,17 @@ fn notes_of(x: &Table) -> Vec<&str> {
 
 fn rule(v: Value) -> Logic {
     Logic::from_value(&v).unwrap()
+}
+
+/// The refusal of a condition that is missing in some rows.
+fn undecided(made: Result<(Table, Notes), Error>) -> RowsUndecided {
+    match made.map_err(TableError::from) {
+        Err(TableError::NotChosen(why)) => match *why {
+            NotChosen::Undecided(e) => *e,
+            why => panic!("{why:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
 }
 
 fn code(made: Result<(Table, Notes), Error>) -> String {
@@ -127,25 +138,28 @@ fn a_filter_keeps_the_rows_where_the_rule_is_true() {
     let (y, notes) = filter(json!({">": [{"val": ["w"]}, 0.75]})).unwrap();
     assert_eq!(notes_of(&y), ["a", "b", "c"]);
     assert_eq!(notes, Notes::default());
-    // The rows of a missing `id` are left out, which the notes count.
-    let (y, notes) = filter(json!({">": [{"val": ["id"]}, 1]})).unwrap();
-    assert_eq!(notes_of(&y), ["c"]);
-    let Some(RowsNote::Missing(m)) = notes.rows_missing else {
-        panic!("{:?}", notes.rows_missing)
-    };
-    assert_eq!((m.missing.count, m.rows), (2, 4));
-    assert_eq!(m.missing.columns, [("id".to_string(), 2)]);
-    // A call that gives no message counts none.
+    // The rows of a missing `id` are refused, also by a call that gives no message, and
+    // stated to a viewer beside the others.
     let silent = Settings::default().with_verbosity(0);
     let above = rule(json!({">": [{"val": ["id"]}, 1]}));
-    let (y, notes) = x.filter(&above, &silent).unwrap();
-    assert_eq!((notes_of(&y), notes), (vec!["c"], Notes::default()));
+    for settings in [Settings::default(), silent] {
+        let refused = undecided(x.filter(&above, &settings));
+        assert_eq!((refused.missing.count, refused.rows), (2, 4));
+        assert_eq!(refused.missing.first, 1);
+        assert_eq!(refused.missing.columns, [("id".to_string(), 2)]);
+        let (shown, count, notes) = x.rows_shown(&above, &settings).unwrap();
+        assert_eq!((shown, count, notes), (vec![2], 2, Notes::default()));
+    }
     // A rule that is true in every row shares the columns.
     let (y, _) = filter(json!({">": [{"val": ["w"]}, 0]})).unwrap();
     let start = |x: &Table| x.columns()[1].f64_slice().unwrap().as_ptr();
     assert_eq!((y.rows(), start(&y)), (4, start(&x)));
-    // The mean over the missing `id` is missing, which the notes state.
-    let (y, notes) = filter(json!({">": [{"val": ["w"]}, {"mean": [{"val": ["id"]}]}]})).unwrap();
+    // The mean over the missing `id` is missing in every row, which the notes state where
+    // the condition decides them.
+    let above = json!({">": [{"val": ["w"]}, {"mean": [{"val": ["id"]}]}]});
+    let refused = undecided(filter(above.clone()));
+    assert_eq!((refused.missing.count, refused.aggregates.len()), (4, 1));
+    let (y, notes) = filter(json!({"??": [above, false]})).unwrap();
     assert_eq!(y.rows(), 0);
     assert!(matches!(
         notes.rows_missing,
@@ -160,8 +174,8 @@ fn a_filter_keeps_the_rows_where_the_rule_is_true() {
 }
 
 /// Over every combination of true, false, and missing, the first condition that the
-/// message of the missing rows suggests keeps the rows where the condition is true or
-/// missing, and the second those where it is true, without a missing row.
+/// refusal suggests keeps the rows where the condition is true, and the second those where
+/// it is true or missing.
 #[test]
 fn the_suggested_conditions_keep_the_same_rows() {
     let cells = [1, 0, i32::MIN];
@@ -179,11 +193,13 @@ fn the_suggested_conditions_keep_the_same_rows() {
     let x = Table::new(27, names, columns, Arc::new(meta.finish())).unwrap();
     let kept = |text: &str| {
         let condition = parse(text, ExprPlace::Filter, &NoSession).expect(text);
-        let (y, notes) = x.filter(&condition, &Settings::default()).expect(text);
-        let Some(OwnedColumn::Integer(rows)) = y.columns().last() else {
-            panic!("{text}")
-        };
-        (rows.to_vec(), notes.rows_missing)
+        x.filter(&condition, &Settings::default())
+            .map(|(y, notes)| {
+                let Some(OwnedColumn::Integer(rows)) = y.columns().last() else {
+                    panic!("{text}")
+                };
+                (rows.to_vec(), notes)
+            })
     };
     for condition in [
         "a == 1 && b == 1",
@@ -192,20 +208,22 @@ fn the_suggested_conditions_keep_the_same_rows() {
         "a == b && !(c == 1)",
         "a == 1 && b in [1, 5]",
     ] {
-        let (when_true, note) = kept(condition);
-        let Some(RowsNote::Missing(m)) = note else {
-            panic!("{condition}: {note:?}")
+        let (when_true, when_false) = {
+            let rule = |text: &str| parse(text, ExprPlace::Filter, &NoSession).expect(text);
+            let shown = |text: &str| x.rows_shown(&rule(text), &Settings::default()).expect(text);
+            let of = |text: &str| shown(text).0.into_iter().map(|i| i as i32).collect();
+            let (yes, no): (Vec<i32>, Vec<i32>) = (of(condition), of(&format!("!({condition})")));
+            (yes, no)
         };
-        let (when_false, _) = kept(&format!("!({condition})"));
         let or_missing: Vec<i32> = (0..27).filter(|i| !when_false.contains(i)).collect();
-        assert_eq!(or_missing.len() - when_true.len(), m.missing.count as usize);
-        let suggestions = m.record(&Neutral).suggestions;
+        let refused = kept(condition).expect_err(condition);
+        let suggestions = refused.diagnostic(&Neutral).suggestions;
         let suggested = |i: usize| {
             let text = suggestions[i].text(&Neutral);
-            kept(text.split('`').nth(1).expect("a condition"))
+            kept(text.split('`').nth(1).expect("a condition")).expect("the rows")
         };
-        assert_eq!(suggested(0), (or_missing, None), "{condition}");
-        assert_eq!(suggested(1), (when_true, None), "{condition}");
+        assert_eq!(suggested(0), (when_true, Notes::default()), "{condition}");
+        assert_eq!(suggested(1), (or_missing, Notes::default()), "{condition}");
     }
 }
 
@@ -226,10 +244,10 @@ fn the_missing_rows_of_one_column_are_those_of_a_second_read() {
     let x = made("t::Visits", &docs, 4, names, columns, meta).unwrap();
     let d = json!({"val": ["d"]});
     let missing = |r: Value| {
-        let (_, notes) = x.filter(&rule(r), &Settings::default()).unwrap();
-        notes.rows_missing.map(|n| match n {
-            RowsNote::Missing(m) => (m.missing.count, m.missing.columns),
-            other => panic!("{other:?}"),
+        let made = x.filter(&rule(r), &Settings::default());
+        made.is_err().then(|| {
+            let refused = undecided(made);
+            (refused.missing.count, refused.missing.columns)
         })
     };
     let two = Some((2, vec![("d".to_string(), 2)]));
@@ -241,6 +259,7 @@ fn the_missing_rows_of_one_column_are_those_of_a_second_read() {
         two
     );
     // A constant that decides every row, and one that decides none.
+    assert_eq!(missing(json!({"??": [above, false]})), None);
     assert_eq!(missing(json!({"or": [above, true]})), None);
     assert_eq!(missing(json!({"and": [above, false]})), None);
     assert_eq!(missing(json!({"and": [above, true]})), two);
@@ -347,7 +366,10 @@ fn the_positions_are_those_of_the_filter_and_the_sort() {
     let s = Settings::default();
     let above = |name: &str, least: f64| rule(json!({">": [{"val": [name]}, least]}));
     for (rule, expected) in [
-        (above("id", 1.0), &[2][..]),
+        (
+            rule(json!({"??": [{">": [{"val": ["id"]}, 1.0]}, false]})),
+            &[2][..],
+        ),
         (above("w", 0.75), &[0, 1, 2]),
         (above("w", 0.0), &[0, 1, 2, 3]),
         (above("w", 9.0), &[]),
@@ -588,8 +610,15 @@ fn a_block_that_its_bounds_leave_out_holds_no_row_of_a_filter() {
         ("x + 1 > 5", [true, true, true, true]),
     ];
     let block = |k: usize| x.slice(k * 4..k * 4 + 4);
+    // A block in which the condition can be missing is kept too, whose rows a filter refuses,
+    // and left out where `??` decides them.
+    let undecided = |text: &str, k| block(k).rows_shown(&rule(text), &settings).unwrap().1 > 0;
+    let cases = cases.into_iter().flat_map(|(text, kept)| {
+        let all = std::array::from_fn(|k| kept[k] || undecided(text, k));
+        [(text.to_string(), all), (format!("{text} ?? false"), kept)]
+    });
     for (text, expected) in cases {
-        let rule = rule(text);
+        let rule = rule(&text);
         for is_wide in [false, true] {
             let blocks = x.blocks_where(
                 &rule,
@@ -602,10 +631,13 @@ fn a_block_that_its_bounds_leave_out_holds_no_row_of_a_filter() {
             );
             let blocks = blocks.unwrap().unwrap_or_else(|| panic!("{text}"));
             for (k, kept) in blocks.iter().enumerate() {
-                let rows = block(k).rows_where(&rule, &settings).unwrap().0;
-                assert!(*kept || rows.is_empty(), "{text}: block {k}, {is_wide}");
+                let found = block(k).rows_where(&rule, &settings);
+                let is_empty = found.is_ok_and(|(rows, _)| rows.is_empty());
+                assert!(*kept || is_empty, "{text}: block {k}, {is_wide}");
             }
-            if !is_wide {
+            // `starts_with()` can be missing in a block of which the bounds say nothing.
+            let is_exact = !text.starts_with("starts_with") || text.ends_with("?? false");
+            if !is_wide && is_exact {
                 assert_eq!(blocks, expected, "{text}");
             }
         }

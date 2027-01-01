@@ -186,8 +186,7 @@ pub enum Kind {
     /// a body in the host's language, a share of the memory available, the
     /// rows of an interval of a missing endpoint, which match none
     /// (`join_endpoints_missing`), an aggregate of a rule that chooses rows
-    /// whose value is missing (`rule_aggregate_na`), the rows that a condition
-    /// leaves out because it is missing in them (`rule_rows_missing`), or the search or the sort
+    /// whose value is missing (`rule_aggregate_na`), or the search or the sort
     /// in place that an ordered join takes for a sort that memory refuses
     /// (`join_sort_memory`).
     Cost,
@@ -206,7 +205,7 @@ pub enum Kind {
 }
 
 /// The kind of a message on rows that a call leaves out because a value is
-/// missing: `rule_rows_missing`, `rule_aggregate_na`, and
+/// missing: `rule_aggregate_na` and
 /// `join_endpoints_missing`, with their summaries.
 pub(crate) const MISSING_VALUES: Kind = Kind::Cost;
 

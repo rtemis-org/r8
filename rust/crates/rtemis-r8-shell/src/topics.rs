@@ -388,7 +388,7 @@ const LOGICAL: Option<&str> = Some("`logical`");
 const ARITHMETIC: &str = "Two integers give an integer, and any other pair a double. Where either number is missing, it gives `missing`.";
 
 /// What a comparison of order takes.
-const ORDER: &str = "Numbers, dates, and date-times, where one before another is less. Where either is missing, it gives `missing`, and `filter()` leaves the row out.";
+const ORDER: &str = "Numbers, dates, and date-times, where one before another is less. Where either is missing, it gives `missing`, and `filter()` refuses a condition that is missing.";
 
 const OF_OPERATORS: [Topic; 24] = [
     operator(["|>", "x |> f()"], "gives the value before it to the function after it", "What the function gives: `labs |> sort(crp)` is `sort(labs, crp)`. The value is the first argument, or `data` of a chart.", None, &["labs |> filter(crp > 10) |> sort(crp)", "labs |> filter(crp |> log() > 1)"]),
@@ -413,7 +413,7 @@ const OF_OPERATORS: [Topic; 24] = [
     operator(["||", "x || y"], "tells whether at least one of two conditions is true", "`true` where one is `true`, also beside a missing one. Otherwise, where either is missing, it gives `missing`. `&&` binds first.", LOGICAL, &["labs |> filter(crp > 10 || is_missing(crp))"]),
     operator(["!", "!x"], "tells whether a condition is false", "Where the condition is missing, it gives `missing`. It binds before a comparison: `!(crp > 10)` takes parentheses.", LOGICAL, &["labs |> filter(!is_missing(crp))"]),
     operator(["??", "x ?? y"], "gives the first value, and the second where the first is missing", "Two values of one type; an integer and a double give a double, and a categorical column gives strings. `x ?? y ?? 0` tries each in turn. It takes all that stands on each side: `crp > 10 ?? false` is `(crp > 10) ?? false`. Arithmetic beside it takes parentheses, `(crp ?? 0) + 1`. `NaN` is a number and stays: `nan_to_missing()` makes it `missing`.", None, &["labs |> set({filled: crp ?? mean(crp, skip_missing = true)})", "labs |> filter(crp > 10 ?? false)"]),
-    topic("missing", "stands for a value that is absent", "It takes the type of its column, or of the values that a calculation gives in other rows. An empty cell of a file is missing, and `is_missing()` finds it. A calculation with a missing value gives `missing`, and `filter()` leaves out a row whose condition is missing.")
+    topic("missing", "stands for a value that is absent", "It takes the type of its column, or of the values that a calculation gives in other rows. An empty cell of a file is missing, and `is_missing()` finds it. A calculation with a missing value gives `missing`, and `filter()` refuses a condition that is missing in a row: `crp > 10 ?? false` leaves the row out.")
         .examples(&[
             "labs |> set({crp: if crp > 100 { missing } else { crp }})",
             "labs |> filter(!is_missing(crp))",

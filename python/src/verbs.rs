@@ -764,15 +764,11 @@ pub fn table_verb<'py>(
     let done = match verb {
         "filter" => {
             let text = text_given("rule", &a.given("rule")?)?;
-            // A message on missing values quotes a `str`, and writes the expression of a
-            // template string, which holds its values.
+            // The refusal of a row where the condition is missing quotes a `str`, and writes
+            // the expression of a template string, which holds its values.
             let written = text.plain();
             let rule = expression(py, "rule", text, ExprPlace::Filter)?;
-            run(&|| x.filter(&rule, settings)).map(|(made, mut notes)| {
-                let missing = notes.rows_missing.take();
-                notes.rows_missing = missing.map(|n| n.with_written(written));
-                (made, notes)
-            })
+            run(&|| x.filter(&rule, settings)).map_err(|e| e.map_undecided(|e| e.written = written))
         }
         "select" => {
             let columns = a.names("columns")?;

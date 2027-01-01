@@ -1992,9 +1992,10 @@ fn r_meanings(x: SEXP, h: &Held, exprs: &[Logic]) -> Vec<Logic> {
 }
 
 /// The condition of `rule`, a list of one `rule()`, and what it chooses of the
-/// rows of the table value `x`, with the count of those where it is missing if
+/// rows of the table value `x`, with the rows where a comparison meets a `NaN` if
 /// `counts` is true, or why it chooses none, in the words of a call of
-/// `function`.
+/// `function`. A condition that is missing in a row is refused as the user's call
+/// writes it, `d1 > val(lo)`, which evaluates R code.
 fn chosen_by(
     h: &Held,
     x: SEXP,
@@ -2022,6 +2023,10 @@ fn chosen_by(
                 },
                 &s,
             ),
+            NotChosen::Undecided(mut e) => {
+                e.written = crate::caller::condition(function);
+                Diagnostic::refusal(&*e, &s)
+            }
             NotChosen::Table(t) => Internal::record_of(&Check::from(t), &s),
             NotChosen::Memory(m) => memory_refused(function, &m, Some(h.rows)),
         }))

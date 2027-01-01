@@ -1441,7 +1441,7 @@ pub(crate) mod tests {
                 "/tests/sessions/files/labs.csv"
             )),
         );
-        let write = format!("labs |> filter(age > @a) |> write_table(\"{csv}\")");
+        let write = format!("labs |> filter(age > @a ?? false) |> write_table(\"{csv}\")");
         let (message, ..) = saved(&["const a = 50", &labs, &write, "const a = 0"]).expect("a file");
         let stated = format!("Here, `{csv}` was written with an earlier value");
         assert!(message.contains(&stated), "{message}");

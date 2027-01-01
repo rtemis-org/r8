@@ -107,7 +107,7 @@ pub fn unanswered_json(viewers: &Viewers, question: &str, message: &str) -> Stri
     let answer = match (question["method"].as_str(), table) {
         (Some("r8/arrange"), Some((table, _))) => json!({
             "output": output, "request": of["request"], "rows": null, "total": table.rows(),
-            "condition": of["condition"], "by": of["by"], "message": message, "statement": null,
+            "undecided": 0, "condition": of["condition"], "by": of["by"], "message": message, "statement": null,
         }),
         _ => Json::Null,
     };

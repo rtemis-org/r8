@@ -10,7 +10,7 @@ use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, format, parse};
 use crate::call::FUNCTIONS;
 use crate::complete::bare;
 use crate::output::{Sink, Transcript, message_text};
-use crate::session::{Failure, Run, SYNTAX, Session};
+use crate::session::{Failure, RowsFound, Run, SYNTAX, Session};
 use crate::value::Value;
 
 const FORM: &str = "Suggestion: write `:view labs`";
@@ -93,7 +93,7 @@ fn statement_of(text: &str, arrangement: &Arrangement) -> Option<String> {
 }
 
 fn filter_call(arrangement: &Arrangement) -> Option<String> {
-    let condition = arrangement.condition.trim();
+    let condition = arrangement.decided();
     (!condition.is_empty()).then(|| format!("filter({condition})"))
 }
 
@@ -138,26 +138,29 @@ impl Session {
     /// `(table, name, arrangement) -> positions`: the positions in `table` of the rows of
     /// `arrangement`, from 0 and in its order, as `filter()` and then `sort()` give them. The
     /// condition reads the values of the session, and `sink` takes its messages. The error is
-    /// that of a call over `name`, the name of `table`. No cell is copied but those of the
-    /// columns that order the rows of a condition.
+    /// that of a call over `name`, the name of `table`. A row where the condition is missing,
+    /// which `filter()` refuses, is counted in `arrangement`. No cell is copied but those of
+    /// the columns that order the rows of a condition.
     pub fn arranged_rows(
         &self,
         table: &Table,
         name: &str,
-        arrangement: &Arrangement,
+        arrangement: &mut Arrangement,
         sink: &mut dyn Sink,
     ) -> Result<Vec<u32>, String> {
-        let condition = arrangement.condition.trim();
+        arrangement.undecided = 0;
         let kept = match filter_call(arrangement) {
             None => None,
             Some(call) => {
-                is_one_condition(self, table, condition)?;
-                Some(self.positions(table.clone(), name, &call, sink)?)
+                is_one_condition(self, table, arrangement.condition.trim())?;
+                let found = self.positions(table.clone(), name, &call, sink)?;
+                arrangement.undecided = found.undecided;
+                Some(found.rows)
             }
         };
         arrangement.sorted(table, kept, SYNTAX, |keys| {
             let call = sort_call(arrangement).unwrap_or_default();
-            self.positions(keys, name, &call, sink)
+            Ok(self.positions(keys, name, &call, sink)?.rows)
         })
     }
 
@@ -183,7 +186,7 @@ impl Session {
         (session, piped(name, "filter("))
     }
 
-    /// The positions of the rows that `call`, a `filter()` or a `sort()` without its table,
+    /// The rows that `call`, a `filter()` or a `sort()` without its table,
     /// gives of `table`, which has the name `name` in the messages.
     fn positions(
         &self,
@@ -191,14 +194,14 @@ impl Session {
         name: &str,
         call: &str,
         sink: &mut dyn Sink,
-    ) -> Result<Vec<u32>, String> {
+    ) -> Result<RowsFound, String> {
         let mut session = self.clone();
         session.bind(name, Value::Table(table));
         let text = piped(name, call);
         let failed = |f: Failure| message_text(&f.error);
         let script = parse(&text).map_err(|e| failed(self.syntax_failure(&e, &text)))?;
         let mut run = Run::new(&text, script.statements()[0].span(), sink);
-        run.positions = Some(Vec::new());
+        run.positions = Some(RowsFound::default());
         if let StatementKind::Value(v) = script.statements()[0].kind() {
             session
                 .any_value(v, &mut run)
@@ -349,6 +352,7 @@ mod tests {
         let arrangement = |condition: &str, by: &[(&str, bool)]| Arrangement {
             condition: condition.to_string(),
             by: by.iter().map(|(n, d)| (n.to_string(), *d)).collect(),
+            undecided: 0,
         };
         let both = arrangement(" crp>10 ", &[("site", false), ("c-rp", true)]);
         for (of, text, expected) in [
@@ -361,6 +365,22 @@ mod tests {
                 arrangement("", &[("crp", false)]),
                 "labs",
                 "labs |>\n  sort(crp)",
+            ),
+            (
+                Arrangement {
+                    undecided: 3,
+                    ..arrangement("crp > 10 && age>=18", &[])
+                },
+                "labs",
+                "labs |>\n  filter(crp > 10 && age >= 18 ?? false)",
+            ),
+            (
+                Arrangement {
+                    undecided: 1,
+                    ..arrangement("if age > 60 { crp > 10 } else { crp > 20 }", &[])
+                },
+                "labs",
+                "labs |>\n  filter((if age > 60 { crp > 10 } else { crp > 20 }) ?? false)",
             ),
             (
                 both.clone(),
@@ -437,6 +457,7 @@ mod tests {
             let mut arrangement = Arrangement {
                 condition: condition.to_string(),
                 by: by(columns),
+                undecided: 0,
             };
             let said = &mut Transcript::default();
             let found = session.arranged_rows_again(labs, "labs", &mut arrangement, said);
@@ -445,7 +466,8 @@ mod tests {
             assert_eq!(arrangement.by, by(kept.1));
             assert!(told.contains(message), "{told}");
             assert_eq!(told.is_empty(), message.is_empty());
-            let own = session.arranged_rows(labs, "labs", &arrangement, &mut Transcript::default());
+            let own =
+                session.arranged_rows(labs, "labs", &mut arrangement, &mut Transcript::default());
             assert_eq!(own.as_ref(), Ok(&rows));
         }
     }
@@ -464,18 +486,23 @@ mod tests {
             panic!("a table")
         };
         let rows = |session: &Session, condition: &str, by: &[(&str, bool)]| {
-            let arrangement = Arrangement {
+            let mut arrangement = Arrangement {
                 condition: condition.to_string(),
                 by: by.iter().map(|(n, d)| (n.to_string(), *d)).collect(),
+                undecided: 0,
             };
             let mut said = Transcript::default();
-            let rows = session.arranged_rows(&labs, "labs", &arrangement, &mut said);
+            let rows = session.arranged_rows(&labs, "labs", &mut arrangement, &mut said);
             rows.map(|rows| (rows, said.text()))
         };
         let settings = Settings::default();
         for (condition, by, call) in [
             ("", &[][..], "labs"),
-            (" crp > @least ", &[], "labs |> filter(crp > @least)"),
+            (
+                " crp > @least ",
+                &[],
+                "labs |> filter(crp > @least ?? false)",
+            ),
             (
                 "",
                 &[("site", false), ("crp", true)],
@@ -484,7 +511,7 @@ mod tests {
             (
                 "age > 1",
                 &[("crp", true)],
-                "labs |> filter(age > 1) |> sort(crp, descending = crp)",
+                "labs |> filter(age > 1 ?? false) |> sort(crp, descending = crp)",
             ),
         ] {
             let (rows, said) = rows(&session, condition, by).expect(call);

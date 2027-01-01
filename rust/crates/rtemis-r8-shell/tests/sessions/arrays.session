@@ -144,10 +144,7 @@ r8> labs |> set({d: crp - mean(@x)}) |> select([id, d])
 │ 7 │ p07    │     3.667 │
 │ 8 │ p08    │    10.367 │
 └───┴────────┴───────────┘
-r8> labs |> filter(crp > max(@x) * 5) |> select([id, crp])
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > max(@x) * 5 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > max(@x) * 5 && !is_missing(crp)`
+r8> labs |> filter(crp > max(@x) * 5 ?? false) |> select([id, crp])
 <raven table> 2 rows × 2 columns
 ┌───┬────────┬────────┐
 │   │ id     │    crp │

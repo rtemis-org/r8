@@ -580,11 +580,12 @@ mod tests {
         let csv = "site,crp,note\na,4,x\nb,12,NA\na,20,y\nb,NA,z\n";
         let steps = [
             "labs = read_table(a, delimiter = mark)",
-            "high = labs |> filter(crp > mean([2, 8]))",
+            "high = labs |> filter(crp > mean([2, 8]) ?? false)",
             "all = join(high, labs, suffix_y = \"_y\", by = site, relationship = \"many_to_many\")",
             "sites = all |> summarize({n: n(), top: max(crp_y, skip_missing = true)}, by = site)",
             "marked = sites |> set({half: top / 2}, unit = {half: \"mg/L\"})",
-            "few = marked |> select([site, each(base_type = \"double\")])",
+            "kept = marked |> filter(true)",
+            "few = kept |> select([site, each(base_type = \"double\")])",
         ]
         .join("\n");
         let text = format!(
@@ -595,8 +596,8 @@ mod tests {
         end.unwrap_or_else(|f| panic!("{:?}", f.error));
         let said = sink.told.text();
         for line in [
-            "Step 1 of 7, `labs`: completed in ",
-            "Step 6 of 7, `few`: completed in ",
+            "Step 1 of 8, `labs`: completed in ",
+            "Step 7 of 8, `few`: completed in ",
         ] {
             assert!(said.contains(line), "{said}");
         }
@@ -604,7 +605,7 @@ mod tests {
         let outside = outside.replace("(a,", &format!("({:?},", place.file("a.csv")));
         let mut own = Transcript::default();
         (session.run(&outside, &mut own)).unwrap_or_else(|f| panic!("{:?}", f.error));
-        let of_filter = "1 of 4 rows was left out";
+        let of_filter = "The condition reads no column, so all 2 rows were kept.";
         assert!(own.text().contains(of_filter), "{}", own.text());
         assert!(said.contains(of_filter), "{said}");
 

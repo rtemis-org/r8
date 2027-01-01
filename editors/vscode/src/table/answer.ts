@@ -14,7 +14,7 @@ export async function answer(
   if ("arrange" in message) {
     // The rows come later, by a notification.
     if ((await ask("r8/arrange", { output, ...message.arrange })) === undefined) {
-      const arranged = { ...message.arrange, rows: null, total: 0, message: ended, statement: null };
+      const arranged = { ...message.arrange, rows: null, total: 0, undecided: 0, message: ended, statement: null };
       tell({ arranged });
     }
   } else if ("styles" in message) {

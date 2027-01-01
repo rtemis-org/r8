@@ -207,8 +207,13 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             session.run(labs, &mut Transcript::default()).expect(labs);
         }
         let ran = session.run(line, &mut Transcript::default());
-        // An assertion that is tested runs, whatever the rows are.
-        ran.map_or_else(|f| f.error.code == "assertion_failed", |()| true)
+        // An assertion that is tested runs, whatever the rows are, and so does a condition
+        // that is missing in some of them, of a table or of an array in a calculation.
+        let of_rows = ["assertion_failed", "condition_missing"];
+        let of_data = |e: &rtemis_r8::diagnostic::Diagnostic| {
+            of_rows.contains(&&*e.code) || e.headline.contains("for every item, not missing for")
+        };
+        ran.map_or_else(|f| of_data(&f.error), |()| true)
     };
     let written = hint.strip_prefix("write ");
     let written = written.filter(|c| !c.starts_with('`') && rtemis_r8_lang::parse(c).is_ok());
@@ -383,6 +388,10 @@ fn each_session_prints_what_its_file_holds() {
     // The examples of the help, in a session with its tables, of which the first
     // writes the file that a session wrote.
     std::fs::remove_file("labs.r8d").expect("the file of a session");
+    // Every value is there, so that the condition of each example has an answer in every row.
+    let labs = std::fs::read_to_string("labs.csv").expect("a table");
+    let labs = labs.replace(",,", ",5.5,").replace(",NA\n", ",47\n");
+    std::fs::write("labs.csv", labs).expect("a table");
     let mut session = Session::new();
     for line in [
         "sites = read_table(\"sites.csv\")",

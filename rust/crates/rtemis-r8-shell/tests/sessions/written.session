@@ -57,10 +57,7 @@ The table of `select()` must be given before `|>` or as the first argument. [arg
     select(crp, age)
     ^^^^^^
   Suggestion: write `labs |> select([crp, age])` or `select(labs, [crp, age])`
-r8> labs |> filter(crp > 10)
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+r8> labs |> filter(crp > 10 ?? false)
 <raven table> 4 rows × 5 columns
 ┌───┬────────┬────────┬────────────┬────────┬─────────┐
 │   │ id     │ site   │ visit      │    crp │     age │
@@ -199,12 +196,7 @@ r8> labs |> set({ratio: crp / (age - 70) + crp / (age - 35)})
 │ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │       Inf │
 │ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │  0.041503 │
 └───┴────────┴────────┴────────────┴───────────┴───────────┴───────────┘
-r8> labs |> filter(crp / (age - 70) > 1)
-2 of 8 rows were left out because `crp` or `age` is missing in them.
-  `crp` is missing in 1 of them
-  `age` is missing in 1 of them
-  Suggestion: keep them with the condition `crp / (age - 70) > 1 || is_missing(crp / (age - 70) > 1)`;
-              leave them out without this message with the condition `crp / (age - 70) > 1 && !is_missing(crp / (age - 70) > 1)`
+r8> labs |> filter(crp / (age - 70) > 1 ?? false)
 <raven table> 1 row × 5 columns
 ┌───┬────────┬────────┬────────────┬────────┬─────────┐
 │   │ id     │ site   │ visit      │    crp │     age │

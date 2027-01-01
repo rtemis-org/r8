@@ -30,7 +30,7 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
   )
   expect_identical(names(x), c("id", "crp", "crp.text", "ferritin"))
   expect_identical(r8columns(x)$of, c(NA, NA, "crp", NA))
-  low <- r8filter(x, rule(crp.text == "<0.3"), verbosity = 0L)
+  low <- r8filter(x, rule(crp.text == "<0.3"??FALSE))
   expect_identical(nrow(low), 37L)
   expect_identical(unique(low$crp), 0.15)
   # A cell that read as written, and an empty one, have no text.
@@ -54,7 +54,7 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     verbosity = 0L
   )
   expect_match(class(y)[[1L]], "::Labs$")
-  low <- r8filter(y, rule(crp.text == "<0.3"), verbosity = 0L)
+  low <- r8filter(y, rule(crp.text == "<0.3" ?? FALSE))
   expect_identical(nrow(low), 37L)
   expect_identical(names(y), c("id", "crp", "crp.text", "ferritin"))
   expect_identical(r8columns(y)$of[[3L]], "crp")

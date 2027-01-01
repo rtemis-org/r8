@@ -55,7 +55,11 @@
         "rows": [
           1,
           3
-        ]
+        ],
+        "undecided": {
+          "row": 2,
+          "count": 1
+        }
       }
     },
     {
@@ -112,7 +116,11 @@
         "rows": [
           0,
           1
-        ]
+        ],
+        "undecided": {
+          "row": 2,
+          "count": 1
+        }
       }
     },
     {
@@ -171,7 +179,11 @@
         "rows": [
           0,
           3
-        ]
+        ],
+        "undecided": {
+          "row": 2,
+          "count": 1
+        }
       }
     },
     {
@@ -601,7 +613,11 @@
         }
       },
       "expect": {
-        "rows": []
+        "rows": [],
+        "undecided": {
+          "row": 0,
+          "count": 4
+        }
       }
     },
     {
@@ -672,7 +688,11 @@
         "rows": [
           0,
           1
-        ]
+        ],
+        "undecided": {
+          "row": 2,
+          "count": 1
+        }
       }
     },
     {

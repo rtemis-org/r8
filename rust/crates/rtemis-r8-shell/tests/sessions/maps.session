@@ -4,45 +4,35 @@ r8> x = [1, missing, 5]
 x: 3 values
 r8> limit = 2
 limit: 2
-r8> filter(x, .x > 1)
-1 of 3 items was left out because it is missing.
-  Suggestion: keep it with the condition `.x > 1 || is_missing(.x)`;
-              leave it out without this message with the condition `.x > 1 && !is_missing(.x)`
+r8> filter(x, .x > 1 ?? false)
 [5]
-r8> filter(x, |v| v > limit)
-1 of 3 items was left out because it is missing.
-  Suggestion: keep it with the condition `v > limit || is_missing(v)`;
-              leave it out without this message with the condition `v > limit && !is_missing(v)`
+r8> filter(x, |v| v > limit ?? false)
 [5]
 r8> filter(x, .x > 1 || is_missing(.x))
 [missing, 5]
 r8> filter(x, .x > 1 && !is_missing(.x))
 [5]
-r8> filter(x, .x > mean(x))
-3 of 3 items were left out because the condition `.x > mean(x)` is missing for them.
-  Suggestion: keep them with the condition `.x > mean(x) || is_missing(.x > mean(x))`;
-              leave them out without this message with the condition `.x > mean(x) && !is_missing(.x > mean(x))`
+r8> filter(x, .x > mean(x) ?? false)
 []
-r8> high = x |> filter(.x > 1, verbosity = 0)
+r8> high = x |> filter(.x > 1 ?? false, verbosity = 0)
 high: 1 value
 r8> high
 [5]
-r8> x |> filter(.x > 1, verbosity = 0) |> map(sqrt)
+r8> x |> filter(.x > 1 ?? false, verbosity = 0) |> map(sqrt)
 [2.23606797749979]
-r8> x |> filter(.x > 1) |> map(sqrt, verbosity = 0)
-1 of 3 items was left out because it is missing.
-  Suggestion: keep it with the condition `.x > 1 || is_missing(.x)`;
-              leave it out without this message with the condition `.x > 1 && !is_missing(.x)`
+r8> x |> filter(.x > 1 ?? false) |> map(sqrt, verbosity = 0)
 [2.23606797749979]
 r8> map(filter([1, 4], .x > 2), |v| v * limit)
 [8]
 r8> map(x, sqrt) + 1
 [2.0, missing, 3.23606797749979]
-r8> mean(filter(x, .x > 1))
-1 of 3 items was left out because it is missing.
-  Suggestion: keep it with the condition `.x > 1 || is_missing(.x)`;
-              leave it out without this message with the condition `.x > 1 && !is_missing(.x)`
+r8> mean(filter(x, .x > 1 ?? false))
 5.0
+r8> filter(x, .x > 1)
+The condition of `filter()` must be true or false for every item, not missing for 1 of 3 items, item 2. [condition_missing]
+    filter(x, .x > 1)
+    ^^^^^^^^^^^^^^^^^
+  Suggestion: leave this item out with `.x > 1 ?? false`
 r8> map(x, max(.x, 2, skip_missing = true))
 `max()` must take an array to leave out missing values, not single values alone. [rule_na_rm]
     map(x, max(.x, 2, skip_missing = true))
@@ -141,9 +131,11 @@ r8> labs |> select(age) |> map(|v| v - min(v) + @limit)
 │ 8 │   missing │
 └───┴───────────┘
 r8> labs |> select([age, crp]) |> map(|v| length(filter(v, .x > 10)))
-2 of 16 items were left out because they are missing.
-  Suggestion: keep them with the condition `.x > 10 || is_missing(.x)`;
-              leave them out without this message with the condition `.x > 10 && !is_missing(.x)`
+The condition of `filter()` must be true or false for every item, not missing for 1 of 8 items, item 5. [expression_problems]
+    labs |> select([age, crp]) |> map(|v| length(filter(v, .x > 10)))
+                                  ^^^
+  Suggestion: leave this item out with `.x > 10 ?? false`
+r8> labs |> select([age, crp]) |> map(|v| length(filter(v, .x > 10 ?? false)))
 <raven table> 1 row × 2 columns
 ┌───┬─────────┬─────────┐
 │   │     age │     crp │
@@ -151,7 +143,7 @@ r8> labs |> select([age, crp]) |> map(|v| length(filter(v, .x > 10)))
 ├───┼─────────┼─────────┤
 │ 1 │       7 │       4 │
 └───┴─────────┴─────────┘
-r8> labs |> select([age, crp]) |> map(|v| length(filter(v, .x > 10)), verbosity = 0)
+r8> labs |> select([age, crp]) |> map(|v| length(filter(v, .x > 10 ?? false)), verbosity = 0)
 <raven table> 1 row × 2 columns
 ┌───┬─────────┬─────────┐
 │   │     age │     crp │
@@ -164,10 +156,7 @@ r8> labs |> select([age, crp]) |> map(.x > @limit)
     labs |> select([age, crp]) |> map(.x > @limit)
                                   ^^^
   Suggestion: to test the items, write `|col| any(col, .x > 2)` or `|col| all(col, .x > 2)`
-r8> labs |> summarize({over: mean(filter(@x, .x > 1))})
-1 of 3 items was left out because it is missing.
-  Suggestion: keep it with the condition `.x > 1 || is_missing(.x)`;
-              leave it out without this message with the condition `.x > 1 && !is_missing(.x)`
+r8> labs |> summarize({over: mean(filter(@x, .x > 1 ?? false))})
 <raven table> 1 row × 1 column
 ┌───┬────────┐
 │   │   over │
@@ -175,7 +164,7 @@ r8> labs |> summarize({over: mean(filter(@x, .x > 1))})
 ├───┼────────┤
 │ 1 │      5 │
 └───┴────────┘
-r8> labs |> set({over: crp - mean(filter(@x, .x > 1))}, verbosity = 0) |> select(over)
+r8> labs |> set({over: crp - mean(filter(@x, .x > 1 ?? false))}, verbosity = 0) |> select(over)
 <raven table> 8 rows × 1 column
 ┌───┬───────────┐
 │   │      over │

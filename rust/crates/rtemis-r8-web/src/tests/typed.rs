@@ -66,7 +66,7 @@ fn kinds_table() -> rtemis_r8_shell::Table {
 }
 
 fn above(column: &str, limit: f64) -> Json {
-    json!({">": [{"val": [column]}, limit]})
+    json!({"??": [{">": [{"val": [column]}, limit]}, false]})
 }
 
 /// The arrays of `names`, each its values as numbers or texts, `null` for a missing cell, as
@@ -130,12 +130,16 @@ fn arrays(host: &Host, table: usize, names: &[&str]) -> Vec<Json> {
 #[test]
 fn a_filter_keeps_positions_and_every_function_reads_its_rows() {
     let (_labs, mut host, labs) = opened("typed", 120);
+    let condition = json!({">": [{"val": ["crp"]}, 35.0]}).to_string();
+    let refused = read(&host.filter(&condition, labs));
+    assert_eq!(refused["code"], "condition_missing");
+    let undecided = json!({"first_row_number": 3, "n_rows": 1});
+    assert_eq!(refused["rows_undecided"], undecided);
     let made = read(&host.filter(&above("crp", 35.0).to_string(), labs));
     let high = number(&made);
     // The 40 values of `crp` run from 0.123456, three times; row 2 has none.
     assert_eq!(made["n_rows"], 15);
-    let told = text(&made["messages"][0]);
-    assert!(told.contains("`crp`"), "{told}");
+    assert_eq!(made["messages"], json!([]));
 
     let page = read(&host.page(high, 1..3, 0..2));
     assert_eq!(page["n_rows"], 15);
@@ -452,7 +456,7 @@ fn the_rows_among_are_counted_in_the_bins_of_every_row() {
 fn a_sensitive_column_gives_its_missing_cells_over_every_row_alone() {
     let mut host = Host::default();
     host.tables.insert(1, Held::whole(kinds_table()));
-    let among = json!({"===": [{"val": ["flag"]}, true]});
+    let among = json!({"??": [{"===": [{"val": ["flag"]}, true]}, false]});
     let asked = json!({"columns": ["name", "flag"], "subgroup": among, "max_levels": 5});
     let made = read(&host.distributions(&asked.to_string(), 1));
     let withheld = json!({
@@ -1384,9 +1388,10 @@ fn a_view_follows_the_columns_that_it_leaves_out() {
 fn a_recipe_makes_the_table_of_its_entries() {
     let (_labs, mut host, table) = opened("recipe", 100);
     let recipe = json!([
-        {"op": "filter", "r8": "crp >= 10  # high"},
+        {"op": "filter", "r8": "crp >= 10 ?? false  # high"},
         {"op": "sort", "r8": "crp, descending = crp"},
         {"op": "filter", "r8": "crp == max(crp)"},
+        {"op": "filter", "r8": "true"},
         {"op": "select", "r8": "[each(base_type = \"double\"), id]"},
     ]);
     let made = read(&host.apply_recipe(&recipe.to_string(), table));
@@ -1395,7 +1400,7 @@ fn a_recipe_makes_the_table_of_its_entries() {
         (&json!(2), &json!(2))
     );
     let said = made["messages"].to_string();
-    assert!(said.contains("is missing"), "{said}");
+    assert!(said.contains("reads no column"), "{said}");
     let made = number(&made);
     let names = json!({"recipe": recipe, "from": ["crp", "id"], "to": ["id", "CRP mg"]});
     let renamed = read(&host.rename_recipe(&names.to_string()));
@@ -1404,9 +1409,10 @@ fn a_recipe_makes_the_table_of_its_entries() {
     assert_eq!(
         texts,
         [
-            "id >= 10  # high",
+            "id >= 10 ?? false  # high",
             "id, descending = id",
             "id == max(id)",
+            "true",
             "[each(base_type = \"double\"), `CRP mg`]"
         ]
     );

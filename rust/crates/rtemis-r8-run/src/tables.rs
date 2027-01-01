@@ -140,7 +140,7 @@ pub fn compute(name: &str, a: &dyn TableArguments) -> Option<MadeTable> {
         "filter" => {
             let (rule, written) = a.condition("rule").expect("a condition");
             let made = x().filter(rule, &settings(a));
-            made.map(|(t, notes)| (t, as_written(notes, written)))
+            made.map_err(|e| as_written(e, written))
         }
         "set" => set(x(), a),
         "sort" => x().sort(&a.strings("by"), &a.strings("descending"), &settings(a)),
@@ -182,11 +182,9 @@ pub fn compute(name: &str, a: &dyn TableArguments) -> Option<MadeTable> {
     })
 }
 
-/// `notes` with the condition as the call wrote it.
-pub fn as_written(mut notes: Notes, written: Option<&str>) -> Notes {
-    let missing = notes.rows_missing.take();
-    notes.rows_missing = missing.map(|n| n.with_written(written.map(str::to_string)));
-    notes
+/// `error` with the condition as the call wrote it.
+pub fn as_written(error: Error, written: Option<&str>) -> Error {
+    error.map_undecided(|e| e.written = written.map(str::to_string))
 }
 
 /// The join of `x` and the call's `y`. The declaration has checked each word.
@@ -304,8 +302,7 @@ pub fn read_cells(path: &str, descriptor: Option<&str>, a: &dyn TableArguments) 
         Some((rule, written)) => (options.filter(rule.clone()), written),
         None => (options, None),
     };
-    let (table, notes) = read_table(path, None, &options, &settings(a))?;
-    Ok((table, as_written(notes, written)))
+    read_table(path, None, &options, &settings(a)).map_err(|e| as_written(e, written))
 }
 
 /// `options` with those of the call that state how the file reads, but its descriptor.

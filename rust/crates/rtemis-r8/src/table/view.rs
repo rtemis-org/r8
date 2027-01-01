@@ -5,6 +5,7 @@
 //! its columns with the host's own, so that a viewer costs the positions of its rows alone.
 //! What a condition means is the host's, by the trait [`Rows`].
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -35,9 +36,27 @@ pub struct Arrangement {
     /// The columns that order the rows, the first foremost, each with whether it descends;
     /// none for the order of the table.
     pub by: Vec<(String, bool)>,
+    /// The rows where the condition is missing, which [`Rows::find()`] counts and the viewer
+    /// states beside those that it shows.
+    pub undecided: u64,
 }
 
 impl Arrangement {
+    /// The condition of a statement that gives the rows shown: with `?? false` where it is
+    /// missing in some row, which a `filter()` otherwise refuses.
+    pub fn decided(&self) -> Cow<'_, str> {
+        let condition = self.condition.trim();
+        // An `if` takes parentheses as an operand.
+        let is_if = |rest: &str| rest.starts_with(|c: char| c == '(' || c.is_whitespace());
+        match self.undecided {
+            0 => Cow::Borrowed(condition),
+            _ if condition.strip_prefix("if").is_some_and(is_if) => {
+                Cow::Owned(format!("({condition}) ?? false"))
+            }
+            _ => Cow::Owned(format!("{condition} ?? false")),
+        }
+    }
+
     /// `table -> message`: takes the columns that `table` lacks out of the order, and states
     /// each.
     pub fn keep_columns_of(&mut self, table: &Table) -> String {
@@ -61,7 +80,7 @@ impl Arrangement {
     pub fn find_again(
         &mut self,
         table: &Table,
-        mut find: impl FnMut(&Arrangement) -> Result<Vec<u32>, String>,
+        mut find: impl FnMut(&mut Arrangement) -> Result<Vec<u32>, String>,
     ) -> Result<(Vec<u32>, String), String> {
         let mut told = self.keep_columns_of(table);
         let mut rows = find(self);
@@ -134,7 +153,8 @@ pub fn example(table: &Table) -> Option<String> {
 /// How a host finds the rows of an arrangement, and what it says of them.
 pub trait Rows: Send + 'static {
     /// The positions in `table` of the rows of `arrangement`, from 0 and in its order, and
-    /// what the host says of them; the error is its refusal. The messages call the table
+    /// what the host says of them; the error is its refusal. The host counts in `arrangement`
+    /// the rows where its condition is missing, which are not among them. The messages call the table
     /// `name`. Where the table `is_new` in its viewer, `arrangement` is that of the one before
     /// it, and loses what the table does not take.
     ///
@@ -298,7 +318,8 @@ impl Viewers {
     /// true}` each. A table that `is_new` takes what it can of them, those of the table before
     /// it in the viewer. What [`Viewers::tell_by()`] set then takes the number of the `rows`,
     /// or `null` where `host` refuses them, and the pages keep the rows that they had; the
-    /// `condition` and the order `by` that gave them; the `total` of the table's rows; the
+    /// `condition` and the order `by` that gave them; the `total` of the table's rows, and
+    /// of them those `undecided`, where the condition is missing; the
     /// `message` of the host; and the `statement` that gives the rows in a script. Without a
     /// condition and a column, the pages are those of the table as it is.
     ///
@@ -345,6 +366,7 @@ impl Viewers {
         let arrangement = Arrangement {
             condition: of["condition"].as_str().unwrap_or_default().to_string(),
             by: columns.map(column).collect::<Option<_>>()?,
+            undecided: 0,
         };
         let mut held = self.held();
         let view = held.view(output)?;
@@ -385,13 +407,17 @@ impl Viewers {
             Err(message) => (None, message),
         };
         drop(held);
-        let Arrangement { condition, by } = arrangement;
+        let Arrangement {
+            condition,
+            by,
+            undecided,
+        } = arrangement;
         let by = by
             .iter()
             .map(|(name, down)| json!({"name": name, "descending": down}));
         Some(json!({
             "output": output, "request": request, "rows": rows, "total": table.rows(),
-            "condition": Some(condition).filter(|c| !c.is_empty()),
+            "undecided": undecided, "condition": Some(condition).filter(|c| !c.is_empty()),
             "by": by.collect::<Json>(),
             "message": message.trim(),
             "statement": rows.and_then(|_| host.statement(&question.text, arrangement)),

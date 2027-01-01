@@ -49,7 +49,8 @@ agrees <- function(...) {
     r <- by_r(e)
     expect_true(one(by_r8(e), r), label = deparse1(e))
     if (is.logical(r)) {
-      kept <- eval(bquote(r8filter(raven, rule(.(e)), verbosity = 0L)))$row
+      by <- eval(bquote(rule(.(e))))
+      kept <- r8filter(raven, decided(by), verbosity = 0L)$row
       expect_identical(kept, which(r), label = deparse1(e))
     }
   }

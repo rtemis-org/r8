@@ -13,17 +13,13 @@ use crate::metadata::TableMetadata;
 use crate::rules::calc::NotComputed;
 use crate::rules::fault::{Part, Phrase, expr, names, phrase};
 use crate::rules::shapes::{ArrayShape, shape_of};
-use crate::rules::{Among, Fault, ItemsMissing, RuleError, Shape};
+use crate::rules::{Among, Fault, RuleError, Shape};
 
 /// The function, by its qualified name.
 const MAP: &str = "R8::map";
 
 /// The most columns that the suggestion of a refusal names.
 const NAMED: usize = 3;
-
-/// The cells that each `filter()` of a function leaves out, with the column that its
-/// condition reads.
-type LeftOut = Vec<(ItemsMissing, Logic)>;
 
 impl Table {
     /// `(table, function, settings) -> (table, notes)`: a column for each column of the
@@ -65,24 +61,7 @@ impl Table {
         function: &Closure,
         settings: &Settings,
     ) -> Result<(Table, Notes), Error> {
-        let element = Element::new(0, &[] as &[&str], function.written().clone());
         let made = self.mapped(function.body(), function.written().name(), settings);
-        let made = made.map(|(t, mut left_out, of_nan)| {
-            // The conditions name the element, which stands for each column.
-            if let Ok(element) = element {
-                let element = Logic::Element(Box::new(element));
-                for (x, column) in &mut left_out {
-                    x.condition = x.condition.replaced(column, &element);
-                }
-            }
-            let mut all = Vec::new();
-            left_out.into_iter().for_each(|(x, _)| x.added_to(&mut all));
-            let notes = Notes {
-                items_missing: all,
-                ..of_nan
-            };
-            (t, notes)
-        });
         made.map_err(|why| TableError::from(why).of_call(MAP, self))
     }
 
@@ -91,7 +70,7 @@ impl Table {
         f: &Logic,
         element: &str,
         settings: &Settings,
-    ) -> Result<(Table, LeftOut, Notes), Error> {
+    ) -> Result<(Table, Notes), Error> {
         let rows = self.mapped_rows(f, element)?;
         let sensitive = self.sensitive_places();
         let is_sensitive = |i: usize| sensitive.binary_search(&i).is_ok();
@@ -103,7 +82,6 @@ impl Table {
         let read: Vec<_> = (read.iter())
             .map(|(name, i)| (&**name, Items::Array(self.columns()[*i].clone())))
             .collect();
-        let mut left_out = Vec::new();
         let mut notes = Notes::default();
         let mut columns = Vec::with_capacity(self.columns().len());
         let mut metadata = TableMetadata::builder(self.columns().len());
@@ -118,7 +96,6 @@ impl Table {
             let sensitive = reads_sensitive || is_sensitive(i);
             match Items::calculated(&e, &values, sensitive, settings) {
                 Ok((made, n)) if refused.is_empty() => {
-                    left_out.extend(n.items_missing.into_iter().map(|x| (x, of.clone())));
                     let compared = n.comparisons_nan.into_iter();
                     notes
                         .comparisons_nan
@@ -148,7 +125,7 @@ impl Table {
             return Err(refusal(self.not_read(&refused)));
         }
         let made = table(None, rows, self.names().iter(), columns, metadata.finish());
-        Ok((made, left_out, notes))
+        Ok((made, notes))
     }
 
     /// The places of the sensitive columns, in order.

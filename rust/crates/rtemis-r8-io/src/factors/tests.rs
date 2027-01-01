@@ -110,7 +110,7 @@ fn parts_are_the_whole(path: &Path, conditions: &[&str]) {
         assert_eq!(one.columns(), of.columns(), "{name}");
     }
     for text in conditions {
-        let rule = condition(text);
+        let rule = condition(&format!("{text} ?? false"));
         let of = whole.filter(&rule, &Settings::default()).unwrap().0;
         let (some, _) = read_as(path, None, &options().filter(rule.clone()));
         assert_eq!(some.columns(), of.columns(), "{text}");

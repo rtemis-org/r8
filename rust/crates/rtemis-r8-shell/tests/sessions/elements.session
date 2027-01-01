@@ -60,10 +60,7 @@ r8> mean(labs[crp], skip_missing = true)
 15.957142857142857
 r8> middle = median(labs[age], skip_missing = true)
 middle: 58.0
-r8> filter(labs, age > @middle)
-1 of 8 rows was left out because `age` is missing in it.
-  Suggestion: keep it with the condition `age > @middle || is_missing(age)`;
-              leave it out without this message with the condition `age > @middle && !is_missing(age)`
+r8> filter(labs, age > @middle ?? false)
 <raven table> 3 rows × 5 columns
 ┌───┬────────┬────────┬────────────┬────────┬─────────┐
 │   │ id     │ site   │ visit      │    crp │     age │
@@ -186,9 +183,12 @@ r8> 2 * m
 `2 * m` is hidden, because it was calculated from a column marked sensitive.
   Suggestion: calculate it from `set(kept, sensitive = {age: false})`, the table without the mark of `age`
 r8> kept |> filter(age > @m) |> select([id, age])
-1 of 8 rows was left out because `age` is missing in it.
-  Suggestion: keep it with the condition `age > @m || is_missing(age)`;
-              leave it out without this message with the condition `age > @m && !is_missing(age)`
+The condition `age > @m` is missing in 1 of 8 rows, row 5, because `age` is missing in it. [condition_missing]
+    kept |> filter(age > @m) |> select([id, age])
+                   ^^^^^^^^
+  Suggestion: leave this row out with `age > @m ?? false`;
+              keep it with `age > @m ?? true`
+r8> kept |> filter(age > @m ?? false) |> select([id, age])
 <raven table> 4 rows × 2 columns
 ┌───┬────────┬─────────────┐
 │   │ id     │         age │

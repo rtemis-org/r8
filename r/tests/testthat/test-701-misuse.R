@@ -192,14 +192,15 @@ scenario(
   "a missing cell decides nothing that another condition decides",
   situation = "A rule has two conditions, and a cell that one of them reads is missing. The rule checks the rows of a table, and filters another.",
   risk = "The order in which the conditions are written decides whether a row is valid, or whether it is kept.",
-  result = "Conditions combine as R combines them: a false one is false with a missing one, in either order. A check fails where the rule is false, and a filter keeps the rows where it is true; a row where it is missing is neither.",
+  result = "Conditions combine as R combines them: a false one is false with a missing one, in either order. A check fails where the rule is false, and a filter keeps the rows where it is true; a row where it is missing is refused until `??` decides it.",
   code = {
     one <- rule(dose > 0 && arm == "a")
     two <- rule(arm == "a" && dose > 0)
     x <- Raven(dose = c(1, NA, NA, -1), arm = c("a", "a", "b", "b"), row = 1:4)
     for (r in list(one, two)) {
-      expect_identical(r8filter(x, r, verbosity = 0L)$row, 1L)
-      expect_identical(r8filter(x, !r, verbosity = 0L)$row, 3:4)
+      expect_identical(r8filter(x, decided(r))$row, 1L)
+      expect_identical(r8filter(x, decided(!r))$row, 3:4)
+      expect_error(r8filter(x, r), class = "r8_error_condition_missing")
       Doses <- declare_in("f14", {
         new_table_type(
           "Doses",

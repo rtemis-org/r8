@@ -1,14 +1,14 @@
-//! The rows that a condition leaves out because it is missing in them, and the
-//! information message that counts them, `rule_rows_missing`, with the
-//! condition that keeps them and the one that leaves them out without it.
+//! The rows in which a condition is missing, and the refusal of a call that chooses rows by
+//! it, `condition_missing`, with the two conditions that decide them.
 
-use crate::diagnostic::{Diagnostic, Kind, MISSING_VALUES, Severity, Suggestion};
-use crate::ir::build::is_constant;
+use super::aggregate_na::AggregateNa;
+use super::no_column::{NoColumnRead, is_of_no_row};
+use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
+use crate::ir::build::call;
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
-use crate::problem::{Notation, Syntax, listed_names, or_list};
-use crate::rules::text::{shown_in, text_with};
-use crate::rules::{ExprPlace, NoSession, parse};
+use crate::problem::{Syntax, listed_names, or_list, series};
+use crate::rules::text::{call_text_in, shown_in, text_in, text_with};
 
 /// The rows where a condition is missing: their number, and each column that is
 /// missing in one of them, with the number of those rows. The columns are those
@@ -19,6 +19,8 @@ use crate::rules::{ExprPlace, NoSession, parse};
 pub struct MissingRows {
     /// The rows, at least one.
     pub count: u64,
+    /// The first of them, from 0.
+    pub first: u64,
     /// The columns, each with its number of these rows that miss it.
     pub columns: Vec<(String, u64)>,
     /// The columns whose `NaN` the condition takes as missing, by `nan_to_missing()` or in
@@ -77,89 +79,123 @@ pub enum ChosenFor {
     Write,
 }
 
-/// The message `rule_rows_missing` of a call that chose rows by a condition that
-/// is missing in some: the call's function, what it does with the rows chosen,
-/// the condition, the rows where it is missing, and the rows of the table.
+/// The refusal of a call that chooses rows by a condition that is missing in some: a row is
+/// kept where the condition is true and left out where it is false, and `??` decides the
+/// others.
 ///
 /// ```text
-/// 2 of 344 rows were left out because `bill_len` is missing in them. [rule_rows_missing]
-///   Suggestion: keep them with the condition `bill_len > 40 || is.na(bill_len)`;
-///               leave them out without this message with the condition `bill_len > 40 && !is.na(bill_len)`
+/// The condition `crp > 8` is missing in 2 of 344 rows because `crp` is missing in them, first in row 3. [condition_missing]
+///   Suggestion: leave these rows out with `crp > 8 ?? false`;
+///               keep them with `crp > 8 ?? true`
 /// ```
 #[derive(Debug, Clone, PartialEq)]
-pub struct RowsMissing {
-    /// The qualified name of the function, `R8::filter`, or the host's name of an
-    /// operation of its own, `base::[`.
-    pub function: String,
-    /// What the call does with the rows chosen.
-    pub chosen_for: ChosenFor,
+pub struct RowsUndecided {
     /// The condition.
     pub condition: Logic,
-    /// The text of the condition as its user wrote it in the host's syntax,
-    /// where that names a value, `crp > val(cutoff)`: the message repeats it,
-    /// since [`RowsMissing::condition`] holds the value alone.
+    /// The text of the condition as its user wrote it in the host's syntax, where that
+    /// names a value, `crp > val(cutoff)`, which [`RowsUndecided::condition`] holds as a
+    /// constant.
     pub written: Option<String>,
     /// The rows where it is missing.
     pub missing: MissingRows,
-    /// The rows of the table, or those that a read of a file took the condition over.
+    /// The aggregates of the condition whose value is missing.
+    pub aggregates: Vec<AggregateNa>,
+    /// The rows of the table.
     pub rows: u64,
-    /// The rows of the file that a read skipped, whose missing values it does not know; 0
-    /// for a call over a table.
-    pub skipped: u64,
 }
 
-impl RowsMissing {
-    /// The code of the message, by which a host counts its calls.
-    pub const CODE: &'static str = "rule_rows_missing";
+impl RowsUndecided {
+    /// The code of the refusal.
+    pub const CODE: &'static str = "condition_missing";
 
-    /// The message.
-    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+    /// `headline -> text`: the part of the headline of the refusal that names the condition,
+    /// before the rows that it counts.
+    pub fn condition_of(headline: &str) -> &str {
+        headline.split(" is missing in ").next().unwrap_or(headline)
+    }
+
+    /// The text of `e`, with the condition in it as its user wrote it.
+    fn text(&self, e: &Logic, s: &dyn Syntax) -> String {
+        in_backticks(&match &self.written {
+            Some(written) => text_with(e, &self.condition, written, s),
+            None => shown_in(e, s),
+        })
+    }
+
+    /// The cause, as a clause after the rows.
+    fn because(&self, s: &dyn Syntax) -> String {
+        let MissingRows { calculated_nan, .. } = self.missing;
+        let shown = |a: &AggregateNa| in_backticks(&call_text_in(&a.expr, s));
+        match &self.aggregates[..] {
+            [] if self.missing.has_columns() || calculated_nan > 0 => self.missing.because(s),
+            [] => "though every cell that it reads has a value".to_string(),
+            [a] => {
+                let names: Vec<String> = a.columns.iter().map(|c| s.name(c)).collect();
+                let has = if names.len() == 1 { "has" } else { "have" };
+                let of = series(&names, "or");
+                format!("because {} is missing: {of} {has} missing values", shown(a))
+            }
+            all => {
+                let all: Vec<String> = all.iter().map(shown).collect();
+                format!("because {} are missing", series(&all, "and"))
+            }
+        }
+    }
+}
+
+impl Refusal for RowsUndecided {
+    fn code(&self) -> String {
+        Self::CODE.to_string()
+    }
+
+    fn kind(&self) -> PairKind {
+        PairKind::Value
+    }
+
+    fn headline(&self, s: &dyn Syntax) -> String {
+        let MissingRows { count, first, .. } = self.missing;
+        let rows = pluralize(self.rows, "row", "rows");
+        let (at, first) = match count {
+            _ if count == self.rows && count > 1 => (format!("all {rows}"), String::new()),
+            1 => (
+                format!("1 of {rows}"),
+                format!(", row {}", group_digits(first + 1)),
+            ),
+            _ => (
+                format!("{} of {rows}", group_digits(count)),
+                format!(", first in row {}", group_digits(first + 1)),
+            ),
+        };
+        let condition = self.text(&self.condition, s);
+        if is_of_no_row(&self.condition) {
+            return format!("The condition {condition} is missing, and it reads no column.");
+        }
+        let because = self.because(s);
+        match count {
+            1 => format!("The condition {condition} is missing in {at}{first}, {because}."),
+            _ => format!("The condition {condition} is missing in {at} {because}{first}."),
+        }
+    }
+
+    fn expected(&self, _s: &dyn Syntax) -> String {
+        "a condition that is true or false in every row".to_string()
+    }
+
+    fn received(&self, _s: &dyn Syntax) -> Received {
+        Received::of(Object::Other)
+    }
+
+    /// The rows of each cause, where there are several.
+    fn detail(&self, s: &dyn Syntax) -> Option<String> {
         let MissingRows {
-            count,
             columns,
             nan,
             calculated_nan,
+            ..
         } = &self.missing;
-        let one = *count == 1;
-        let them = if one { "it" } else { "them" };
-        let (happened, take, leave) = match self.chosen_for {
-            ChosenFor::Result => (
-                "left out",
-                format!("keep {them}"),
-                format!("leave {them} out without this message"),
-            ),
-            ChosenFor::Write => (
-                "not changed",
-                format!("change {them}"),
-                format!(
-                    "leave {them} as {} without this message",
-                    if one { "it is" } else { "they are" }
-                ),
-            ),
-        };
-        let text = |e: &Logic| match &self.written {
-            Some(written) => text_with(e, &self.condition, written, s),
-            None => shown_in(e, s),
-        };
-        // No cell explains the missing condition, so the message shows it.
-        let because = if !self.missing.has_columns() && *calculated_nan == 0 {
-            format!(
-                "because the condition {} is missing in {them}, though every cell that it reads has a value",
-                in_backticks(&text(&self.condition))
-            )
-        } else {
-            self.missing.because(s)
-        };
-        let of = pluralize(self.rows, "row", "rows");
-        let of = match self.skipped {
-            0 => of,
-            _ => format!("the {of} read"),
-        };
-        let counted = format!("{} of {of}", group_digits(*count));
-        let was = if one { "was" } else { "were" };
         let mut lines = Vec::new();
-        let headline = format!("{counted} {was} {happened} {because}.");
-        if columns.len() + nan.len() + usize::from(*calculated_nan > 0) > 1 {
+        let causes = columns.len() + nan.len() + usize::from(*calculated_nan > 0);
+        if self.aggregates.is_empty() && causes > 1 {
             let line = |(c, n): &(String, u64), what| {
                 format!("  {} is {what} in {} of them", s.name(c), group_digits(*n))
             };
@@ -170,401 +206,171 @@ impl RowsMissing {
                 lines.push(format!("  A calculation is NaN in {n} of them"));
             }
         }
-        if self.skipped > 0 {
-            lines.push(format!(
-                "  Another {} of the file {} left out without being read, and how many of those have a missing value is not known",
-                pluralize(self.skipped, "row", "rows"),
-                if self.skipped == 1 { "was" } else { "were" },
-            ));
+        Some(lines.join("\n"))
+    }
+
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        // `??` would keep every row or none.
+        if is_of_no_row(&self.condition) {
+            return vec![Suggestion::words(NoColumnRead::SUGGESTION)];
         }
-        let detail = (!lines.is_empty()).then(|| lines.join("\n"));
-        let call = |op, args: &[Logic]| Logic::Call {
-            op,
-            args: args.into(),
+        let (these, them) = match self.missing.count {
+            1 => ("this row", "it"),
+            _ => ("these rows", "them"),
         };
-        let is_missing = |x: &Logic| call(Operator::IsNa, std::slice::from_ref(x));
-        let present = |x: &Logic| call(Operator::Not, &[is_missing(x)]);
-        let or_missing = |x: &Logic, tested| call(Operator::Or, &[x.clone(), is_missing(tested)]);
-        let (keep, drop) = match self.parts(s) {
-            Some(parts) => {
-                let kept = parts.iter().map(|(x, tested)| match tested {
-                    Some(tested) => or_missing(x, tested),
-                    None => (*x).clone(),
-                });
-                let tests = parts.iter().filter_map(|(_, tested)| *tested).map(present);
-                let left = parts.iter().map(|(x, _)| (*x).clone()).chain(tests);
-                (every(kept), every(left))
+        // A text that a message cuts short is no code.
+        let is_cut =
+            self.written.is_none() && shown_in(&self.condition, s) != text_in(&self.condition, s);
+        let decided = |by| {
+            let other = Logic::Bool(by);
+            if is_cut {
+                let end = format!("?? {}", shown_in(&other, s));
+                return format!("{} at the end of the condition", in_backticks(&end));
             }
-            None => {
-                let (whole, tested) = (&self.condition, self.tested());
-                let left = call(Operator::And, &[whole.clone(), present(tested)]);
-                (or_missing(whole, tested), left)
-            }
+            let whole = call(Operator::Coalesce, vec![self.condition.clone(), other]);
+            self.text(&whole, s)
         };
-        let suggest = |what: &str, with: &Logic| {
-            let with = in_backticks(&text(with));
-            Suggestion::words(format!("{what} with the condition {with}"))
-        };
-        Diagnostic {
-            function: Some(self.function.clone()),
-            detail,
-            suggestions: vec![suggest(&take, &keep), suggest(&leave, &drop)],
-            ..Diagnostic::new(Self::CODE, MISSING_VALUES, Severity::Info, headline)
-        }
-    }
-
-    /// The parts of a condition `a && b`, each with the expression whose missing value
-    /// makes the part missing, or without one where the part has a value in every row left
-    /// out. `None` for another condition, and for one that names a value of its user, which
-    /// the condition holds as a constant.
-    ///
-    /// `a && b` is missing exactly where a part is missing and none is false, so
-    /// `(a || is_missing(a)) && (b || is_missing(b))` is true where `a && b` is true or
-    /// missing, and in no other row.
-    fn parts(&self, s: &dyn Syntax) -> Option<Vec<(&Logic, Option<&Logic>)>> {
-        fn flat<'a>(x: &'a Logic, out: &mut Vec<&'a Logic>) {
-            match x {
-                Logic::Call {
-                    op: Operator::And,
-                    args,
-                } => args.iter().for_each(|x| flat(x, out)),
-                _ => out.push(x),
+        let out = format!("leave {these} out with {}", decided(false));
+        // A missing aggregate leaves every row that it decides without an answer.
+        let other = match self.aggregates.first() {
+            Some(a) => {
+                let fixed = in_backticks(&call_text_in(&a.without_missing(), s));
+                format!("leave out the missing values of the calculation with {fixed}")
             }
-        }
-        let mut parts = Vec::new();
-        flat(&self.condition, &mut parts);
-        if parts.len() < 2 || self.names_a_value(s) || !self.missing.has_columns() {
-            return None;
-        }
-        let tested = |x| (!self.has_value(x)).then(|| column_of_constant(x).unwrap_or(x));
-        let parts: Vec<_> = parts.into_iter().map(|x| (x, tested(x))).collect();
-        parts.iter().any(|(_, t)| t.is_some()).then_some(parts)
-    }
-
-    /// Whether the condition's text names a value of its user, such as `@cutoff`: r8's text
-    /// reads back to the condition where it names none, and R gives the text of a
-    /// condition with a named value alone.
-    fn names_a_value(&self, s: &dyn Syntax) -> bool {
-        let reads_back = |text: &String| {
-            s.notation() == Notation::R8
-                && parse(text, ExprPlace::Filter, &NoSession).is_ok_and(|e| e == self.condition)
+            None => format!("keep {them} with {}", decided(true)),
         };
-        self.written.as_ref().is_some_and(|text| !reads_back(text))
-    }
-
-    /// Whether `x` has a value in every row left out: it compares constants and columns
-    /// of which none is missing there.
-    fn has_value(&self, x: &Logic) -> bool {
-        use Operator as O;
-        match x {
-            Logic::Path(path) => match path.names() {
-                [name] => {
-                    let MissingRows { columns, nan, .. } = &self.missing;
-                    !columns.iter().chain(nan).any(|(c, _)| **c == **name)
-                }
-                _ => false,
-            },
-            Logic::Array(items) => items.iter().all(is_constant),
-            Logic::Call { op, args } => {
-                let compares = matches!(
-                    op,
-                    O::StrictEq | O::StrictNe | O::Lt | O::Le | O::Gt | O::Ge | O::In
-                );
-                (compares || matches!(op, O::And | O::Or | O::Not))
-                    && args.iter().all(|x| self.has_value(x))
-            }
-            x => is_constant(x),
+        let mut all = vec![Suggestion::words(out), Suggestion::words(other)];
+        if !self.aggregates.is_empty() {
+            all.reverse();
         }
+        all
     }
-
-    /// The expression that is missing in the rows left out and in no other: the
-    /// column of a comparison of a column with a constant, or with an expression
-    /// that is missing in none of these rows by itself, such as `mean(bill_len)`,
-    /// and otherwise the whole condition. `is.na()` of each column of a longer
-    /// condition would also hold in a row that another column decides.
-    fn tested(&self) -> &Logic {
-        use Operator::{Ge, Gt, Le, Lt, StrictEq, StrictNe};
-        // A comparison is missing in each row where its column is, so the column
-        // that is missing in every row left out is missing in no other row.
-        let explains = |column: &Logic| match (column, &self.missing.columns[..]) {
-            (Logic::Path(path), [(name, n)]) => {
-                *n == self.missing.count && matches!(path.names(), [of] if **of == **name)
-            }
-            _ => false,
-        };
-        if let Some(column) = column_of_constant(&self.condition) {
-            return column;
-        }
-        match &self.condition {
-            Logic::Call {
-                op: StrictEq | StrictNe | Lt | Le | Gt | Ge,
-                args,
-            } => match &**args {
-                [column, _] | [_, column] if explains(column) => column,
-                _ => &self.condition,
-            },
-            _ => &self.condition,
-        }
-    }
-}
-
-/// `conditions -> condition`: `a && b && c`, each `&&` of two operands, as its text reads.
-fn every(conditions: impl Iterator<Item = Logic>) -> Logic {
-    let both = |a, b| Logic::Call {
-        op: Operator::And,
-        args: vec![a, b].into(),
-    };
-    conditions.reduce(both).unwrap_or(Logic::Bool(true))
-}
-
-/// The column of a comparison of a column with a constant, which is missing in the rows
-/// where the comparison is.
-fn column_of_constant(x: &Logic) -> Option<&Logic> {
-    use Operator::{Ge, Gt, Le, Lt, StrictEq, StrictNe};
-    let Logic::Call {
-        op: StrictEq | StrictNe | Lt | Le | Gt | Ge,
-        args,
-    } = x
-    else {
-        return None;
-    };
-    match &**args {
-        [column @ Logic::Path(_), x] | [x, column @ Logic::Path(_)] if x.is_constant() => {
-            Some(column)
-        }
-        _ => None,
-    }
-}
-
-/// The summary of the messages `rule_rows_missing` that a command counted, by
-/// function, each with its number of calls, whose message the command printed
-/// once: `None` where it counted none.
-///
-/// ```text
-/// `r8filter()` met a condition that is missing in some rows in 3 further calls. [rule_rows_missing_repeated]
-/// ```
-pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
-    let code = "rule_rows_missing_repeated";
-    let kind: Kind = MISSING_VALUES;
-    Diagnostic::summary(code, kind, calls, true, s, |f, further| match f {
-        Some(f) => format!("{f} met a condition that is missing in some rows in {further}."),
-        None => format!("Calls met a condition that is missing in some rows in {further}."),
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::problem::{Neutral, RSyntax};
-    use serde_json::{Value, json};
+    use crate::rules::{ExprPlace, NoSession, parse};
 
-    fn message(
-        condition: Value,
-        count: u64,
-        columns: &[(&str, u64)],
-        to: ChosenFor,
-    ) -> RowsMissing {
-        RowsMissing {
-            function: "R8::filter".into(),
-            chosen_for: to,
-            condition: Logic::from_value(&condition).unwrap(),
+    fn refusal(text: &str, count: u64, columns: &[(&str, u64)]) -> RowsUndecided {
+        RowsUndecided {
+            condition: parse(text, ExprPlace::Filter, &NoSession).expect(text),
             written: None,
             missing: MissingRows {
                 count,
+                first: 2,
                 columns: columns.iter().map(|(c, n)| (c.to_string(), *n)).collect(),
-                nan: Vec::new(),
-                calculated_nan: 0,
+                ..MissingRows::default()
             },
+            aggregates: Vec::new(),
             rows: 1344,
-            skipped: 0,
         }
     }
 
+    fn rendered(r: &RowsUndecided, s: &dyn Syntax) -> String {
+        crate::diagnostic::Diagnostic::refusal(r, s).render(s)
+    }
+
+    /// The message states the rows, their cause, and the two conditions that decide them.
     #[test]
-    fn a_read_that_skipped_rows_states_that_it_does_not_count_them() {
-        let mut m = message(long(), 2, &[("bill_len", 2)], ChosenFor::Result);
-        m.skipped = 1;
-        let d = m.record(&Neutral);
+    fn the_rows_are_stated_with_their_cause_and_what_decides_them() {
+        let one = refusal("crp > 8", 1, &[("crp", 1)]);
         assert_eq!(
-            d.headline,
-            "2 of the 1,344 rows read were left out because `bill_len` is missing in them."
+            rendered(&one, &Neutral),
+            "The condition `crp > 8` is missing in 1 of 1,344 rows, row 3, because `crp` is \
+             missing in it. [condition_missing]\n  \
+             Suggestion: leave this row out with `crp > 8 ?? false`;\n              \
+             keep it with `crp > 8 ?? true`"
         );
-        let detail = d.detail.unwrap();
+        let several = refusal("crp > 8.5 && age > 65.5", 12, &[("crp", 9), ("age", 5)]);
+        assert_eq!(
+            rendered(&several, &RSyntax),
+            "The condition `crp > 8.5 && age > 65.5` is missing in 12 of 1,344 rows because `crp` \
+             or `age` is missing in them, first in row 3. [condition_missing]\n  \
+             `crp` is missing in 9 of them\n  `age` is missing in 5 of them\n  \
+             Suggestion: leave these rows out with `crp > 8.5 && age > 65.5 ?? FALSE`;\n              \
+             keep them with `crp > 8.5 && age > 65.5 ?? TRUE`"
+        );
+        let every = RowsUndecided {
+            rows: 12,
+            ..several
+        };
+        assert!(rendered(&every, &Neutral).contains(" is missing in all 12 rows because "));
+    }
+
+    /// The condition stands as its user wrote it, also in the suggestions.
+    #[test]
+    fn a_condition_with_a_value_of_the_session_is_shown_as_written() {
+        let mut r = refusal("crp > 8", 2, &[("crp", 2)]);
+        r.written = Some("crp > val(cutoff)".to_string());
+        let text = rendered(&r, &RSyntax);
+        assert!(text.starts_with("The condition `crp > val(cutoff)` is missing"));
+        assert!(text.contains("`crp > val(cutoff) ?? FALSE`"), "{text}");
+    }
+
+    /// A missing calculation is the cause, and what its own missing values take comes first.
+    #[test]
+    fn a_missing_calculation_is_the_cause_of_every_row() {
+        let mut r = refusal("crp > mean(crp)", 1344, &[("crp", 2)]);
+        r.aggregates = vec![AggregateNa {
+            expr: parse("mean(crp)", ExprPlace::Calculation, &NoSession).expect("a mean"),
+            columns: vec!["crp".to_string()],
+        }];
+        assert_eq!(
+            rendered(&r, &Neutral),
+            "The condition `crp > mean(crp)` is missing in all 1,344 rows because `mean(crp)` is \
+             missing: `crp` has missing values. [condition_missing]\n  \
+             Suggestion: leave out the missing values of the calculation with \
+             `mean(crp, skip_missing = true)`;\n              \
+             leave these rows out with `crp > mean(crp) ?? false`"
+        );
+    }
+
+    /// A condition that the message cuts short stands in no suggestion.
+    #[test]
+    fn a_long_condition_is_decided_at_its_end() {
+        let sites: Vec<String> = (0..200).map(|i| format!("\"site {i}\"")).collect();
+        let long = refusal(
+            &format!("site in [{}]", sites.join(", ")),
+            1,
+            &[("site", 1)],
+        );
+        let text = rendered(&long, &Neutral);
         assert!(
-            detail.contains("Another 1 row of the file was left out without being read"),
-            "{detail}"
-        );
-    }
-
-    #[test]
-    fn a_nan_that_r_takes_as_missing_is_named_as_nan() {
-        let nan = |missing: &[(&str, u64)], count| {
-            let mut m = message(long(), count, missing, ChosenFor::Result);
-            m.missing.nan = vec![("bill_len".into(), 1)];
-            m.record(&RSyntax)
-        };
-        let d = nan(&[], 1);
-        assert_eq!(
-            d.headline,
-            "1 of 1,344 rows was left out because `bill_len` is NaN in it."
-        );
-        let d = nan(&[("bill_len", 2)], 3);
-        assert_eq!(
-            d.headline,
-            "3 of 1,344 rows were left out because `bill_len` is missing or NaN in them."
-        );
-        assert_eq!(
-            d.detail.unwrap(),
-            "  `bill_len` is missing in 2 of them\n  `bill_len` is NaN in 1 of them"
-        );
-        let mut m = message(long(), 3, &[("bill_len", 2)], ChosenFor::Result);
-        m.missing.calculated_nan = 1;
-        let d = m.record(&RSyntax);
-        assert_eq!(
-            d.headline,
-            "3 of 1,344 rows were left out because `bill_len` is missing or a calculation of the condition is NaN in them."
-        );
-        assert_eq!(
-            d.detail.unwrap(),
-            "  `bill_len` is missing in 2 of them\n  A calculation is NaN in 1 of them"
-        );
-    }
-
-    fn long() -> Value {
-        json!({">": [{"val": ["bill_len"]}, 40]})
-    }
-
-    #[test]
-    fn a_comparison_of_one_column_is_tested_by_its_column() {
-        let m = message(long(), 2, &[("bill_len", 2)], ChosenFor::Result);
-        assert_eq!(
-            m.record(&RSyntax).render(&RSyntax),
-            "2 of 1,344 rows were left out because `bill_len` is missing in them. [rule_rows_missing]\n  \
-             Suggestion: keep them with the condition `bill_len > 40 || is.na(bill_len)`;\n              \
-             leave them out without this message with the condition `bill_len > 40 && !is.na(bill_len)`"
-        );
-        let text = m.record(&Neutral).render(&Neutral);
-        assert!(text.contains("is_missing(bill_len)"), "{text}");
-        // A name in backticks stands in a condition without backticks around it.
-        let dotted = json!({"===": [{"val": ["site.text"]}, "north"]});
-        let m = message(dotted, 2, &[("site.text", 2)], ChosenFor::Result);
-        let text = m.record(&Neutral).render(&Neutral);
-        let kept = "with the condition `site.text` == \"north\" || is_missing(`site.text`);";
-        assert!(text.contains(kept), "{text}");
-    }
-
-    #[test]
-    fn a_comparison_is_tested_by_the_one_column_that_is_missing_in_its_rows() {
-        let col = |name: &str| json!({"val": [name]});
-        let suggested = |condition, count, columns: &[(&str, u64)]| {
-            let m = message(condition, count, columns, ChosenFor::Result);
-            m.record(&Neutral).render(&Neutral)
-        };
-        // A mean that is present leaves the column alone to be missing.
-        let above = json!({">": [col("bill_len"), {"mean": [col("bill_len")]}]});
-        let text = suggested(above, 2, &[("bill_len", 2)]);
-        let kept = "`bill_len > mean(bill_len) || is_missing(bill_len)`";
-        let left = "`bill_len > mean(bill_len) && !is_missing(bill_len)`";
-        assert!(text.contains(kept) && text.contains(left), "{text}");
-        // Either side of a comparison of two columns.
-        let two = json!({"<": [col("a"), col("b")]});
-        for name in ["a", "b"] {
-            let text = suggested(two.clone(), 2, &[(name, 2)]);
-            let kept = format!("`a < b || is_missing({name})`");
-            assert!(text.contains(&kept), "{text}");
-        }
-        // Two columns share the rows, so neither tests all of them.
-        let text = suggested(two, 2, &[("a", 1), ("b", 1)]);
-        assert!(text.contains("`a < b || is_missing(a < b)`"), "{text}");
-    }
-
-    #[test]
-    fn several_columns_are_counted_and_each_part_is_tested_by_its_own() {
-        let female = json!({"===": [{"val": ["sex"]}, "female"]});
-        let both = json!({"and": [long(), female]});
-        let m = message(
-            both,
-            1_007,
-            &[("bill_len", 2), ("sex", 1_007)],
-            ChosenFor::Result,
-        );
-        assert_eq!(
-            m.record(&RSyntax).render(&RSyntax),
-            "1,007 of 1,344 rows were left out because `bill_len` or `sex` is missing in them. [rule_rows_missing]\n  \
-             `bill_len` is missing in 2 of them\n  \
-             `sex` is missing in 1,007 of them\n  \
-             Suggestion: keep them with the condition `(bill_len > 40 || is.na(bill_len)) && (sex == \"female\" || is.na(sex))`;\n              \
-             leave them out without this message with the condition `bill_len > 40 && sex == \"female\" && !is.na(bill_len) && !is.na(sex)`"
-        );
-    }
-
-    /// A part that has a value in every row left out stands as it is.
-    #[test]
-    fn a_part_without_a_missing_column_is_not_tested() {
-        let female = json!({"===": [{"val": ["sex"]}, "female"]});
-        let both = json!({"and": [female, long()]});
-        let m = message(both, 2, &[("bill_len", 2)], ChosenFor::Result);
-        let text = m.record(&Neutral).render(&Neutral);
-        let kept = "`sex == \"female\" && (bill_len > 40.0 || is_missing(bill_len))`";
-        let left = "`sex == \"female\" && bill_len > 40.0 && !is_missing(bill_len)`";
-        assert!(text.contains(kept) && text.contains(left), "{text}");
-    }
-
-    #[test]
-    fn the_condition_is_repeated_as_its_user_wrote_it() {
-        let above = json!({">": [{"val": ["d1"]}, 0.1 + 0.2]});
-        let given = |condition, written: Option<&str>| RowsMissing {
-            written: written.map(str::to_string),
-            ..message(condition, 2, &[("d1", 2)], ChosenFor::Result)
-        };
-        let text = given(above.clone(), Some("d1 > val(lo)"))
-            .record(&RSyntax)
-            .render(&RSyntax);
-        assert!(text.contains("`d1 > val(lo) || is.na(d1)`"), "{text}");
-        assert!(text.contains("`d1 > val(lo) && !is.na(d1)`"), "{text}");
-        // The operator around the text decides its parentheses.
-        let either = json!({"or": [above.clone(), long()]});
-        let text = given(either, Some("d1 > val(lo) | bill_len > 40"))
-            .record(&RSyntax)
-            .render(&RSyntax);
-        let kept = "`d1 > val(lo) | bill_len > 40 || is.na(d1 > val(lo) | bill_len > 40)`";
-        let left = "`(d1 > val(lo) | bill_len > 40) && !is.na(d1 > val(lo) | bill_len > 40)`";
-        assert!(text.contains(kept) && text.contains(left), "{text}");
-        // Without the text, the number has 15 digits.
-        let text = given(above, None).record(&RSyntax).render(&RSyntax);
-        assert!(text.contains("`d1 > 0.3 || is.na(d1)`"), "{text}");
-    }
-
-    #[test]
-    fn one_row_is_a_singular_and_a_write_changes_no_row() {
-        let m = message(long(), 1, &[("bill_len", 1)], ChosenFor::Write);
-        assert_eq!(
-            m.record(&RSyntax).render(&RSyntax),
-            "1 of 1,344 rows was not changed because `bill_len` is missing in it. [rule_rows_missing]\n  \
-             Suggestion: change it with the condition `bill_len > 40 || is.na(bill_len)`;\n              \
-             leave it as it is without this message with the condition `bill_len > 40 && !is.na(bill_len)`"
-        );
-    }
-
-    #[test]
-    fn a_condition_missing_over_present_cells_names_no_column() {
-        let m = message(long(), 3, &[], ChosenFor::Result);
-        let text = m.record(&RSyntax).render(&RSyntax);
-        assert!(
-            text.starts_with(
-                "3 of 1,344 rows were left out because the condition `bill_len > 40` is missing in them, though every cell that it reads has a value."
+            text.contains(
+                "Suggestion: leave this row out with `?? false` at the end of the condition;"
             ),
             "{text}"
         );
     }
 
+    /// A condition of values alone is missing for the table, and no row explains it.
     #[test]
-    fn the_calls_of_a_command_are_counted_by_function() {
-        let calls = [("R8::filter".to_string(), 3)];
+    fn a_missing_condition_that_reads_no_column_asks_for_one() {
         assert_eq!(
-            repeated(&calls, &RSyntax).unwrap().render(&RSyntax),
-            "`r8filter()` met a condition that is missing in some rows in 3 further calls. [rule_rows_missing_repeated]"
+            rendered(&refusal("missing > 8", 1344, &[]), &Neutral),
+            "The condition `missing > 8` is missing, and it reads no column. \
+             [condition_missing]\n  \
+             Suggestion: to choose rows, name a column of the table in the condition"
         );
-        assert_eq!(repeated(&[], &RSyntax), None);
+    }
+
+    /// `NaN` that the condition takes as missing is named beside the missing cells.
+    #[test]
+    fn nan_is_named_where_the_condition_takes_it_as_missing() {
+        let mut r = refusal("crp > 8", 2, &[("crp", 1)]);
+        r.missing.nan = vec![("crp".to_string(), 1)];
+        assert!(rendered(&r, &RSyntax).contains("because `crp` is missing or NaN in them"));
+        r.missing = MissingRows {
+            count: 2,
+            calculated_nan: 2,
+            ..MissingRows::default()
+        };
+        let text = rendered(&r, &RSyntax);
+        assert!(
+            text.contains("because a calculation of the condition is NaN"),
+            "{text}"
+        );
     }
 }

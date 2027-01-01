@@ -277,7 +277,7 @@ fn a_text_without_a_cell_leaves_neither_a_file_nor_a_print() {
     let x = table(&docs, 0, 200, &["shown", "SECRET"])
         .to_codes()
         .unwrap();
-    let other = expr(json!({"===": [{"val": ["note"]}, "shown"]}));
+    let other = expr(json!({"??": [{"===": [{"val": ["note"]}, "shown"]}, false]}));
     let made = x.filter(&other, &Settings::default()).unwrap().0;
     let OwnedColumn::Character(note) = &made.columns()[2] else {
         panic!("a column of texts")

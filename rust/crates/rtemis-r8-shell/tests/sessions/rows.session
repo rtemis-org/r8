@@ -237,10 +237,7 @@ r8> labs |> set({place: rank(crp)}, by = site) |> select([site, crp, place])
 │ 7 │ east   │       6.0 │         1 │
 │ 8 │ south  │      12.7 │         2 │
 └───┴────────┴───────────┴───────────┘
-r8> labs |> filter(rank(-crp) <= 2) |> select([id, crp])
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `rank(-crp) <= 2 || is_missing(rank(-crp) <= 2)`;
-              leave it out without this message with the condition `rank(-crp) <= 2 && !is_missing(rank(-crp) <= 2)`
+r8> labs |> filter(rank(-crp) <= 2 ?? false) |> select([id, crp])
 <raven table> 2 rows × 2 columns
 ┌───┬────────┬────────┐
 │   │ id     │    crp │
@@ -331,9 +328,12 @@ r8> row_number()
 r8> high = rule(crp > 10)
 high: rule(crp > 10)
 r8> labs |> filter(@high && age < 60)
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `@high && age < 60 || is_missing(@high && age < 60)`;
-              leave it out without this message with the condition `@high && age < 60 && !is_missing(@high && age < 60)`
+The condition `@high && age < 60` is missing in 1 of 8 rows, row 3, because `crp` is missing in it. [condition_missing]
+    labs |> filter(@high && age < 60)
+                   ^^^^^^^^^^^^^^^^^
+  Suggestion: leave this row out with `@high && age < 60 ?? false`;
+              keep it with `@high && age < 60 ?? true`
+r8> labs |> filter(@high && age < 60 ?? false)
 <raven table> 1 row × 5 columns
 ┌───┬────────┬────────┬────────────┬────────┬─────────┐
 │   │ id     │ site   │ visit      │    crp │     age │
@@ -349,9 +349,12 @@ The table has no column `high`. [expression_problems]
     Received: `high`
   Suggestion: @high reads a variable of the caller named `high`
 r8> labs |> filter(rule(crp > 30))
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 30 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 30 && !is_missing(crp)`
+The condition `crp > 30` is missing in 1 of 8 rows, row 3, because `crp` is missing in it. [condition_missing]
+    labs |> filter(rule(crp > 30))
+                   ^^^^^^^^^^^^^^
+  Suggestion: leave this row out with `crp > 30 ?? false`;
+              keep it with `crp > 30 ?? true`
+r8> labs |> filter(rule(crp > 30 ?? false))
 <raven table> 1 row × 5 columns
 ┌───┬────────┬────────┬────────────┬────────┬─────────┐
 │   │ id     │ site   │ visit      │    crp │     age │
@@ -359,10 +362,7 @@ r8> labs |> filter(rule(crp > 30))
 ├───┼────────┼────────┼────────────┼────────┼─────────┤
 │ 1 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
 └───┴────────┴────────┴────────────┴────────┴─────────┘
-r8> labs |> filter(rule(crp > 30, id = "high"))
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 30 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 30 && !is_missing(crp)`
+r8> labs |> filter(rule(crp > 30 ?? false, id = "high"))
 <raven table> 1 row × 5 columns
 ┌───┬────────┬────────┬────────────┬────────┬─────────┐
 │   │ id     │ site   │ visit      │    crp │     age │
@@ -401,13 +401,10 @@ n_kept: 0 rows × 5 columns
 r8> unknown = missing
 unknown: missing
 r8> labs |> filter(@unknown)
-The condition reads no column, so none of 8 rows was kept.
+The condition `@unknown` is missing, and it reads no column. [condition_missing]
+    labs |> filter(@unknown)
+                   ^^^^^^^^
   Suggestion: `@unknown` is one value for every row; save the condition itself, as in `unknown = rule(age >= 18)`
-<raven table> 0 rows × 5 columns
-┌────────┬────────┬───────┬────────┬─────────┐
-│ id     │ site   │ visit │    crp │     age │
-│ string │ string │ date  │ double │ integer │
-└────────┴────────┴───────┴────────┴─────────┘
 r8> labs |> filter(@level)
 The rule `12` must be a logical condition, not a number. [expression_problems]
     labs |> filter(@level)

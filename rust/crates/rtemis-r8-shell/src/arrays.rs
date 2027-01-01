@@ -213,7 +213,6 @@ impl Session {
         )?;
         let is_heard = |path: &str| !is_quiet(steps, &calls, path);
         let notes = run.notes.get_mut();
-        notes.items_missing.retain(|x| is_heard(&x.path));
         notes.nan_results.retain(|x| is_heard(&x.path));
         run.tell_notes();
         Ok(made)

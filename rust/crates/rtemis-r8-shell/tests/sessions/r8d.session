@@ -20,10 +20,7 @@ r8> read("labs.r8d")
 │ 7 │ p07    │ east   │ 2026-01-20 │       6.0 │        35 │
 │ 8 │ p08    │ south  │ 2026-01-21 │      12.7 │        52 │
 └───┴────────┴────────┴────────────┴───────────┴───────────┘
-r8> read("labs.r8d", columns = [crp, id]) |> filter(crp > 10)
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+r8> read("labs.r8d", columns = [crp, id]) |> filter(crp > 10 ?? false)
 <raven table> 4 rows × 2 columns
 ┌───┬────────┬────────┐
 │   │    crp │ id     │
@@ -54,13 +51,10 @@ r8> labs |> write("labs.html")
     labs |> write("labs.html")
                   ^^^^^^^^^^^
   Suggestion: write(labs, file = "labs.r8d") writes an R8 data file
-r8> labs |> filter(crp > 10) |> write("high.csv.gz")
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+r8> labs |> filter(crp > 10 ?? false) |> write("high.csv.gz")
 `file` must name an R8 data file, such as `high.r8d`, not the CSV file `high.csv.gz`. [r8d_table_file]
-    labs |> filter(crp > 10) |> write("high.csv.gz")
-                                      ^^^^^^^^^^^^^
+    labs |> filter(crp > 10 ?? false) |> write("high.csv.gz")
+                                               ^^^^^^^^^^^^^
   Suggestion: write_table("high.csv.gz") writes a CSV file;
               write("high.r8d") writes an R8 data file
 r8> write(3, "x.r8d")
@@ -139,10 +133,7 @@ The name of `copy.r8d` must end in .csv, .tsv, or .parquet. [format_unknown]
   Suggestion: write(labs, file = "copy.r8d") writes an R8 data file
 r8> path = "labs.r8d"
 path: "labs.r8d"
-r8> read(path, columns = age) |> filter(age > 65)
-1 of 8 rows was left out because `age` is missing in it.
-  Suggestion: keep it with the condition `age > 65 || is_missing(age)`;
-              leave it out without this message with the condition `age > 65 && !is_missing(age)`
+r8> read(path, columns = age) |> filter(age > 65 ?? false)
 <raven table> 2 rows × 1 column
 ┌───┬─────────┐
 │   │     age │

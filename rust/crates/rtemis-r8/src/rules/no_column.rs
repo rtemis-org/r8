@@ -32,6 +32,10 @@ impl NoColumnRead {
     /// The code of the message, by which a host counts its calls.
     pub const CODE: &'static str = "rule_reads_no_column";
 
+    /// What to do instead, in the words of the message.
+    pub const SUGGESTION: &'static str =
+        "to choose rows, name a column of the table in the condition";
+
     /// The message.
     pub fn record(&self, _: &dyn Syntax) -> Diagnostic {
         let done = match self.chosen_for {
@@ -46,9 +50,7 @@ impl NoColumnRead {
         let headline = format!("The condition reads no column, so {rows} {done}.");
         Diagnostic {
             function: Some(self.function.clone()),
-            suggestions: vec![Suggestion::words(
-                "to choose rows, name a column of the table in the condition",
-            )],
+            suggestions: vec![Suggestion::words(Self::SUGGESTION)],
             ..Diagnostic::new(Self::CODE, Kind::Cost, Severity::Info, headline)
         }
     }

@@ -8,8 +8,7 @@ use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Syntax, series};
 use crate::rules::nan_causes::ComparedNan;
 use crate::rules::no_column::{NoColumnRead, is_of_no_row};
-use crate::rules::reads;
-use crate::rules::rows_missing::{ChosenFor, MissingRows, RowsMissing};
+use crate::rules::rows_missing::{ChosenFor, MissingRows};
 use crate::rules::text::call_text_in;
 
 /// An aggregate of a rule that chooses rows, outside `is.na()` and without
@@ -58,10 +57,8 @@ pub struct Chosen {
 impl Chosen {
     /// The rows, and the message of the call of `function`, by its qualified
     /// name, which chose them by `condition` over a table of `rows` rows, for
-    /// `chosen_for`: `rule_aggregate_na` where an aggregate is missing, which
-    /// states the cause of the rows left out; `rule_reads_no_column` where the
-    /// condition has one value for every row; and `rule_rows_missing` where it is
-    /// missing in a row.
+    /// `chosen_for`: `rule_aggregate_na` where an aggregate is missing, and
+    /// `rule_reads_no_column` where the condition has one value for every row.
     pub fn into_parts(
         self,
         function: &str,
@@ -82,18 +79,7 @@ impl Chosen {
                     })
                 })
             };
-            let missing = self.missing.map(|missing| {
-                RowsNote::Missing(RowsMissing {
-                    function: function(),
-                    chosen_for,
-                    condition: condition.clone(),
-                    written: None,
-                    missing,
-                    rows,
-                    skipped: 0,
-                })
-            });
-            without_column().or(missing)
+            without_column()
         } else {
             Some(RowsNote::Aggregates(AggregatesNa {
                 function: function(),
@@ -106,61 +92,22 @@ impl Chosen {
     }
 }
 
-/// The message of a call that chose rows by a condition with a missing value, or by one
+/// The message of a call that chose rows by a condition with a missing aggregate, or by one
 /// that reads no column.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RowsNote {
     /// An aggregate of the condition is missing.
     Aggregates(AggregatesNa),
-    /// The condition is missing in some rows.
-    Missing(RowsMissing),
     /// The condition has one value for every row.
     NoColumn(NoColumnRead),
 }
 
 impl RowsNote {
-    /// The note with `written`, the text of the condition as its user wrote it
-    /// ([`RowsMissing::written`]).
-    pub fn with_written(mut self, written: Option<String>) -> RowsNote {
-        if let RowsNote::Missing(m) = &mut self {
-            m.written = written;
-        }
-        self
-    }
-
-    /// The note of `function`, which read a file of which it skipped `skipped` rows
-    /// ([`RowsMissing::skipped`]).
-    pub fn of_read(mut self, function: &str, skipped: u64) -> RowsNote {
+    /// The note of `function`.
+    pub fn of_call(mut self, function: &str) -> RowsNote {
         match &mut self {
             RowsNote::Aggregates(a) => a.function = function.to_string(),
             RowsNote::NoColumn(c) => c.function = function.to_string(),
-            RowsNote::Missing(m) => {
-                m.function = function.to_string();
-                m.skipped = skipped;
-            }
-        }
-        self
-    }
-
-    /// The note of one condition over the rows of both notes, each of another part of them:
-    /// the rows of `more` in which the condition is missing are added, by each cause.
-    pub fn joined(mut self, more: RowsNote) -> RowsNote {
-        if let (RowsNote::Missing(m), RowsNote::Missing(more)) = (&mut self, more) {
-            m.missing.count += more.missing.count;
-            m.rows += more.rows;
-            m.missing.calculated_nan += more.missing.calculated_nan;
-            let order = reads(&m.condition);
-            let add = |columns: &mut Vec<(String, u64)>, more: Vec<(String, u64)>| {
-                for (name, n) in more {
-                    match columns.iter_mut().find(|(c, _)| *c == name) {
-                        Some((_, count)) => *count += n,
-                        None => columns.push((name, n)),
-                    }
-                }
-                columns.sort_by_key(|(name, _)| order.iter().position(|c| c == name));
-            };
-            add(&mut m.missing.columns, more.missing.columns);
-            add(&mut m.missing.nan, more.missing.nan);
         }
         self
     }
@@ -169,7 +116,6 @@ impl RowsNote {
     pub fn over(mut self, rows: u64) -> RowsNote {
         match &mut self {
             RowsNote::Aggregates(a) => a.rows = rows,
-            RowsNote::Missing(m) => m.rows = rows,
             RowsNote::NoColumn(c) => c.rows = rows,
         }
         self
@@ -179,7 +125,6 @@ impl RowsNote {
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
         match self {
             RowsNote::Aggregates(a) => a.record(s),
-            RowsNote::Missing(m) => m.record(s),
             RowsNote::NoColumn(c) => c.record(s),
         }
     }
@@ -320,66 +265,16 @@ mod tests {
         let condition = mean("a").expr;
         let parts = |c: Chosen| c.into_parts("base::[", &condition, ChosenFor::Result, 4);
         assert_eq!(parts(none), (vec![1, 2], None));
-        let missing = Some(MissingRows {
-            count: 3,
-            columns: vec![("a".into(), 3)],
-            nan: Vec::new(),
-            calculated_nan: 0,
-        });
-        // The missing aggregate is the cause of the rows where the rule is missing.
         let (rows, note) = parts(Chosen {
             rows: vec![3],
             na_aggregates: vec![mean("a")],
-            missing: missing.clone(),
-            compared: Vec::new(),
+            ..Chosen::default()
         });
         assert_eq!(rows, [3]);
         let Some(RowsNote::Aggregates(m)) = note else {
             panic!("{note:?}")
         };
         assert_eq!((m.function.as_str(), m.kept, m.rows), ("base::[", 1, 4));
-        let (_, note) = parts(Chosen {
-            rows: vec![3],
-            na_aggregates: Vec::new(),
-            missing,
-            compared: Vec::new(),
-        });
-        let Some(RowsNote::Missing(m)) = note else {
-            panic!("{note:?}")
-        };
-        assert_eq!((m.missing.count, m.rows), (3, 4));
-    }
-
-    /// The rows of two parts of a table that a condition leaves without an answer.
-    #[test]
-    fn the_notes_of_two_parts_add_each_cause() {
-        let note = |count, a, b, nan, calculated_nan| {
-            let named = |name: &str, n: u64| (n > 0).then(|| (name.to_string(), n));
-            let missing = MissingRows {
-                count,
-                columns: named("a", a).into_iter().chain(named("b", b)).collect(),
-                nan: named("b", nan).into_iter().collect(),
-                calculated_nan,
-            };
-            let (place, session) = (crate::rules::ExprPlace::Filter, &crate::rules::NoSession);
-            RowsNote::Missing(RowsMissing {
-                function: "R8::filter".into(),
-                chosen_for: ChosenFor::Result,
-                condition: crate::rules::parse("a > 1 && b > 1", place, session).unwrap(),
-                written: None,
-                missing,
-                rows: 10,
-                skipped: 0,
-            })
-        };
-        let made = note(3, 0, 2, 0, 1).joined(note(7, 4, 0, 1, 2));
-        assert_eq!(made, {
-            let RowsNote::Missing(mut m) = note(10, 4, 2, 1, 3) else {
-                unreachable!()
-            };
-            m.rows = 20;
-            RowsNote::Missing(m)
-        });
     }
 
     #[test]

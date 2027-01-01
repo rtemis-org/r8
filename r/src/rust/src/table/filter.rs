@@ -9,7 +9,7 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::rules::{ChosenFor, MissingRows};
+use rtemis_r8::rules::ChosenFor;
 use rtemis_r8::table::extract::{ExtractCall, Rows};
 
 use super::{
@@ -33,9 +33,9 @@ pub(crate) const FILTER: crate::exports::Own = crate::exports::Own {
 
 /// The body of `r8filter()`: the rows of the table value `x` where `rule` is
 /// true, in their order, with every column, of the type of `x`. A refusal is
-/// the slot's (`crate::exports::refuse()`); the routine `native` raises the
-/// message of the rule's missing values (`rule_aggregate_na` or
-/// `rule_rows_missing`) at the call's `verbosity`.
+/// the slot's (`crate::exports::refuse()`), such as that of a row where the rule is
+/// missing; the routine `native` raises the message of the rule's missing aggregates
+/// (`rule_aggregate_na`) at the call's `verbosity`.
 ///
 /// # Safety
 ///
@@ -60,9 +60,8 @@ unsafe extern "C" fn filter_body(
 /// The dry-run body of `r8filter()`, for `r8dry_run(r8filter(...))`: the
 /// call's checks and the evaluation of its rule over the rows, without the
 /// gathering of the rows. The result is a list of `result`, every column of
-/// `x` kept (as `result_columns()` gives them), `rows_after`, the rows where the
-/// rule is true, and `filter`, the rows that it leaves out because it is missing
-/// in them.
+/// `x` kept (as `result_columns()` gives them), and `rows_after`, the rows where the
+/// rule is true.
 ///
 /// # Safety
 ///
@@ -141,8 +140,8 @@ impl Call {
         Ok(if is_refusal(&v) { Err(v) } else { Ok(v) })
     }
 
-    /// The dry run: every column of `x` kept, the count of the rows where the
-    /// rule is true, and the rows where it is missing.
+    /// The dry run: every column of `x` kept, and the count of the rows where the
+    /// rule is true.
     fn dry_run(&self) -> Result<std::result::Result<Robj, Robj>> {
         let chosen = match chosen_by(
             &self.h,
@@ -154,19 +153,9 @@ impl Call {
             Ok((_, chosen)) => chosen,
             Err(why) => return Ok(Err(self.refused(why))),
         };
-        let filter: Option<Robj> = chosen.missing.map(|m: MissingRows| {
-            let mut columns: Vec<String> = m.columns.into_iter().map(|(c, _)| c).collect();
-            for (c, _) in m.nan {
-                if !columns.contains(&c) {
-                    columns.push(c);
-                }
-            }
-            list!(rows_missing = m.count as f64, columns = columns).into()
-        });
         Ok(Ok(list!(
             result = dry_run_columns(self.x, |_, _| None)?,
-            rows_after = chosen.rows.len() as f64,
-            filter = filter.unwrap_or(().into())
+            rows_after = chosen.rows.len() as f64
         )
         .into()))
     }

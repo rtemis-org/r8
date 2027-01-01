@@ -20,10 +20,7 @@ r8> as_integer(Inf)
   Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
 r8> labs = read_table("labs.csv") |> select([id, crp, age])
 labs: 8 rows × 3 columns
-r8> labs |> filter(crp < Inf) |> summarize({n: n()})
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp < Inf || is_missing(crp)`;
-              leave it out without this message with the condition `crp < Inf && !is_missing(crp)`
+r8> labs |> filter(crp < Inf ?? false) |> summarize({n: n()})
 <raven table> 1 row × 1 column
 ┌───┬─────────┐
 │   │       n │
@@ -31,10 +28,7 @@ r8> labs |> filter(crp < Inf) |> summarize({n: n()})
 ├───┼─────────┤
 │ 1 │       7 │
 └───┴─────────┘
-r8> labs |> filter(crp == Inf)
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp == Inf || is_missing(crp)`;
-              leave it out without this message with the condition `crp == Inf && !is_missing(crp)`
+r8> labs |> filter(crp == Inf ?? false)
 <raven table> 0 rows × 3 columns
 ┌────────┬────────┬─────────┐
 │ id     │    crp │     age │

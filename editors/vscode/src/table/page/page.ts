@@ -31,6 +31,8 @@ let hasPlots = false;
 /** The rows shown, and those of the whole table. */
 let rows = 0;
 let total = 0;
+/** The rows where the condition is missing. */
+let undecided = 0;
 let columns = 0;
 /** The number that r8 gives the first row. */
 let first = 1;
@@ -114,7 +116,7 @@ function show(next: Shown): void {
   wanted = undefined;
   arranged = { of: NONE };
   if (isOther) {
-    [rows, total, columns] = [0, 0, 0];
+    [rows, total, undecided, columns] = [0, 0, 0, 0];
     chosen = { row: 0, column: 0 };
     [down.offset, across.offset] = [0, 0];
     const { arrangement = NONE } = next;
@@ -186,7 +188,7 @@ function takeRows(of: Arranged): void {
   const { condition, by } = of;
   const found = { condition, by };
   arranged = isNone(found) ? { of: found } : { of: found, request: of.request };
-  ({ rows, total } = { rows: of.rows, total: of.total });
+  ({ rows, total, undecided } = { rows: of.rows, total: of.total, undecided: of.undecided });
   tiles.clear();
   waiting = undefined;
   isAnswered = true;
@@ -234,9 +236,10 @@ function markField(): void {
   filter.setAttribute("aria-invalid", String(isOther));
   write.disabled = isOther || (statement === null && shown?.reads === undefined);
   if (wanted === undefined) {
-    const [some, all] = [rows, total].map((n) => n.toLocaleString("en-US"));
+    const [some, all, missing] = [rows, total, undecided].map((n) => n.toLocaleString("en-US"));
+    const beside = undecided === 0 ? "" : `, ${missing} undecided`;
     const of = isOther ? ", still of the last filter" : "";
-    count.textContent = arranged.of.condition === null ? "" : `${some} of ${all} rows${of}`;
+    count.textContent = arranged.of.condition === null ? "" : `${some} of ${all} rows${beside}${of}`;
   }
 }
 

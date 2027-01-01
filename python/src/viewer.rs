@@ -131,7 +131,7 @@ impl Rows for Order {
         is_new: bool,
     ) -> Result<(Vec<u32>, String), String> {
         let mut said = String::new();
-        let mut find = |of: &Arrangement| rows_of(table, of, &mut said);
+        let mut find = |of: &mut Arrangement| rows_of(table, of, &mut said);
         let (rows, told) = match is_new {
             true => arrangement.find_again(table, find)?,
             false => (find(arrangement)?, String::new()),
@@ -141,7 +141,7 @@ impl Rows for Order {
 
     /// `labs.filter("age > 60").sort(by=["sex", "crp"], descending="crp")`.
     fn statement(&self, text: &str, arrangement: &Arrangement) -> Option<String> {
-        let condition = arrangement.condition.trim();
+        let condition = arrangement.decided();
         if !self.is_named || (condition.is_empty() && arrangement.by.is_empty()) {
             return None;
         }
@@ -175,15 +175,17 @@ impl Rows for Order {
 }
 
 /// The positions in `table` of the rows of `arrangement`, as `filter()` and then `sort()` give
-/// them. `said` takes the messages of `filter()`. The error is a refusal of either.
+/// them. A row where the condition is missing, which `filter()` refuses, is counted in
+/// `arrangement`. `said` takes the messages of `filter()`. The error is a refusal of either.
 fn rows_of(
     table: &Table,
-    arrangement: &Arrangement,
+    arrangement: &mut Arrangement,
     said: &mut String,
 ) -> Result<Vec<u32>, String> {
     const S: &PythonSyntax = &PythonSyntax;
     let in_field = |d| view::field_text(d, table, S);
     let settings = Settings::default();
+    arrangement.undecided = 0;
     let condition = arrangement.condition.trim();
     let kept = if condition.is_empty() {
         None
@@ -191,10 +193,9 @@ fn rows_of(
         let text = TextGiven::plain(condition);
         let rule = text.parse(ExprPlace::Filter, S);
         let rule = rule.map_err(|e| in_field(text.refused("filter", &e, S)))?;
-        let kept = table.rows_where(&rule, &settings);
-        let (kept, mut notes) = kept.map_err(|e| in_field(e.diagnostic(S)))?;
-        let missing = notes.rows_missing.take();
-        notes.rows_missing = missing.map(|n| n.with_written(Some(condition.to_string())));
+        let kept = table.rows_shown(&rule, &settings);
+        let (kept, undecided, notes) = kept.map_err(|e| in_field(e.diagnostic(S)))?;
+        arrangement.undecided = undecided;
         for d in notes.diagnostics(S) {
             *said += &in_field(d);
             said.push('\n');

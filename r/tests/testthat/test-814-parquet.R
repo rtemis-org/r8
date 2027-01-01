@@ -389,7 +389,11 @@ test_that("the factors of arrow, pandas, and Polars keep the order of their leve
     expect_identical(levels(x$arm), c("b", "a", last))
     # The order is that of a sort, and of a filter while the file is read.
     expect_identical(r8sort(x, "stage")$id, c(4L, 1L, 3L, 2L))
-    late <- r8read_table(file, filter = rule(stage >= "mid"), verbosity = 0L)
+    late <- r8read_table(
+      file,
+      filter = rule(stage >= "mid"??FALSE),
+      verbosity = 0L
+    )
     expect_identical(late$id, c(1L, 3L))
     expect_identical(levels(late$stage), levels(stage))
     texts <- r8read_table(file, infer_types = "none", verbosity = 0L)

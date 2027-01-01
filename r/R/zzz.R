@@ -778,7 +778,6 @@ OWN_TYPES <- c(
   ChangedColumns = "changes_columns_type",
   Selections = "changes_selections_type",
   ChangedFacts = "changes_facts_type",
-  FilterChanges = "type_filter_changes",
   JoinChanges = "type_join_changes",
   JoinKeys = "join_keys_type",
   JoinRules = "join_rules_type",

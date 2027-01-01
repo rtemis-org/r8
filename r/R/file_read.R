@@ -25,13 +25,14 @@
 #' With `filter`, a [rule()] over the columns of the file, a read gives the rows where it is
 #' true, as [r8filter()] gives them of the whole table: `filter = rule(age > 65)`. The rule
 #' may read a column that `columns` leaves out. Every column has the type that all its cells
-#' give it. A row where a cell that the rule reads is missing is left out, and a message
-#' states the number of these rows.
+#' give it. A rule that is missing in a row is refused: `rule(age > 65 ?? FALSE)` leaves
+#' these rows out.
 #'
 #' A cell of a row left out is not checked, unless the rule reads it: a cell there that does
 #' not read, or that `type` refuses, is no error, and the read's message states so. A message
 #' and an error count the rows of the file. Of a Parquet file, the parts whose stored
-#' lowest and highest values show that no row meets the rule are not read.
+#' lowest and highest values show that no row meets the rule are not read, where the rule
+#' also decides the missing cells of the part.
 #'
 #' @section With a type:
 #' A column is read as it is declared. A cell whose text is not of its type is
@@ -105,7 +106,7 @@
 #' other than the empty cell, a limit, and a text that `"smart"` makes missing. It is
 #' missing where the cell read as written. [r8columns()] states that `crp.text`
 #' is `of` `crp`, and [r8filter()] finds the cells by their texts:
-#' `r8filter(x, rule(crp.text == "<0.3"))`. A column `crp.text` of the file is an
+#' `r8filter(x, rule(crp.text == "<0.3" ?? FALSE))`. A column `crp.text` of the file is an
 #' error, as is a closed type, which holds no column that it does not declare.
 #' `crp.text` is no column of the type. It is sensitive where the type marks `crp`
 #' `sensitive`, so that a print withholds the original texts too.

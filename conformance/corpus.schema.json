@@ -89,11 +89,6 @@
           "type": "array"
         },
         "value": true,
-        "left_out": {
-          "description": "In an expected value, the number of items that `filter()` leaves out because its condition is missing, where there are any.",
-          "type": "integer",
-          "minimum": 1
-        },
         "nan": {
           "$ref": "#/$defs/nan"
         }
@@ -1766,6 +1761,25 @@
                       "items": {
                         "type": "integer",
                         "minimum": 0
+                      }
+                    },
+                    "undecided": {
+                      "description": "The first row in which the condition is missing, from 0, and the number of such rows, which a filter refuses; absent for none.",
+                      "type": "object",
+                      "required": [
+                        "row",
+                        "count"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "row": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
                       }
                     },
                     "assertion_errors": {
@@ -4594,11 +4608,6 @@
                   "properties": {
                     "columns": {
                       "$ref": "#/$defs/array_columns"
-                    },
-                    "left_out": {
-                      "description": "The number of cells that `filter()` leaves out because its condition is missing; absent for none.",
-                      "type": "integer",
-                      "minimum": 1
                     },
                     "nan": {
                       "$ref": "#/$defs/nan"

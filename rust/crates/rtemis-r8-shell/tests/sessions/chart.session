@@ -12,10 +12,7 @@ r8> crp_by_age
 scatter of crp by age, 6 points
 r8> type_of(crp_by_age)
 chart
-r8> labs |> filter(crp > 5) |> draw_scatter(visit, [crp, age], title = "Visits", ylim = [0, 100])
-1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 5 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 5 && !is_missing(crp)`
+r8> labs |> filter(crp > 5 ?? false) |> draw_scatter(visit, [crp, age], title = "Visits", ylim = [0, 100])
 The chart leaves out 1 of 12 points, whose value of `age` is missing.
 scatter of crp and age by visit, 11 points
 r8> draw_scatter(labs, age, crp)

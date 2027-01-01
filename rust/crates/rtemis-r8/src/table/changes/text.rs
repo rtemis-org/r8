@@ -22,8 +22,7 @@ use crate::layout::{
 };
 use crate::message::group_digits;
 use crate::name::QualifiedName;
-use crate::problem::Neutral;
-use crate::rules::{MissingRows, TypeLookup};
+use crate::rules::TypeLookup;
 use crate::text::{Line, Role, Span, Text};
 
 /// A column of the call's table, or one that its result adds, as
@@ -190,9 +189,6 @@ pub struct Changes {
     pub selections: Vec<Selection>,
     /// The facts that the call changes.
     pub facts: Vec<FactChange>,
-    /// The rows that a filter would leave out because its condition is missing
-    /// in them, each column without the number of its rows.
-    pub filter: Option<MissingRows>,
     /// What a join would give.
     pub join: Option<JoinPart>,
     /// What an unpivot would give.
@@ -466,19 +462,6 @@ pub fn read<'a, A: Access<'a>>(
             }),
         }
     });
-    let filter = m.nested("filter").and_then(|f| {
-        Some(MissingRows {
-            count: u64::try_from(f.integer("rows_missing")?).ok()?,
-            columns: f
-                .texts("columns")
-                .unwrap_or_default()
-                .into_iter()
-                .map(|c| (c, 0))
-                .collect(),
-            nan: Vec::new(),
-            calculated_nan: 0,
-        })
-    });
     let unpivot = m.nested("unpivot").map(|u| UnpivotPart {
         levels: u.texts("levels").unwrap_or_default(),
         rules: u.table("rules").map_or_else(Vec::new, |t| t.rules()),
@@ -497,7 +480,6 @@ pub fn read<'a, A: Access<'a>>(
         columns,
         selections,
         facts,
-        filter,
         join,
         unpivot,
         pivot,
@@ -780,13 +762,6 @@ pub fn text(c: &Changes, ty: &QualifiedName, options: &LayoutOptions) -> Text {
                 Role::Summary,
             ));
         }
-    }
-    if let Some(f) = &c.filter {
-        let (count, because) = (group_digits(f.count), f.because(&Neutral));
-        rows.push(Span::new(
-            format!(" ({count} left out {because})"),
-            Role::Plain,
-        ));
     }
     lines.push(Line::new(0, rows));
     // The count of the columns by change.

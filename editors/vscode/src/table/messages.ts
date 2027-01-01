@@ -113,6 +113,8 @@ export type Arranged = Arrangement & {
   rows: number | null;
   /** The number of the table's rows. */
   total: number;
+  /** The number of the rows where the condition is missing, which are not shown. */
+  undecided: number;
   message: string;
   /** The statement that gives these rows in a script. */
   statement: string | null;

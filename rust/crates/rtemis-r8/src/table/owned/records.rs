@@ -95,7 +95,6 @@ impl Notes {
         .flatten()
         .chain(self.nan_results.iter().map(|n| n.record(s)))
         .chain(self.comparisons_nan.iter().map(|n| n.record(s)))
-        .chain(self.items_missing.iter().map(|m| m.record(s)))
         .chain(self.worded.iter().map(|w| w.diagnostic(s)))
         .collect()
     }
@@ -231,6 +230,7 @@ impl TableError {
                     };
                     Diagnostic::refusal(&no_value, s)
                 }
+                NotChosen::Undecided(e) => Diagnostic::refusal(&**e, s),
                 NotChosen::Table(why) => Internal::record_of(&Check::from(why.clone()), s),
                 NotChosen::Memory(memory) => memory_refused(function, memory, rows, s),
             },

@@ -1977,7 +1977,7 @@ test_that("an ordered factor compares by the order of its levels, as in R", {
     expect_identical(made$v, eval(e, d), info = deparse1(e))
   }
   expect_identical(
-    r8filter(x, rule(stage > "mild"), verbosity = 0L)$stage,
+    r8filter(x, rule(stage > "mild"??FALSE))$stage,
     d$stage[1:2]
   )
   refused <- list(
@@ -2009,7 +2009,7 @@ test_that("row_number() numbers the rows of each group in their order", {
     r8summarize(x, calcs(n = max(row_number())), by = "site")$n,
     c(2L, 3L)
   )
-  none <- r8filter(x, rule(crp > 100), verbosity = 0L)
+  none <- r8filter(x, rule(crp > 100??FALSE))
   expect_identical(r8set(none, calcs(nth = row_number()))$nth, integer())
   e <- expect_error(r8summarize(x, calcs(n = row_number()), by = "site"))
   expect_match(

@@ -9,7 +9,7 @@ use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::problem::Syntax;
 use rtemis_r8::rules::text::text as text_of;
-use rtemis_r8::rules::{Phrase, SessionValue, item_name};
+use rtemis_r8::rules::{Phrase, RowsUndecided, SessionValue, item_name};
 use rtemis_r8::table::facts::unknown_column_refusal;
 use rtemis_r8::table::owned::{ArrayValue, OwnedColumn, Table};
 use rtemis_r8_lang::{ParsedExpr, SourceSpan, Value as Written, marked};
@@ -399,7 +399,15 @@ impl Session {
             _ => None,
         });
         let names: Vec<&str> = columns.flatten().collect();
-        if !shows(&error, call, &held, &names) {
+        // The rows where a condition is missing are counted beside its text, which the
+        // suggestions repeat, and a count shows no value.
+        let mut of_values = error.clone();
+        if error.code == RowsUndecided::CODE {
+            of_values.headline = RowsUndecided::condition_of(&error.headline).to_string();
+            of_values.detail = None;
+            of_values.suggestions.clear();
+        }
+        if !shows(&of_values, call, &held, &names) {
             return refused;
         }
         for (name, value) in &held {

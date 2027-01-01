@@ -1,7 +1,6 @@
 """A template string in the texts of r8 that Python gives: a value enters as one constant."""
 
 import datetime
-import logging
 from typing import Any
 
 import numpy as np
@@ -121,14 +120,13 @@ def test_a_name_of_no_column_can_be_a_variable() -> None:
         visits().filter("age > limit")
 
 
-def test_a_message_writes_the_constant(caplog: pytest.LogCaptureFixture) -> None:
+def test_a_message_writes_the_constant() -> None:
     x = visits()
     make: Any = Visits
     y = make(site=["a"], age=[1], sbp=[1], day=[day]).select(["site", "age"])
     joined = x.join(y, by="site", suffix_y="_y")
-    with caplog.at_level(logging.INFO, logger="rtemis.r8"):
-        joined.filter(t"age_y < {limit}")
-    assert "`age_y < 60 || is_missing(age_y)`" in caplog.text
+    said = refused(joined.filter, t"age_y < {limit}")
+    assert "`age_y < 60 ?? false`" in said
 
 
 def test_skip_missing_takes_a_logical_value() -> None:
@@ -151,15 +149,16 @@ def test_a_value_can_stand_twice() -> None:
     )
 
 
-def test_a_message_shortens_a_long_value(caplog: pytest.LogCaptureFixture) -> None:
+def test_a_message_shortens_a_long_value() -> None:
     x = visits()
     sites, text = [f"site {i}" for i in range(100_000)], "north" * 20_000
     y = x.set({"k": ["a", None, "b"]})
-    with caplog.at_level(logging.INFO, logger="rtemis.r8"):
-        y.filter(t"k in {sites}")
-        y.filter(t"k == {text}")
-    first, second = (r.getMessage() for r in caplog.records)
-    assert '`k in ["site 0", "site 1", "site 2", "site 3", "site 4", ...] ||' in first
+    first, second = (
+        refused(y.filter, t"k in {sites}"),
+        refused(y.filter, t"k == {text}"),
+    )
+    assert '`k in ["site 0", "site 1", "site 2", "site 3", "site 4", ...]` is' in first
+    assert "`?? false` at the end of the condition" in first
     assert len(first) < 600 and len(second) < 600
     assert len(refused(x.filter, t"site in {text}")) < 600
     assert len(refused(x.filter, t"age in {sites}")) < 600

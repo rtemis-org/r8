@@ -118,7 +118,7 @@ r8> assert min_age { age >= 18 }
     assert min_age { age >= 18 }
            ^^^^^^^
   Suggestion: give a table, such as `cohort`
-r8> old = cohort |> filter(age > 100, verbosity = 0)
+r8> old = cohort |> filter(age > 100 ?? false, verbosity = 0)
 old: 0 rows × 5 columns
 r8> assert old { age >= 18 }
 `old` has no rows, so `age >= 18` was not tested and counts as met.

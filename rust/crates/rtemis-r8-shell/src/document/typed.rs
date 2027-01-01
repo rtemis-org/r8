@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use rtemis_r8::Error;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::tables::expression_problems;
@@ -508,19 +509,51 @@ pub fn names_asked(asked: &str) -> Vec<String> {
     texts(&members(asked))
 }
 
-/// `(refusal, rows) -> document`: an error that belongs to no text, and the rows in which an
-/// expression has no value: why the first has none, its number, from 1, and their count.
-/// With `entry`, the refusal is that of the entry of a recipe at this position, from 0.
+/// The rows by which a call over a table is refused.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RowsRefused {
+    /// An expression has no value in them.
+    WithoutValue(RowError),
+    /// The condition of a filter is missing in them: the first, from 0, and their count.
+    Undecided { first: u64, count: u64 },
+}
+
+impl RowsRefused {
+    /// The rows of `error`, `None` where it is of no row.
+    pub fn of(error: &Error) -> Option<RowsRefused> {
+        let undecided = error.rows_undecided().map(|m| RowsRefused::Undecided {
+            first: m.first,
+            count: m.count,
+        });
+        undecided.or_else(|| {
+            Some(RowsRefused::WithoutValue(
+                error.rows_without_value()?.clone(),
+            ))
+        })
+    }
+}
+
+/// `(refusal, rows) -> document`: an error that belongs to no text, and its rows, where it
+/// has any: `rows_without_value`, in which an expression has none, with the reason of the
+/// first, or `rows_undecided`, in which the condition of a filter is missing, each with the
+/// number of the first, from 1, and their count. With `entry`, the refusal is that of the
+/// entry of a recipe at this position, from 0.
 pub fn refusal_json(
     refusal: &Diagnostic,
-    no_value: Option<&RowError>,
+    rows: Option<&RowsRefused>,
     entry: Option<usize>,
 ) -> String {
     let mut of = message("error", refusal);
-    if let Some(rows) = no_value {
-        let (reason, first) = (rows.cause.text(), rows.row + 1);
-        of["rows_without_value"] =
-            json!({"reason": reason, "first_row_number": first, "n_rows": rows.count});
+    match rows {
+        Some(RowsRefused::WithoutValue(rows)) => {
+            let (reason, first) = (rows.cause.text(), rows.row + 1);
+            of["rows_without_value"] =
+                json!({"reason": reason, "first_row_number": first, "n_rows": rows.count});
+        }
+        Some(RowsRefused::Undecided { first, count }) => {
+            of["rows_undecided"] = json!({"first_row_number": first + 1, "n_rows": count});
+        }
+        None => {}
     }
     if let Some(entry) = entry {
         of["entry"] = json!(entry);

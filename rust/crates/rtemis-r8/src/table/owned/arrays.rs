@@ -14,7 +14,7 @@ use super::error::TableError;
 use super::results::missing;
 use super::view::NamedViews;
 use super::{Assignment, Error, Notes, OwnedColumn, OwnedView, Settings, Table, Values};
-use crate::access::{Access, is_na_real};
+use crate::access::is_na_real;
 use crate::diagnostic::calculation_nan::{CalculationNan, NanPlaces, NanSubject};
 use crate::diagnostic::comparison_nan::ComparisonNan;
 use crate::ir::build::is_constant;
@@ -31,7 +31,7 @@ use crate::rules::shapes::{
 };
 use crate::rules::text::shown_in;
 use crate::rules::{
-    ComputedError, EvalError, Fault, ItemsMissing, RowError, RuleError, Scalar, Shape, Undefined,
+    ComputedError, EvalError, Fault, RowError, RowsUndecided, RuleError, Scalar, Shape, Undefined,
     evaluate_over_arrays, mixed_items, text,
 };
 use crate::table::reshape::Aggregate;
@@ -110,8 +110,7 @@ impl ArrayValue {
     }
 
     /// `(expression, names, settings) -> (value, notes)`: the value of `e`, whose names are
-    /// those of `names`; the items that each `filter()` leaves out because its condition is
-    /// missing ([`Notes::items_missing`]); and where an operation gives `NaN`, if a value of
+    /// those of `names`; and where an operation gives `NaN`, if a value of
     /// the result is `NaN` or missing ([`Notes::nan_results`]).
     ///
     /// An operation that gives a number, a text, or a date goes item by item; a summary
@@ -303,7 +302,7 @@ impl Items {
             }
             return Err(refused(e, why));
         }
-        let (left_out, nan) = (RefCell::default(), RefCell::default());
+        let nan = RefCell::default();
         let compared = RefCell::default();
         let calculation = Calculation {
             names,
@@ -311,7 +310,6 @@ impl Items {
             settings,
             withholds,
             elements: Vec::new(),
-            left_out: &left_out,
             nan: &nan,
             compared: &compared,
         };
@@ -323,7 +321,6 @@ impl Items {
         let mut nan_results: Vec<CalculationNan> = nan.into_inner();
         nan_results.retain(|_| has_nan);
         let notes = Notes {
-            items_missing: left_out.into_inner(),
             nan_results,
             comparisons_nan: compared.into_inner(),
             ..Notes::default()
@@ -352,6 +349,43 @@ fn outside_a_table(e: Error) -> Error {
 fn refused(e: &Logic, why: RuleError) -> Error {
     let errors = vec![why];
     not_computed(e, NotComputed::Rule { at: 0, errors })
+}
+
+/// The refusal of `filter()`, whose condition `f` at `place` is missing for `missing` of `n`
+/// items, the first of them at `first`, from 0.
+fn undecided(f: &Logic, place: String, (missing, first, n): (usize, usize, usize)) -> RuleError {
+    let of = phrase!["the condition of ", Operator::Filter];
+    let fault = Fault::wrong(
+        Shape::Operand,
+        of,
+        "must be",
+        "true or false for every item",
+    );
+    let items = crate::message::pluralize(n as u64, "item", "items");
+    let (missing, first) = (missing as u64, first as u64 + 1);
+    let [count, first] = [missing, first].map(crate::message::group_digits);
+    let (found, these) = match missing {
+        1 => (
+            format!("missing for 1 of {items}, item {first}"),
+            "this item",
+        ),
+        _ => (
+            format!("missing for {count} of {items}, first for item {first}"),
+            "these items",
+        ),
+    };
+    let decided = crate::ir::build::call(Operator::Coalesce, vec![f.clone(), Logic::Bool(false)]);
+    let hint = phrase![
+        "leave ",
+        Part::Words(these),
+        " out with ",
+        Part::Expr(Box::new(decided))
+    ];
+    RuleError::new(
+        RowsUndecided::CODE,
+        place,
+        fault.found(Part::Cause(found)).hint(hint),
+    )
 }
 
 /// The refusal of `e`, which its text names, as a column is named by its name.
@@ -540,8 +574,6 @@ struct Calculation<'c> {
     /// The items of the functions around the expression, the nearest last: one item, or
     /// every item of an array where the body goes item by item.
     elements: Vec<Items>,
-    /// The items that each `filter()` leaves out because its condition is missing.
-    left_out: &'c RefCell<Vec<ItemsMissing>>,
     /// Where an operation gives `NaN`.
     nan: &'c RefCell<Vec<CalculationNan>>,
     /// The comparisons with `NaN` of each part.
@@ -910,16 +942,9 @@ impl Calculation<'_> {
         match op {
             Operator::Filter => {
                 let kept = (0..n as u32).filter(|i| test.cells()[*i as usize] == 1);
-                let missing = test.cells().iter().filter(|x| **x == i32::MIN).count();
-                if missing > 0 {
-                    let found = ItemsMissing {
-                        path: at.to_string(),
-                        condition: f.clone(),
-                        count: missing as u64,
-                        items: n as u64,
-                        missing: OwnedView::of_column(of).count_absent(n) as u64,
-                    };
-                    found.added_to(&mut self.left_out.borrow_mut());
+                if let Some(first) = test.cells().iter().position(|x| *x == i32::MIN) {
+                    let missing = test.cells().iter().filter(|x| **x == i32::MIN).count();
+                    return Err(refused(e, undecided(f, place, (missing, first, n))));
                 }
                 Ok(Items::Array(of.take(&kept.collect::<Vec<_>>())?))
             }
@@ -958,10 +983,9 @@ impl Calculation<'_> {
                 ty => ty,
             };
             let item = missing(&ty, 1, "an item")?;
-            let (left_out, nan) = (self.left_out.borrow().clone(), self.nan.borrow().clone());
+            let nan = self.nan.borrow().clone();
             let compared = self.compared.borrow().clone();
             let made = value(Items::Single(item));
-            *self.left_out.borrow_mut() = left_out;
             *self.nan.borrow_mut() = nan;
             *self.compared.borrow_mut() = compared;
             return made.and_then(|x| x.cells().take(&[])).map_err(|_| {

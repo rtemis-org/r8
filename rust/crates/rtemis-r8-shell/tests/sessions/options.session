@@ -4,10 +4,7 @@ r8> labs = read_table("labs.csv")
 labs: 8 rows × 5 columns
 r8> clinics = read_table("clinics.csv")
 clinics: 3 rows × 2 columns
-r8> few = labs |> filter(age > 55) |> select([id, site, crp])
-1 of 8 rows was left out because `age` is missing in it.
-  Suggestion: keep it with the condition `age > 55 || is_missing(age)`;
-              leave it out without this message with the condition `age > 55 && !is_missing(age)`
+r8> few = labs |> filter(age > 55 ?? false) |> select([id, site, crp])
 few: 4 rows × 3 columns
 r8> few
 <raven table> 4 rows × 3 columns
@@ -213,10 +210,7 @@ r8> labs |> summarize({n: n()}, by = site)
 │ 2 │ north  │       3 │
 │ 3 │ south  │       3 │
 └───┴────────┴─────────┘
-r8> labs |> set({share: crp / sum(crp, skip_missing = true)}) |> select([id, share]) |> filter(share > 0.2)
-1 of 8 rows was left out because `share` is missing in it.
-  Suggestion: keep it with the condition `share > 0.2 || is_missing(share)`;
-              leave it out without this message with the condition `share > 0.2 && !is_missing(share)`
+r8> labs |> set({share: crp / sum(crp, skip_missing = true)}) |> select([id, share]) |> filter(share > 0.2 ?? false)
 <raven table> 2 rows × 2 columns
 ┌───┬────────┬─────────┐
 │   │ id     │   share │
@@ -274,7 +268,7 @@ The table has 1 invalid column. [value_problems]
     Expected: integer, the column's type
     Received: a character computed by the expression
   Suggestion: give the result a new name, such as `age_new`, since a column keeps its type
-r8> labs |> filter(crp > 10, n_threads = 2, verbosity = 0) |> select(id)
+r8> labs |> filter(crp > 10 ?? false, n_threads = 2, verbosity = 0) |> select(id)
 <raven table> 4 rows × 1 column
 ┌───┬────────┐
 │   │ id     │
@@ -365,10 +359,7 @@ r8> read_table("semicolons.csv", header = false)
 │ 4 │ p04    │ east   │ 27.1      │
 │ 5 │ p06    │ north  │ 33.4      │
 └───┴────────┴────────┴───────────┘
-r8> few |> filter(crp > 1000) |> write_table("none.csv")
-1 of 4 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 1000 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 1000 && !is_missing(crp)`
+r8> few |> filter(crp > 1000 ?? false) |> write_table("none.csv")
 Wrote 0 rows × 3 columns to none.csv (csv, 12 B).
 "none.csv"
 r8> read_table("none.csv")

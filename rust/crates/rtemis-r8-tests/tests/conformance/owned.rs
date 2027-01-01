@@ -18,7 +18,10 @@ use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
 use rtemis_r8::diagnostic::tables::select_items_problem;
 use rtemis_r8::hash::{HashOptions, SensitiveMode, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
-use rtemis_r8::ir::{ColumnDef, FieldType, IrDocument, Logic, RuleDef, TableDef, TypeDef};
+use rtemis_r8::ir::build::call;
+use rtemis_r8::ir::{
+    ColumnDef, FieldType, IrDocument, Logic, Operator, RuleDef, TableDef, TypeDef,
+};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
@@ -316,7 +319,15 @@ fn filtered(x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
     if let Some(differs) = assertion_differs(x, docs, &rule, &case["expect"]) {
         return Some(differs);
     }
-    let made = x.filter(&rule, &Settings::default());
+    let settings = Settings::default();
+    let made = match (x.filter(&rule, &settings), &case["expect"]["undecided"]) {
+        (made, Value::Null) => made,
+        (Err(e), _) if e.code() == "condition_missing" => {
+            let decided = vec![rule.clone(), Logic::Bool(false)];
+            x.filter(&call(Operator::Coalesce, decided), &settings)
+        }
+        (made, _) => return Some(format!("{made:?}, expected a refusal")),
+    };
     let (made, rows) = match (made, rows) {
         (Err(e), None) if matches!(e.why(), TableError::NotChosen(_)) => return None,
         (Ok((made, _)), Some(rows)) => (made, rows),

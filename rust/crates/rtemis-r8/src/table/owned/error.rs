@@ -18,7 +18,7 @@ use crate::r8d::R8dError;
 use crate::registry::{Outcome, RegistryError};
 use crate::rules::calc::NotComputed;
 use crate::rules::key_cells::group_cells;
-use crate::rules::{NotChosen, RowError, RuleError, Shown, TypeLookup};
+use crate::rules::{MissingRows, NotChosen, RowError, RowsUndecided, RuleError, Shown, TypeLookup};
 use crate::table::assign::WriteRefusal;
 use crate::table::facts::StatementFault;
 use crate::table::join::JoinRefusal;
@@ -193,14 +193,38 @@ impl Error {
     pub fn map_rows(mut self, row: impl Fn(u64) -> u64) -> Error {
         match &mut self.0.why {
             TableError::Invalid(errors) => errors.iter_mut().for_each(|e| e.map_rows(&row)),
-            TableError::NotChosen(why) => {
-                if let NotChosen::Row(e) = &mut **why {
-                    e.row = row(e.row as u64) as usize;
-                }
-            }
+            TableError::NotChosen(why) => match &mut **why {
+                NotChosen::Row(e) => e.row = row(e.row as u64) as usize,
+                NotChosen::Undecided(e) => e.missing.first = row(e.missing.first),
+                _ => {}
+            },
             _ => {}
         }
         self
+    }
+
+    /// `(error, change) -> error`: the refusal of a condition that is missing in some rows
+    /// with what `change` states of it, such as its text as the user wrote it; any other
+    /// error as it is.
+    pub fn map_undecided(mut self, change: impl FnOnce(&mut RowsUndecided)) -> Error {
+        if let TableError::NotChosen(why) = &mut self.0.why
+            && let NotChosen::Undecided(e) = &mut **why
+        {
+            change(e);
+        }
+        self
+    }
+
+    /// `error -> rows`: the rows in which a condition that chooses rows is missing; `None`
+    /// for any other error.
+    pub fn rows_undecided(&self) -> Option<&MissingRows> {
+        match &self.0.why {
+            TableError::NotChosen(why) => match &**why {
+                NotChosen::Undecided(e) => Some(&e.missing),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// `error -> rows`: the rows in which a condition, or an expression of a column computed
@@ -498,6 +522,7 @@ impl TableError {
                     .code
                     .into(),
                 NotChosen::Row(_) => "expression_no_value".into(),
+                NotChosen::Undecided(_) => RowsUndecided::CODE.into(),
                 NotChosen::Table(why) => Internal::record_of(&Check::from(why.clone()), &Neutral)
                     .code
                     .into(),

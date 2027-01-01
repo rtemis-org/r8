@@ -16,7 +16,7 @@ use rtemis_r8::ir::Logic;
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::rules::calc::{Entry, Naming, expand};
-use rtemis_r8::rules::{RowError, reads};
+use rtemis_r8::rules::reads;
 use rtemis_r8::table::owned::{
     Aggregate, ArrowValues, Assignment, ColumnNames, Error, Notes, OwnedColumn, OwnedView,
     PageOptions, SampleGroups, Settings, TablePage, Values,
@@ -29,13 +29,13 @@ use rtemis_r8_io::{
 use rtemis_r8_lang::RecipeCall;
 use rtemis_r8_shell::document::typed::{
     ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, DistributionsAsked, ExtremesAsked,
-    LevelsChange, NamesAsked, OrderAsked, PairsAsked, RelevelAsked, SampleAsked, SetAsked,
-    UnpivotAsked, WriteAsked, arrays_json, binding_json, by_asked, cells_asked, columns_asked,
-    condition_asked, condition_text_json, distributions_asked, distributions_json, extremes_asked,
-    file_asked, hash_json, names_asked, new_names_asked, order_asked, pairs_asked, recipe_asked,
-    recipe_calls_json, recipe_json, recipe_names_asked, refusal_json, relevel_asked, sample_asked,
-    set_asked, table_columns_json, table_json, unpivot_asked, unread_columns_json, write_asked,
-    written_json,
+    LevelsChange, NamesAsked, OrderAsked, PairsAsked, RelevelAsked, RowsRefused, SampleAsked,
+    SetAsked, UnpivotAsked, WriteAsked, arrays_json, binding_json, by_asked, cells_asked,
+    columns_asked, condition_asked, condition_text_json, distributions_asked, distributions_json,
+    extremes_asked, file_asked, hash_json, names_asked, new_names_asked, order_asked, pairs_asked,
+    recipe_asked, recipe_calls_json, recipe_json, recipe_names_asked, refusal_json, relevel_asked,
+    sample_asked, set_asked, table_columns_json, table_json, unpivot_asked, unread_columns_json,
+    write_asked, written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
 use rtemis_r8_shell::{
@@ -68,8 +68,8 @@ pub struct Held {
 enum Refusal {
     /// The core's refusal.
     Core(Box<Diagnostic>),
-    /// The core's refusal of an expression without a value in some rows.
-    NoValue(Box<Diagnostic>, RowError),
+    /// The core's refusal of some rows.
+    Rows(Box<Diagnostic>, RowsRefused),
     /// The refusal of the entry of a recipe at this position, from 0.
     Entry(usize, Box<Refusal>),
     /// A sentence of this crate.
@@ -79,8 +79,8 @@ enum Refusal {
 impl From<Error> for Refusal {
     fn from(e: Error) -> Refusal {
         let refusal = Box::new(e.diagnostic(&R8Syntax));
-        match e.rows_without_value() {
-            Some(rows) => Refusal::NoValue(refusal, rows.clone()),
+        match RowsRefused::of(&e) {
+            Some(rows) => Refusal::Rows(refusal, rows),
             None => Refusal::Core(refusal),
         }
     }
@@ -96,10 +96,10 @@ impl Refusal {
     fn json(&self) -> String {
         match self {
             Refusal::Core(d) => refusal_json(d, None, None),
-            Refusal::NoValue(d, rows) => refusal_json(d, Some(rows), None),
+            Refusal::Rows(d, rows) => refusal_json(d, Some(rows), None),
             Refusal::Entry(entry, refusal) => match &**refusal {
                 Refusal::Core(d) => refusal_json(d, None, Some(*entry)),
-                Refusal::NoValue(d, rows) => refusal_json(d, Some(rows), Some(*entry)),
+                Refusal::Rows(d, rows) => refusal_json(d, Some(rows), Some(*entry)),
                 other => other.json(),
             },
             Refusal::Text(text) => message_json(text, Severity::Error),
