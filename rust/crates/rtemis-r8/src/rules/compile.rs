@@ -1064,14 +1064,16 @@ fn replacement_refused(args: &[&Logic], first: &Ty, second: &Ty) -> Fault {
         _ if *second == Ty::Bool && !matches!(args[1], Logic::Bool(_)) => None,
         _ => value_like(first),
     };
+    let [of, by] = [args[0], args[1]].map(|e| Part::Expr(Box::new(e.clone())));
     let replacement = phrase![
-        "the value after ",
+        by,
+        " after ",
         Operator::Coalesce,
-        " takes the place of a missing one, so it"
+        " takes the place of a missing ",
+        of,
+        ", so it"
     ];
-    let of = Part::Expr(Box::new(args[0].clone()));
-    let expected = phrase!["the type of ", of, ", ", first];
-    Fault::wrong(Shape::Operand, replacement, "must have", expected)
+    Fault::wrong(Shape::Operand, replacement, "must be", first)
         .found(second)
         .hint_of(hint)
 }

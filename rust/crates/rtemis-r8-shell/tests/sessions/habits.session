@@ -447,31 +447,31 @@ r8> labs |> summarize({z: any(crp)})
                           ^^^^^^^^
   Suggestion: count the rows where a comparison of the column is true, with `count()`
 r8> labs |> set({z: crp ?? "a"})
-`z` cannot be computed: the value after `??` takes the place of a missing one, so it must have the type of `crp`, a number, not a string. [expression_problems]
+`z` cannot be computed: `"a"` after `??` takes the place of a missing `crp`, so it must be a number, not a string. [expression_problems]
     labs |> set({z: crp ?? "a"})
                     ^^^^^^^^^^
   Suggestion: give a number, such as `0`
 r8> labs |> filter(crp ?? 0 > 1)
-The value after `??` takes the place of a missing one, so it must have the type of `crp`, a number, not a logical. [expression_problems]
+`0 > 1` after `??` takes the place of a missing `crp`, so it must be a number, not a logical. [expression_problems]
     labs |> filter(crp ?? 0 > 1)
                    ^^^^^^^^^^^^
   Suggestion: write `(crp ?? 0) > 1`
 r8> labs |> filter(crp ?? missing ?? 0 > 1 && age > 30)
-The value after `??` takes the place of a missing one, so it must have the type of `crp`, a number, not a logical. [expression_problems]
+`missing ?? 0 > 1 && age > 30` after `??` takes the place of a missing `crp`, so it must be a number, not a logical. [expression_problems]
     labs |> filter(crp ?? missing ?? 0 > 1 && age > 30)
                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `(crp ?? missing ?? 0) > 1 && age > 30`
 r8> labs |> filter(crp ?? 0 + 1 > 1)
-The value after `??` takes the place of a missing one, so it must have the type of `crp`, a number, not a logical. [expression_problems]
+`0 + 1 > 1` after `??` takes the place of a missing `crp`, so it must be a number, not a logical. [expression_problems]
     labs |> filter(crp ?? 0 + 1 > 1)
                    ^^^^^^^^^^^^^^^^
 r8> labs |> set({z: site ?? 0})
-`z` cannot be computed: the value after `??` takes the place of a missing one, so it must have the type of `site`, a string, not a number. [expression_problems]
+`z` cannot be computed: `0` after `??` takes the place of a missing `site`, so it must be a string, not a number. [expression_problems]
     labs |> set({z: site ?? 0})
                     ^^^^^^^^^
   Suggestion: give a string, such as `"unknown"`
 r8> labs |> set({z: crp ?? false})
-`z` cannot be computed: the value after `??` takes the place of a missing one, so it must have the type of `crp`, a number, not a logical. [expression_problems]
+`z` cannot be computed: `false` after `??` takes the place of a missing `crp`, so it must be a number, not a logical. [expression_problems]
     labs |> set({z: crp ?? false})
                     ^^^^^^^^^^^^
   Suggestion: give a number, such as `0`
