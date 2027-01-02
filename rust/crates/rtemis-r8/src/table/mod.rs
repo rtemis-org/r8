@@ -32,6 +32,8 @@
 //! - [`levels`]: the calls that set or rename the levels of a categorical column by name,
 //!   `r8set_levels()` and `r8rename_levels()`;
 //! - [`nan_to_missing`]: what `r8nan_to_missing()` states of the cells that it changes;
+//! - [`omit_missing`]: the rows without a missing value in some columns, the rows that
+//!   `r8omit_missing()` keeps, and the refusal of `r8require_nonmissing()`;
 //! - [`part`]: what a call checks of the columns that it changes, beside their
 //!   cells: their units against their declarations, and the places of the rules
 //!   that read them;
@@ -79,6 +81,7 @@ pub mod keys;
 pub mod levels;
 pub mod list;
 pub mod nan_to_missing;
+pub mod omit_missing;
 pub mod owned;
 pub mod part;
 pub mod rename;
@@ -127,7 +130,8 @@ pub fn argument_missing(
 /// missing (`rule_aggregate_na_repeated`), of the calculations that are `NaN`
 /// (`calculation_nan_repeated`), of the comparisons with `NaN`
 /// (`comparison_nan_repeated`), of those that read no column
-/// (`rule_reads_no_column_repeated`), of the intervals of a missing
+/// (`rule_reads_no_column_repeated`), of the rows left out for a missing value
+/// (`rows_omitted_repeated`), of the intervals of a missing
 /// endpoint (`join_endpoints_missing_repeated`), of the ordered joins that met a sort
 /// that memory refused (`join_sort_memory_repeated`), of
 /// the rules that results leave (`rules_dropped_repeated`), of the rules of
@@ -166,6 +170,7 @@ pub fn summaries(
         crate::diagnostic::calculation_nan::repeated(&of(CalculationNan::CODE, None), s),
         crate::diagnostic::comparison_nan::repeated(&of(ComparisonNan::CODE, None), s),
         crate::rules::no_column_repeated(&of(crate::rules::NoColumnRead::CODE, None), s),
+        omit_missing::repeated(&of(omit_missing::RowsOmitted::CODE, None), s),
         join::ordered::repeated(&of(join::MissingEndpoints::CODE, None), s),
         join::ordered::sort_repeated(&of(join::SortMemory::CODE, None), s),
         rules_dropped::repeated(&of(Kind::Rules.name(), Some(false)), s),

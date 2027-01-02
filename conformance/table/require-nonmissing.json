@@ -1,0 +1,511 @@
+{
+  "$corpus": 1,
+  "description": "`require_nonmissing`: a table whose columns named, or every one, have a value in every row, with the types, and the refusal of a missing value.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Labs",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "crp",
+              "type": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "crp",
+              "type": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "description": ""
+            }
+          ],
+          "open": true
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "a-named-column",
+      "description": "The column has a value in every row, and its type admits no missing value in the result.",
+      "op": "require_nonmissing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          4.2,
+          null,
+          "NaN",
+          18.5
+        ],
+        "age": [
+          41,
+          63,
+          null,
+          58
+        ],
+        "$order": [
+          "id",
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "id"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 4,
+            "id": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "crp": [
+              4.2,
+              null,
+              "NaN",
+              18.5
+            ],
+            "age": [
+              41,
+              63,
+              null,
+              58
+            ],
+            "$order": [
+              "id",
+              "crp",
+              "age"
+            ],
+            "$columns": {
+              "id": {
+                "kind": "integer"
+              },
+              "crp": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "age": {
+                "kind": "integer",
+                "allow_missing": true
+              }
+            }
+          },
+          "hash": "sha256:3f8861411368e7912beaf1faff16470995101045e899c118c3c2c13956aef170"
+        }
+      }
+    },
+    {
+      "id": "the-type-of-a-column-without-a-missing-value",
+      "description": "The type depends on the call alone. A NaN is a value.",
+      "op": "require_nonmissing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "crp": [
+          4.2,
+          "NaN"
+        ],
+        "age": [
+          41,
+          null
+        ],
+        "$order": [
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "crp"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "crp": [
+              4.2,
+              "NaN"
+            ],
+            "age": [
+              41,
+              null
+            ],
+            "$order": [
+              "crp",
+              "age"
+            ],
+            "$columns": {
+              "crp": {
+                "kind": "double"
+              },
+              "age": {
+                "kind": "integer",
+                "allow_missing": true
+              }
+            }
+          },
+          "hash": "sha256:cc1976934539c8788201974d11d30d48d1a3b3649a664103f2f1fee627e8f27e"
+        }
+      }
+    },
+    {
+      "id": "a-missing-value",
+      "description": "A missing value is refused with its column and its row.",
+      "op": "require_nonmissing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          4.2,
+          null,
+          "NaN",
+          18.5
+        ],
+        "age": [
+          41,
+          63,
+          null,
+          58
+        ],
+        "$order": [
+          "id",
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "crp"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "cells_missing",
+          "headline": "`crp` must have a value in every row, not a missing one in row 2.",
+          "expected": "a value in every row of `crp`",
+          "received": "1 missing value in 4 rows, in row 2",
+          "suggestions": [
+            "r8omit_missing(x, columns = \"crp\") leaves this row out"
+          ]
+        }
+      }
+    },
+    {
+      "id": "several-missing-values",
+      "description": "The message counts the missing values of the column and names the first row.",
+      "op": "require_nonmissing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 3,
+        "crp": [
+          4.2,
+          null,
+          null
+        ],
+        "$columns": {
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "cells_missing",
+          "headline": "`crp` must have a value in every row, not 2 missing ones, the first in row 2.",
+          "expected": "a value in every row of `crp`",
+          "received": "2 missing values in 3 rows, the first in row 2",
+          "suggestions": [
+            "r8omit_missing(x, columns = \"crp\") leaves these rows out"
+          ]
+        }
+      }
+    },
+    {
+      "id": "several-columns",
+      "description": "Every column with a missing value is named, each with its first row.",
+      "op": "require_nonmissing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "crp": [
+          4.2,
+          null,
+          null
+        ],
+        "age": [
+          null,
+          63,
+          58
+        ],
+        "$order": [
+          "id",
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "cells_missing",
+          "headline": "`crp` and `age` must have a value in every row, not missing ones.",
+          "expected": "a value in every row of `crp` and `age`",
+          "received": "in 3 rows: 2 missing values of `crp`, the first in row 2; 1 missing value of `age`, in row 1",
+          "suggestions": [
+            "r8omit_missing(x, columns = c(\"crp\", \"age\")) leaves these rows out"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-declared-column",
+      "description": "A table of a declared type keeps its type.",
+      "op": "require_nonmissing",
+      "type": "tab::Labs",
+      "input": {
+        "$length": 1,
+        "id": [
+          1
+        ],
+        "crp": [
+          4.2
+        ]
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Labs",
+          "document": {
+            "$length": 1,
+            "id": [
+              1
+            ],
+            "crp": [
+              4.2
+            ]
+          },
+          "hash": "sha256:141894cf48e83d4bb58485a0055f3c54a2935a5a1417d4854e54432f10611ca3"
+        }
+      }
+    },
+    {
+      "id": "a-table-without-rows",
+      "description": "A table without a row has no missing value.",
+      "op": "require_nonmissing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 0,
+        "crp": [],
+        "$columns": {
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 0,
+            "crp": [],
+            "$columns": {
+              "crp": {
+                "kind": "double"
+              }
+            }
+          },
+          "hash": "sha256:01e00f19a30f0fcb60cc63854441ed53d4a81459907f727352719817326ad8e5"
+        }
+      }
+    },
+    {
+      "id": "an-unknown-column",
+      "description": "A name that no column has is refused.",
+      "op": "require_nonmissing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          4.2,
+          null,
+          "NaN",
+          18.5
+        ],
+        "age": [
+          41,
+          63,
+          null,
+          58
+        ],
+        "$order": [
+          "id",
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "crp",
+          "zz"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown_column",
+          "headline": "`zz` is not a column of the table.",
+          "expected": "one of the columns `id`, `crp`, or `age`",
+          "received": "the text \"zz\", at element 2",
+          "suggestions": []
+        }
+      }
+    }
+  ]
+}

@@ -21,17 +21,19 @@ use std::borrow::Cow;
 pub struct PythonSyntax;
 
 /// The functions of a table that Python has as methods of `r8.Table`: `x.filter(t"n > 1")`.
-const METHODS: [&str; 16] = [
+const METHODS: [&str; 18] = [
     "R8::deduplicate",
     "R8::drop",
     "R8::filter",
     "R8::join",
     "R8::join_asof",
     "R8::join_overlap",
+    "R8::omit_missing",
     "R8::pairwise_cor",
     "R8::pivot",
     "R8::rename",
     "R8::rename_levels",
+    "R8::require_nonmissing",
     "R8::select",
     "R8::set",
     "R8::set_levels",

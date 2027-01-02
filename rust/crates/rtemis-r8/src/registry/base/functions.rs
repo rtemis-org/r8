@@ -494,7 +494,8 @@ fn given(name: &'static str, description: &'static str) -> Arg {
     bare(name).or_null().described(description)
 }
 
-/// `set`, `rename`, `set_levels`, `rename_levels`, `nan_to_missing`, and `clean_names`.
+/// `set`, `rename`, `set_levels`, `rename_levels`, `nan_to_missing`, `omit_missing`,
+/// `require_nonmissing`, and `clean_names`.
 fn columns(own: &mut Own) {
     let set = params(
         [
@@ -601,6 +602,40 @@ fn columns(own: &mut Own) {
         "nan_to_missing",
         "A table with a missing value for each `NaN` of the given columns.",
         nan_to_missing,
+        ResultRule::Declared,
+    );
+    let omit_missing = params(
+        [
+            table("x"),
+            typed("columns", distinct())
+                .or_null()
+                .described("The columns whose missing values leave out their rows, by name, each once; `NULL` takes every column.")
+                .columns_of("x"),
+        ],
+        [verbosity().described("0 signals no message; 1 the number of the rows left out.")],
+    );
+    put(
+        own,
+        "omit_missing",
+        "The rows of a table that have a value in each of the given columns.",
+        omit_missing,
+        ResultRule::Declared,
+    );
+    let require_nonmissing = params(
+        [
+            table("x"),
+            typed("columns", distinct())
+                .or_null()
+                .described("The columns that must have a value in every row, by name, each once; `NULL` takes every column.")
+                .columns_of("x"),
+        ],
+        [],
+    );
+    put(
+        own,
+        "require_nonmissing",
+        "A table whose given columns have a value in every row, where a missing one is refused.",
+        require_nonmissing,
         ResultRule::Declared,
     );
     let styles = [

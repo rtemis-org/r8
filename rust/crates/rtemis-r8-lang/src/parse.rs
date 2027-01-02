@@ -945,7 +945,10 @@ fn is_array_function(name: &str) -> bool {
 /// Whether `name` is a function of the dialect and one of a table: `nan_to_missing(crp)` in a
 /// calculation, and `nan_to_missing(labs, crp)` alone.
 fn is_of_both(name: &str) -> bool {
-    name == "nan_to_missing"
+    matches!(
+        name,
+        "nan_to_missing" | "omit_missing" | "require_nonmissing"
+    )
 }
 
 /// Whether `c` calls a function of the dialect.

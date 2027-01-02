@@ -25,16 +25,18 @@ pub type MadeTable = Result<(Table, Notes), Error>;
 
 /// The functions of tables that a step of a workflow can call: those that give a table from
 /// tables or from a file.
-pub const TABLE_FUNCTIONS: [&str; 14] = [
+pub const TABLE_FUNCTIONS: [&str; 16] = [
     "deduplicate",
     "drop",
     "filter",
     "join",
     "nan_to_missing",
+    "omit_missing",
     "pairwise_cor",
     "read_table",
     "rename",
     "rename_levels",
+    "require_nonmissing",
     "select",
     "set",
     "set_levels",
@@ -173,6 +175,10 @@ pub fn compute(name: &str, a: &dyn TableArguments) -> Option<MadeTable> {
             x().set_levels(column, levels.as_deref(), &settings(a))
         }
         "nan_to_missing" => x().nan_to_missing(a.strings_given("columns").as_deref(), &settings(a)),
+        "omit_missing" => x().omit_missing(a.strings_given("columns").as_deref(), &settings(a)),
+        "require_nonmissing" => {
+            x().require_nonmissing(a.strings_given("columns").as_deref(), &settings(a))
+        }
         "rename_levels" => {
             let column = a.string("column").unwrap_or_default();
             x().rename_levels(column, &a.strings("from"), &a.strings("to"), &settings(a))

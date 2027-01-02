@@ -222,6 +222,14 @@ fn a_function_of_both_is_a_call_and_an_operand() {
         tree("mean(nan_to_missing(crp))"),
         "<mean(nan_to_missing(crp))>"
     );
+    assert_eq!(
+        tree("labs |> omit_missing([crp, age])"),
+        "<labs> |> omit_missing([<crp>, <age>])"
+    );
+    assert_eq!(
+        tree("require_nonmissing(crp) * 2"),
+        "<require_nonmissing(crp) * 2>"
+    );
 }
 
 /// A typed function's call on columns is an operand of the dialect; alone, it

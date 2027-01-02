@@ -793,7 +793,8 @@ fn renamed_differs(x: &Table, ty: &QualifiedName, docs: &Snapshot, case: &Value)
 }
 
 /// What differs from the case's `expect` in the table that the core makes for `op`,
-/// levels of a column of `x` set or renamed, or its `NaN` made missing: the code, the
+/// levels of a column of `x` set or renamed, its `NaN` made missing, or its rows without a
+/// missing value: the code, the
 /// headline, and the suggestions of a refusal or of each message, and the type and the hash
 /// of the value.
 fn releveled_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
@@ -807,6 +808,8 @@ fn releveled_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Opti
     let made = match op {
         "set_levels" => x.set_levels(column, names("levels").as_deref(), &settings),
         "nan_to_missing" => x.nan_to_missing(names("columns").as_deref(), &settings),
+        "omit_missing" => x.omit_missing(names("columns").as_deref(), &settings),
+        "require_nonmissing" => x.require_nonmissing(names("columns").as_deref(), &settings),
         _ => {
             let [from, to] = ["from", "to"].map(|k| names(k).unwrap());
             x.rename_levels(column, &from, &to, &settings)
@@ -825,7 +828,7 @@ fn releveled_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Opti
                 .or_else(|| value_differs(&made, docs, expect))
         }
         // The case states the whole refusal of R, whose cells its binding words.
-        Err(why) if op == "nan_to_missing" => refused_differs(refused(why, options), expect),
+        Err(why) if !op.ends_with("_levels") => refused_differs(refused(why, options), expect),
         Err(why) => differs(record(why.diagnostic(&RSyntax)), &expect["refused"]),
     }
 }
@@ -989,7 +992,8 @@ fn run(
         "index" | "take" | "select" | "drop" | "sort" | "deduplicate" | "pairwise_cor" => {
             kept_differs(op, x, docs, case)
         }
-        "set_levels" | "rename_levels" | "nan_to_missing" => releveled_differs(op, x, docs, case),
+        "set_levels" | "rename_levels" | "nan_to_missing" | "omit_missing"
+        | "require_nonmissing" => releveled_differs(op, x, docs, case),
         "rows_at_extremes" | "rows_sampled" => positions_differ(op, x, case),
         "distributions" => distributions_differ(x, case),
         "canonical" => differs("json", canonical_access(v, ty, docs)),

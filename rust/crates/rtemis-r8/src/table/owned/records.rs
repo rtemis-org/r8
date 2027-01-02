@@ -87,6 +87,7 @@ impl Notes {
             self.levels_removed.as_ref().map(|l| l.record(s)),
             self.type_changed.as_ref().map(|t| t.record(s)),
             self.nan_made_missing.as_ref().map(|n| n.record(s)),
+            self.rows_omitted.as_ref().map(|r| r.record(s)),
             self.facts_dropped.record(s),
             self.text_marks.record(s),
             self.memory_share.as_ref().map(|m| m.record(s)),

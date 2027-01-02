@@ -56,6 +56,7 @@ mod memory_tests;
 mod names;
 mod nan_results;
 mod nan_to_missing;
+mod omit_missing;
 #[cfg(test)]
 mod omit_missing_tests;
 mod page;

@@ -509,7 +509,7 @@ impl Table {
     }
 
     /// The rows `rows` of every column, each of a row of the table.
-    fn rows_of(
+    pub(super) fn rows_of(
         &self,
         rows: Rows<'_>,
         call: ExtractCall,

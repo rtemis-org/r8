@@ -1,0 +1,1050 @@
+{
+  "$corpus": 1,
+  "description": "`omit_missing`: the rows without a missing value in the columns named, or in every column, with the types, the message, and each refusal.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Labs",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "crp",
+              "type": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "crp",
+              "type": {
+                "kind": "double",
+                "allow_missing": true
+              },
+              "description": ""
+            }
+          ],
+          "open": true
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "a-named-column",
+      "description": "The rows without a value in the column are left out, and the type of that column alone admits no missing value. A NaN is a value.",
+      "op": "omit_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          4.2,
+          null,
+          "NaN",
+          18.5
+        ],
+        "age": [
+          41,
+          63,
+          null,
+          58
+        ],
+        "$order": [
+          "id",
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "crp"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              3,
+              4
+            ],
+            "crp": [
+              4.2,
+              "NaN",
+              18.5
+            ],
+            "age": [
+              41,
+              null,
+              58
+            ],
+            "$order": [
+              "id",
+              "crp",
+              "age"
+            ],
+            "$columns": {
+              "id": {
+                "kind": "integer"
+              },
+              "crp": {
+                "kind": "double"
+              },
+              "age": {
+                "kind": "integer",
+                "allow_missing": true
+              }
+            }
+          },
+          "hash": "sha256:90a28836ffee6681407b810cd7f2ba16f77f92fbacdf42edd03a5c20b2fe8320"
+        },
+        "messages": [
+          {
+            "code": "rows_omitted",
+            "headline": "`r8omit_missing()` left out 1 of 4 rows: `crp` is missing in it.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "every-column",
+      "description": "Without a column, every column is taken, and the message counts the missing values of each.",
+      "op": "omit_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          4.2,
+          null,
+          "NaN",
+          18.5
+        ],
+        "age": [
+          41,
+          63,
+          null,
+          58
+        ],
+        "$order": [
+          "id",
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              4
+            ],
+            "crp": [
+              4.2,
+              18.5
+            ],
+            "age": [
+              41,
+              58
+            ],
+            "$order": [
+              "id",
+              "crp",
+              "age"
+            ],
+            "$columns": {
+              "id": {
+                "kind": "integer"
+              },
+              "crp": {
+                "kind": "double"
+              },
+              "age": {
+                "kind": "integer"
+              }
+            }
+          },
+          "hash": "sha256:996902c3cc25a18e106c809e7ccd64afe1b65f5ae59a77d0d13b89775eee0bd1"
+        },
+        "messages": [
+          {
+            "code": "rows_omitted",
+            "headline": "`r8omit_missing()` left out 2 of 4 rows: `crp` is missing in 1 of them and `age` in 1.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "the-columns-in-the-order-of-the-call",
+      "description": "The message names the columns in the order of the call, and the result has the order of the table.",
+      "op": "omit_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          4.2,
+          null,
+          "NaN",
+          18.5
+        ],
+        "age": [
+          41,
+          63,
+          null,
+          58
+        ],
+        "$order": [
+          "id",
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "age",
+          "crp"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              4
+            ],
+            "crp": [
+              4.2,
+              18.5
+            ],
+            "age": [
+              41,
+              58
+            ],
+            "$order": [
+              "id",
+              "crp",
+              "age"
+            ],
+            "$columns": {
+              "id": {
+                "kind": "integer"
+              },
+              "crp": {
+                "kind": "double"
+              },
+              "age": {
+                "kind": "integer"
+              }
+            }
+          },
+          "hash": "sha256:996902c3cc25a18e106c809e7ccd64afe1b65f5ae59a77d0d13b89775eee0bd1"
+        },
+        "messages": [
+          {
+            "code": "rows_omitted",
+            "headline": "`r8omit_missing()` left out 2 of 4 rows: `age` is missing in 1 of them and `crp` in 1.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "one-row-missing-in-two-columns",
+      "description": "One row without a value in two columns is left out once.",
+      "op": "omit_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "crp": [
+          null,
+          1.5
+        ],
+        "age": [
+          null,
+          41
+        ],
+        "$order": [
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "crp": [
+              1.5
+            ],
+            "age": [
+              41
+            ],
+            "$order": [
+              "crp",
+              "age"
+            ],
+            "$columns": {
+              "crp": {
+                "kind": "double"
+              },
+              "age": {
+                "kind": "integer"
+              }
+            }
+          },
+          "hash": "sha256:8ba76e864d5be7e857ed01203ae746085b4de3b090e8c60686e94ff95a9ce217"
+        },
+        "messages": [
+          {
+            "code": "rows_omitted",
+            "headline": "`r8omit_missing()` left out 1 of 2 rows: `crp` and `age` are missing in it.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "every-kind-of-cell",
+      "description": "Each kind of column has one missing cell, each in a row of its own. An empty string is a value.",
+      "op": "omit_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 9,
+        "flag": [
+          null,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "n": [
+          3,
+          null,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "x": [
+          1.5,
+          1.5,
+          null,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5
+        ],
+        "s": [
+          "",
+          "",
+          "",
+          null,
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "day": [
+          "2024-03-01",
+          "2024-03-01",
+          "2024-03-01",
+          "2024-03-01",
+          null,
+          "2024-03-01",
+          "2024-03-01",
+          "2024-03-01",
+          "2024-03-01"
+        ],
+        "at": [
+          "2024-03-01T10:00:00.000000Z",
+          "2024-03-01T10:00:00.000000Z",
+          "2024-03-01T10:00:00.000000Z",
+          "2024-03-01T10:00:00.000000Z",
+          "2024-03-01T10:00:00.000000Z",
+          null,
+          "2024-03-01T10:00:00.000000Z",
+          "2024-03-01T10:00:00.000000Z",
+          "2024-03-01T10:00:00.000000Z"
+        ],
+        "clock": [
+          "2024-03-01T10:00:00.000000",
+          "2024-03-01T10:00:00.000000",
+          "2024-03-01T10:00:00.000000",
+          "2024-03-01T10:00:00.000000",
+          "2024-03-01T10:00:00.000000",
+          "2024-03-01T10:00:00.000000",
+          null,
+          "2024-03-01T10:00:00.000000",
+          "2024-03-01T10:00:00.000000"
+        ],
+        "arm": [
+          "b",
+          "b",
+          "b",
+          "b",
+          "b",
+          "b",
+          "b",
+          null,
+          "b"
+        ],
+        "$order": [
+          "flag",
+          "n",
+          "x",
+          "s",
+          "day",
+          "at",
+          "clock",
+          "arm"
+        ],
+        "$columns": {
+          "flag": {
+            "kind": "logical",
+            "allow_missing": true
+          },
+          "n": {
+            "kind": "integer",
+            "allow_missing": true
+          },
+          "x": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "s": {
+            "kind": "character",
+            "allow_missing": true
+          },
+          "day": {
+            "kind": "date",
+            "allow_missing": true
+          },
+          "at": {
+            "kind": "posixct",
+            "zone": "UTC",
+            "allow_missing": true
+          },
+          "clock": {
+            "kind": "civil_datetime",
+            "allow_missing": true
+          },
+          "arm": {
+            "kind": "factor",
+            "levels": [
+              "a",
+              "b"
+            ],
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "flag": [
+              true
+            ],
+            "n": [
+              3
+            ],
+            "x": [
+              1.5
+            ],
+            "s": [
+              ""
+            ],
+            "day": [
+              "2024-03-01"
+            ],
+            "at": [
+              "2024-03-01T10:00:00.000000Z"
+            ],
+            "clock": [
+              "2024-03-01T10:00:00.000000"
+            ],
+            "arm": [
+              "b"
+            ],
+            "$order": [
+              "flag",
+              "n",
+              "x",
+              "s",
+              "day",
+              "at",
+              "clock",
+              "arm"
+            ],
+            "$columns": {
+              "flag": {
+                "kind": "logical"
+              },
+              "n": {
+                "kind": "integer"
+              },
+              "x": {
+                "kind": "double"
+              },
+              "s": {
+                "kind": "character"
+              },
+              "day": {
+                "kind": "date"
+              },
+              "at": {
+                "kind": "posixct",
+                "zone": "UTC"
+              },
+              "clock": {
+                "kind": "civil_datetime"
+              },
+              "arm": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ]
+              }
+            }
+          },
+          "hash": "sha256:b13f94aaa54ea345d209ff6a9f7c860120fbb210e69f5bb11116684dbf198b56"
+        },
+        "messages": [
+          {
+            "code": "rows_omitted",
+            "headline": "`r8omit_missing()` left out 8 of 9 rows: `flag` is missing in 1 of them, `n` in 1, `x` in 1, `s` in 1, `day` in 1, and each of 3 other columns in 1 or more.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-missing-value",
+      "description": "The type depends on the call alone: a column without a missing value admits none after the call, every row stays, and no message comes.",
+      "op": "omit_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "age": [
+          41,
+          63
+        ],
+        "$columns": {
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "age"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "age": [
+              41,
+              63
+            ],
+            "$columns": {
+              "age": {
+                "kind": "integer"
+              }
+            }
+          },
+          "hash": "sha256:fdc06496eb9fb82bc206a0d38990e16e3de569105ab11dc3832f40c773418937"
+        }
+      }
+    },
+    {
+      "id": "no-row-left",
+      "description": "Every row has a missing value: the result has the columns, their types, and no row.",
+      "op": "omit_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 2,
+        "crp": [
+          null,
+          null
+        ],
+        "s": [
+          "a",
+          "b"
+        ],
+        "$order": [
+          "crp",
+          "s"
+        ],
+        "$columns": {
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "s": {
+            "kind": "character"
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "crp"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 0,
+            "crp": [],
+            "s": [],
+            "$order": [
+              "crp",
+              "s"
+            ],
+            "$columns": {
+              "crp": {
+                "kind": "double"
+              },
+              "s": {
+                "kind": "character"
+              }
+            }
+          },
+          "hash": "sha256:d08968ec1bde8bb54bd04c58b9c966e4a16802b3a2beda4fd609f48627250d0e"
+        },
+        "messages": [
+          {
+            "code": "rows_omitted",
+            "headline": "`r8omit_missing()` left out 2 of 2 rows: `crp` is missing in them.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-unique-column-with-its-facts",
+      "description": "The column keeps its unit, its description, and its mark.",
+      "op": "omit_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "score": [
+          1.5,
+          null,
+          2.5,
+          null
+        ],
+        "$columns": {
+          "score": {
+            "kind": "double",
+            "allow_missing": true
+          }
+        },
+        "$facts": {
+          "score": {
+            "unit": "mg",
+            "description": "The score.",
+            "unique": true
+          }
+        }
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "score": [
+              1.5,
+              2.5
+            ],
+            "$columns": {
+              "score": {
+                "kind": "double"
+              }
+            },
+            "$facts": {
+              "score": {
+                "unit": "mg",
+                "description": "The score.",
+                "unique": true
+              }
+            }
+          },
+          "hash": "sha256:ad8d9c869afb81f55295a979904d1a62e21117d2fa68ad9cd9cca947f49ce8ab"
+        },
+        "messages": [
+          {
+            "code": "rows_omitted",
+            "headline": "`r8omit_missing()` left out 2 of 4 rows: `score` is missing in them.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-declared-column",
+      "description": "A table of a declared type keeps its type, which declares that the column admits missing values.",
+      "op": "omit_missing",
+      "type": "tab::Labs",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "crp": [
+          null,
+          4.2
+        ]
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Labs",
+          "document": {
+            "$length": 1,
+            "id": [
+              2
+            ],
+            "crp": [
+              4.2
+            ]
+          },
+          "hash": "sha256:8783850371d20521dcd295f695a0af3a716e7b138427c119201e15adbc1fc350"
+        },
+        "messages": [
+          {
+            "code": "rows_omitted",
+            "headline": "`r8omit_missing()` left out 1 of 2 rows: `crp` is missing in it.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-column-beside-the-declared-ones",
+      "description": "A column that the type of the table does not declare admits no missing value in the result, which has the type of the table.",
+      "op": "omit_missing",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "crp": [
+          null,
+          4.2
+        ],
+        "age": [
+          41,
+          63
+        ],
+        "$order": [
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "syntax": "R"
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 1,
+            "crp": [
+              4.2
+            ],
+            "age": [
+              63
+            ],
+            "$order": [
+              "crp",
+              "age"
+            ],
+            "$columns": {
+              "age": {
+                "kind": "integer"
+              }
+            }
+          },
+          "hash": "sha256:a182815a31e459e381c50adce9679627090617473574bf4d6c218ce84629c952"
+        },
+        "messages": [
+          {
+            "code": "rows_omitted",
+            "headline": "`r8omit_missing()` left out 1 of 2 rows: `crp` is missing in it.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-unknown-column",
+      "description": "A name that no column has is refused.",
+      "op": "omit_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          4.2,
+          null,
+          "NaN",
+          18.5
+        ],
+        "age": [
+          41,
+          63,
+          null,
+          58
+        ],
+        "$order": [
+          "id",
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "crp",
+          "zz"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown_column",
+          "headline": "`zz` is not a column of the table.",
+          "expected": "one of the columns `id`, `crp`, or `age`",
+          "received": "the text \"zz\", at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "a-repeated-column",
+      "description": "A name given twice is refused.",
+      "op": "omit_missing",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 4,
+        "id": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          4.2,
+          null,
+          "NaN",
+          18.5
+        ],
+        "age": [
+          41,
+          63,
+          null,
+          58
+        ],
+        "$order": [
+          "id",
+          "crp",
+          "age"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "crp": {
+            "kind": "double",
+            "allow_missing": true
+          },
+          "age": {
+            "kind": "integer",
+            "allow_missing": true
+          }
+        }
+      },
+      "options": {
+        "columns": [
+          "crp",
+          "crp"
+        ],
+        "syntax": "R"
+      },
+      "expect": {
+        "refused": {
+          "code": "index_repeated",
+          "headline": "`columns` asks for column `crp` twice.",
+          "expected": "each column once",
+          "received": "the text \"crp\", at element 2",
+          "suggestions": []
+        }
+      }
+    }
+  ]
+}

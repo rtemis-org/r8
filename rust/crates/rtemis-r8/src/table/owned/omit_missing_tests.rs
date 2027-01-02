@@ -193,3 +193,38 @@ fn an_aggregate_of_the_values_without_the_missing_ones_skips_them() {
         }
     }
 }
+
+/// The rows that `omit_missing()` keeps are those of a filter by `!is_missing()` of each
+/// column, and each of its columns passes `require_nonmissing()`.
+#[test]
+fn the_rows_without_a_missing_value_are_those_of_a_filter() {
+    let settings = Settings::default();
+    for (n, share, seed) in [(0, 3, 1), (1, 9, 2), (57, 0, 3), (400, 1, 4), (400, 10, 5)] {
+        let whole = table(&columns(n, share, seed));
+        let halves = [whole.clone(), whole.slice(n / 3..n)];
+        let coded = whole.to_codes().expect("the codes");
+        for x in halves.iter().chain([&coded]) {
+            for of in [&["x"][..], &["s", "b"], &["t", "d", "n"], &[]] {
+                let every: Vec<&str> = x.names().iter().collect();
+                let asked = (!of.is_empty()).then_some(of);
+                let read = asked.unwrap_or(&every);
+                let tests: Vec<String> = read.iter().map(|c| format!("!is_missing({c})")).collect();
+                let rule =
+                    parse(&tests.join(" && "), ExprPlace::Filter, &NoSession).expect("a rule");
+                let (kept, _) = x.filter(&rule, &settings).expect("the rows");
+                let (made, notes) = x.omit_missing(asked, &settings).expect("the rows");
+                assert_eq!(made.rows(), kept.rows());
+                assert_eq!(notes.rows_omitted.is_some(), made.rows() < x.rows());
+                for (a, b) in made.columns().iter().zip(kept.columns()) {
+                    assert_eq!(shown(a), shown(b));
+                }
+                let required = made.require_nonmissing(asked, &settings);
+                assert_eq!(required.expect("the table").0.rows(), made.rows());
+                assert_eq!(
+                    x.require_nonmissing(asked, &settings).is_ok(),
+                    made.rows() == x.rows()
+                );
+            }
+        }
+    }
+}

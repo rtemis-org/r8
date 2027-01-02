@@ -669,6 +669,7 @@ pub static ENTRIES: &[Entry] = &[
     record("entry_problems", Argument, Severity::Error),
     record("selection_problems", Argument, Severity::Error),
     record("expression_no_value", Value, Severity::Error),
+    record("cells_missing", Value, Severity::Error),
     record("bind_type", Value, Severity::Error),
     record("bind_columns", Value, Severity::Error),
     record("bind_column", Value, Severity::Error),
@@ -833,6 +834,8 @@ pub static ENTRIES: &[Entry] = &[
     record("calls_in_host_repeated", Cost, Severity::Info),
     record("memory_share", Cost, Severity::Info),
     record("memory_share_repeated", Cost, Severity::Info),
+    record("rows_omitted", MISSING_VALUES, Severity::Info),
+    record("rows_omitted_repeated", MISSING_VALUES, Severity::Info),
     record("join_endpoints_missing", MISSING_VALUES, Severity::Info),
     record(
         "join_endpoints_missing_repeated",

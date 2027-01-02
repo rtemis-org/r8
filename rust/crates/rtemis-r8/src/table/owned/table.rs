@@ -337,6 +337,16 @@ impl Table {
         }
     }
 
+    /// The table with the metadata `metadata`, whose types hold for the cells and whose
+    /// rules are those of its own.
+    pub(super) fn with_metadata(self, metadata: TableMetadata) -> Table {
+        debug_assert_eq!(metadata.len(), self.columns.len());
+        Table {
+            metadata: Arc::new(metadata),
+            ..self
+        }
+    }
+
     /// The table with each column of texts in codes (`TextColumn::to_codes()`), for
     /// the tests of an operation over both storages.
     #[doc(hidden)]

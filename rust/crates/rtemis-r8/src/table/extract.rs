@@ -38,6 +38,8 @@ pub enum ExtractCall {
     Sort,
     /// The first row of each combination of cells.
     Deduplicate,
+    /// `r8omit_missing()`.
+    OmitMissing,
     /// A semi and an anti join, `r8join()`.
     Join,
     /// A read of a file of R8, `r8read()`.
@@ -62,8 +64,8 @@ pub enum Rows<'a> {
 impl ExtractCall {
     /// The qualified name of the call's function: `base::[` for an index, R's
     /// name of its operator, and `R8::select`, `R8::drop`, `R8::filter`,
-    /// `R8::sort`, `R8::deduplicate`, `R8::join`, `R8::read`, and
-    /// `R8::read_table`.
+    /// `R8::sort`, `R8::deduplicate`, `R8::omit_missing`, `R8::join`,
+    /// `R8::read`, and `R8::read_table`.
     pub fn function(self) -> &'static str {
         match self {
             ExtractCall::Index => "base::[",
@@ -72,6 +74,7 @@ impl ExtractCall {
             ExtractCall::Filter => "R8::filter",
             ExtractCall::Sort => "R8::sort",
             ExtractCall::Deduplicate => "R8::deduplicate",
+            ExtractCall::OmitMissing => super::omit_missing::OMIT,
             ExtractCall::Join => "R8::join",
             ExtractCall::Read => "R8::read",
             ExtractCall::ReadTable => "R8::read_table",
