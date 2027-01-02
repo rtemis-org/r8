@@ -2763,7 +2763,7 @@ The rule named `low` in `rules` has the ID `LOW`. [rule_named_with_id]
 ## rule_with_when (error)
 class: r8_error_rule_with_when r8_type_error r8_error error condition
 kind: type
-The rule before `!` must have no `when`. [rule_with_when]
+The rule after `!` must have no `when`. [rule_with_when]
     Expected: a rule without `when`
     Received: a rule
   Suggestion: write the condition of `when` in the rule itself, as in `rule(!(sex == "f") || age >= 18)`, which requires `age >= 18` where `sex == "f"`
