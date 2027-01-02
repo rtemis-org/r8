@@ -251,6 +251,12 @@ pub fn by_asked(asked: &str) -> Option<Vec<String>> {
     by.is_array().then(|| texts(by))
 }
 
+/// `{"columns": [name, ...]} -> columns`: the columns that a call takes, `None` for every one.
+pub fn columns_given_asked(asked: &str) -> Option<Vec<String>> {
+    let columns = &members(asked)["columns"];
+    columns.is_array().then(|| texts(columns))
+}
+
 /// `{"columns": [name, ...], "coefficient": name, "skip_missing": flag} -> pairs`, by
 /// Pearson and with every row where the call states no other.
 pub fn pairs_asked(asked: &str) -> PairsAsked {

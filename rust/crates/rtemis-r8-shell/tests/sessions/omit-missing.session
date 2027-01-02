@@ -191,8 +191,11 @@ r8> assert labs { n_nonmissing(crp) == n() }
     assert labs { n_nonmissing(crp) == n() }
                   ^^^^^^^^^^^^^^^^^^^^^^^^
     Received: `n_nonmissing(crp) == n()` is false: `n_nonmissing(crp)` is 7 and `n()` is 8
-r8> omit_missing(labs, crp)
-`labs` must be given to a function that takes a table. [statement_unsupported]
-    omit_missing(labs, crp)
-                 ^^^^
-  Suggestion: write it as in `labs |> summarize({n: n()})`
+r8> omit_missing(labs, crp) |> select([id, crp])
+r8> kept = labs |> omit_missing()
+r8> kept |> inspect(head = 1)
+r8> labs |> omit_missing([crp, age], verbosity = 0) |> summarize({n: n()})
+r8> omit_missing(labs, crpp)
+r8> require_nonmissing(labs, id) |> select(id) |> inspect(head = 1)
+r8> labs |> require_nonmissing()
+r8> labs |> require_nonmissing(crp)

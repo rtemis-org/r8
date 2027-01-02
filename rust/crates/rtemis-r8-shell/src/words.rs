@@ -245,7 +245,7 @@ pub(crate) struct Group {
 }
 
 /// The words, in the order in which the index lists them.
-pub(crate) const GROUPS: [Group; 4] = [
+pub(crate) const GROUPS: [Group; 3] = [
     Group {
         heading: "Functions of many rows",
         all: "One value of all rows, or of those of each group of `by`.",
@@ -255,12 +255,6 @@ pub(crate) const GROUPS: [Group; 4] = [
              `skip_missing = @flag` takes `true` or `false` from the session's value `flag`.",
         ),
         words: &OF_MANY_ROWS,
-    },
-    Group {
-        heading: "Functions inside a function of many rows",
-        all: "The values of a column that the function around it reads.",
-        missing: None,
-        words: &[OMIT_MISSING],
     },
     Group {
         heading: "Functions of each row",
@@ -289,16 +283,6 @@ pub(crate) fn word_of(name: &str) -> Option<(&'static Group, &'static Word)> {
     let mut words = (GROUPS.iter()).flat_map(|g| g.words.iter().map(move |w| (g, w)));
     words.find(|(_, w)| w.name == name)
 }
-
-const OMIT_MISSING: Word = word(
-    "omit_missing",
-    "the values without the missing ones",
-    "labs |> summarize({mean_crp: mean(omit_missing(crp))}, by = site)",
-)
-.note("It also gives an array without its missing items: `omit_missing([4, missing])` is `[4]`.")
-.missing("It leaves out every missing value. `NaN` is a number and stays.")
-.arguments(&VALUES)
-.result(AS_X);
 
 const OF_MANY_ROWS: [Word; 18] = [
     word(
@@ -459,7 +443,7 @@ const OF_MANY_ROWS: [Word; 18] = [
     .result(AS_X),
 ];
 
-const OF_EACH_ROW: [Word; 52] = [
+const OF_EACH_ROW: [Word; 51] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -912,14 +896,6 @@ const OF_EACH_ROW: [Word; 52] = [
     .arguments(&NUMBER)
     .result("`logical`"),
     word(
-        "require_nonmissing",
-        "the value, which must not be missing",
-        "labs |> set({north: require_nonmissing(site) == \"north\"})",
-    )
-    .missing("A missing value is an error that names its row.")
-    .arguments(&VALUES)
-    .result(AS_X),
-    word(
         "is_nan",
         "whether the number is `NaN`, such as infinity minus infinity",
         "labs |> filter(!is_nan(crp))",
@@ -1009,7 +985,8 @@ mod tests {
         let functions = Operator::ALL.iter();
         let functions = functions.filter_map(|op| r8_spelling(*op, Form::Function));
         // The help of the function of a table holds that of the calculation.
-        let functions = functions.filter(|f| *f != "nan_to_missing");
+        let of_both = ["nan_to_missing", "omit_missing", "require_nonmissing"];
+        let functions = functions.filter(|f| !of_both.contains(f));
         let mut functions: Vec<_> = functions.chain(["each"]).collect();
         let mut stated: Vec<_> = words().map(|w| w.name).chain(OTHER).collect();
         functions.sort_unstable();
@@ -1135,7 +1112,6 @@ min 3 first_visit date 2026-01-15 2026-01-12 2026-01-13
 max 3 last_visit date 2026-01-20 2026-01-19 2026-01-21
 first 3 crp double 27.1 4.2 18.5
 last 3 crp double 6 33.4 12.7
-omit_missing 3 mean_crp double 16.55 18.8 13.66667
 is_missing 7 age integer 41 63 70 missing 66 35 52
 pmin 8 at_most_20 double 4.2 18.5 missing 20 9.8 20 6 12.7
 pmax 8 at_least_5 double 5 18.5 missing 27.1 9.8 33.4 6 12.7
@@ -1186,7 +1162,6 @@ concat 8 key string "north-p01" "south-p02" "north-p03" "east-p04" "south-p05" .
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
 as_double 8 age_double double 41 63 58 70 missing 66 35 52
 is_finite 7 age integer 41 63 70 missing 66 35 52
-require_nonmissing 8 north logical true false true false false true false false
 is_nan 8 age integer 41 63 58 70 missing 66 35 52
 each 1 age_mean double 55
 "#;
@@ -1219,7 +1194,7 @@ each 1 age_mean double 55
             ("seen", "POSIXct"),
             ("clock", "civil_datetime"),
         ];
-        for word in words().filter(|w| ![EACH, OMIT_MISSING].contains(w)) {
+        for word in words().filter(|w| **w != EACH) {
             let text = match word.name {
                 "parse_double" => "1.5",
                 "parse_date" => "2026-01-31",
@@ -1251,13 +1226,8 @@ each 1 age_mean double 55
                     } else {
                         column
                     };
-                    // A missing value, which it refuses, stands in two rows.
-                    let rows = match word.name {
-                        "require_nonmissing" => "filter(!is_missing(crp + age)) |> ",
-                        _ => "",
-                    };
                     let given = printed(&format!(
-                        "labs |> {rows}set({{flag: crp > 10, whole: trunc(crp), site: {text:?}, \
+                        "labs |> set({{flag: crp > 10, whole: trunc(crp), site: {text:?}, \
                          seen: with_time_zone(parse_instant(\"2026-01-31 10:00Z\"), \"Europe/Oslo\"), \
                          clock: parse_civil_datetime(\"2026-01-31 10:00\")}}) |> \
                          set({{v: {}({argument}{others})}}) |> select(v) |> inspect(head = 1)",

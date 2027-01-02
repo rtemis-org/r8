@@ -259,7 +259,8 @@ impl Session {
         Some(read.and_then(|e| self.expression(&e, run)))
     }
 
-    /// The expression of `c`, a call of `nan_to_missing()` over an array or a single value;
+    /// The expression of `c`, a call of a function such as `omit_missing()` over an array or a single
+    /// value;
     /// `None` for every other call, such as one over a table.
     pub(crate) fn of_a_value<'c>(&self, c: &'c Call) -> Option<&'c ParsedExpr> {
         let [x] = c.arguments() else { return None };

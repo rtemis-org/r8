@@ -622,6 +622,30 @@ mod exports {
         with(|h, send| send(h.deduplicate(&asked, table)));
     }
 
+    /// Keeps the rows of the table `table` without a missing cell, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_omit_missing(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.omit_missing(&asked, table)));
+    }
+
+    /// Keeps the table `table`, whose columns must have no missing cell, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_require_nonmissing(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.require_nonmissing(&asked, table)));
+    }
+
     /// Keeps the table of the correlations of columns of the table `table`, and sends its number.
     ///
     /// # Safety

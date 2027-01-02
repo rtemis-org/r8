@@ -1147,12 +1147,12 @@ mod tests {
                 "remove(",
                 "rename(",
                 "rename_levels(",
+                "require_nonmissing(",
                 "rule(",
                 "range(",
                 "rank(",
                 "replace(",
                 "replace_matches(",
-                "require_nonmissing(",
                 "round("
             ]
         );

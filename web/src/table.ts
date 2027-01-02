@@ -71,6 +71,7 @@ export type Asks = {
       | "apply_recipe"
       | "deduplicate"
       | "filter"
+      | "omit_missing"
       | "pairwise_cor"
       | "sort"
       | "set"
@@ -78,6 +79,7 @@ export type Asks = {
       | "drop"
       | "relevel"
       | "rename"
+      | "require_nonmissing"
       | "rows_at_extremes"
       | "sample"
       | "unpivot"
@@ -180,6 +182,24 @@ export class Table {
    */
   deduplicate({ by }: { by?: string[] } = {}): Promise<Table> {
     return this.#asks.make("deduplicate", { by }, this);
+  }
+
+  /**
+   * The rows that have a value in each of the columns `columns`, or in every column without
+   * them, in the order of the table. Such a column then holds no missing cell, unless the
+   * table's type declares that it can. A `NaN` is a number and stays. A message of the result
+   * states the number of the rows left out.
+   */
+  omitMissing(columns?: string[]): Promise<Table> {
+    return this.#asks.make("omit_missing", { columns }, this);
+  }
+
+  /**
+   * The table, whose columns `columns`, or every column without them, must have a value in every
+   * row. A missing cell is an error that names its column and its row.
+   */
+  requireNonmissing(columns?: string[]): Promise<Table> {
+    return this.#asks.make("require_nonmissing", { columns }, this);
   }
 
   /**

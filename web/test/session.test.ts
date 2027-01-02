@@ -501,6 +501,7 @@ for (const name of names) {
             both: (await bound.page(all, all)).columns.map((c) => c.cells),
             once: (await once.page(all, all)).columns.map((c) => c.cells),
             every: (await bound.deduplicate()).rowCount,
+            omitted: (await (await bound.omitMissing(["id"])).requireNonmissing()).rowCount,
             sampled: (await sampled.page(all, all)).columns.map((c) => c.cells),
             again_sampled: (await (await labs.sample(2, { seed: sampled.seed })).page(all, all)).columns.map(
               (c) => c.cells,
@@ -533,6 +534,7 @@ for (const name of names) {
         assert.equal(crps.subgroup?.counts.length, crps.bins.length);
         // The first row of each id, and then of each row that is equal in every column.
         assert.deepEqual([before.once[0], before.every], [["b", "c"], 3]);
+        assert.equal(before.omitted, 3);
         assert.deepEqual(before.pairs.map((cells) => cells?.[0]), ["crp", "twice", "1", "2"]);
         assert.match(before.hash, /^sha256:[0-9a-f]{64}$/);
         assert.match(got.refused[0] ?? "", /^`to` holds another number of names than the 1 column/);

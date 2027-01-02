@@ -215,7 +215,7 @@ pub(crate) const CALCS: &str = "calcs";
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 36] = [
+pub(crate) const FUNCTIONS: [&str; 38] = [
     DIRECTORY,
     FILE,
     CALCS,
@@ -237,12 +237,14 @@ pub(crate) const FUNCTIONS: [&str; 36] = [
     "join",
     MAP,
     "nan_to_missing",
+    "omit_missing",
     "pairwise_cor",
     "read",
     "read_table",
     REMOVE,
     "rename",
     "rename_levels",
+    "require_nonmissing",
     RULE,
     "select",
     "set",
@@ -255,11 +257,12 @@ pub(crate) const FUNCTIONS: [&str; 36] = [
 ];
 
 /// The functions whose table has the rows of `x`.
-const KEEP_ROWS: [&str; 8] = [
+const KEEP_ROWS: [&str; 9] = [
     "drop",
     "nan_to_missing",
     "rename",
     "rename_levels",
+    "require_nonmissing",
     "select",
     "set",
     "set_levels",

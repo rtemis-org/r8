@@ -78,7 +78,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 36] = [
+const HELP: [About; 38] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -231,6 +231,36 @@ const HELP: [About; 36] = [
         &[
             "labs |> nan_to_missing()",
             "labs |> set({log_crp: nan_to_missing(log(crp - 10))})",
+        ],
+    ),
+    about(
+        "omit_missing",
+        "keeps the rows without a missing value",
+        ["omit_missing(labs, crp)", "labs |> omit_missing([crp, age])"],
+        "A table of the rows that have a value in each of these columns, in their order. Such a column can then hold no missing value, unless the table's type says that it can. `NaN` is a number and stays. A message counts the rows that are left out.",
+    )
+    .more(
+        "Without a column, it takes every column. In a calculation, it leaves out the missing values that the function around it reads, and of an array the missing items:",
+        &[
+            "labs |> omit_missing()",
+            "labs |> summarize({mean_crp: mean(omit_missing(crp))}, by = site)",
+            "omit_missing([4, missing])",
+        ],
+    ),
+    about(
+        "require_nonmissing",
+        "gives the table, which must have no missing value",
+        [
+            "require_nonmissing(labs, id)",
+            "labs |> require_nonmissing([id, visit])",
+        ],
+        "The same table. These columns can then hold no missing value, unless the table's type says that they can. A missing value is an error that names its column and its row.",
+    )
+    .more(
+        "Without a column, it takes every column. In a calculation, it gives the value, which must not be missing:",
+        &[
+            "labs |> select([id, site]) |> require_nonmissing()",
+            "labs |> set({north: require_nonmissing(site) == \"north\"})",
         ],
     ),
     about(
@@ -717,6 +747,8 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("n_nonmissing", "count"),
     ("omit_missing", "require_nonmissing"),
     ("omit_missing", "n_nonmissing"),
+    ("omit_missing", "filter"),
+    ("nan_to_missing", "omit_missing"),
     ("require_nonmissing", "is_missing"),
     ("is_missing", "??"),
     ("round", "floor"),
@@ -1606,6 +1638,7 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
         (crate::call::DISTRIBUTION, "columns") => "every column is counted, each in one line",
         ("deduplicate", "by") => "every column is compared",
         ("nan_to_missing", "columns") => "every column of doubles is taken",
+        ("omit_missing" | "require_nonmissing", "columns") => "every column is taken",
         ("sort", "descending") => "every column is ordered from low to high",
         ("set", "values") => "no column is added",
         ("set", "types" | "unit" | "description" | "of" | "sensitive" | "unique") => {
@@ -1701,6 +1734,8 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("sort", "descending") => "the columns of `by` to order from high to low",
         ("deduplicate", "by") => "the columns to compare",
         ("nan_to_missing", "columns") => "the columns whose NaN become missing",
+        ("omit_missing", "columns") => "the columns whose missing values leave out a row",
+        ("require_nonmissing", "columns") => "the columns that must have no missing value",
         ("pairwise_cor", "columns") => "the columns of numbers to correlate",
         ("pairwise_cor", "coefficient") => {
             "`\"pearson\"` for the correlation of the values, `\"spearman\"` for that of their ranks"

@@ -31,11 +31,11 @@ use rtemis_r8_shell::document::typed::{
     ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, DistributionsAsked, ExtremesAsked,
     LevelsChange, NamesAsked, OrderAsked, PairsAsked, RelevelAsked, RowsRefused, SampleAsked,
     SetAsked, UnpivotAsked, WriteAsked, arrays_json, binding_json, by_asked, cells_asked,
-    columns_asked, condition_asked, condition_text_json, distributions_asked, distributions_json,
-    extremes_asked, file_asked, hash_json, names_asked, new_names_asked, order_asked, pairs_asked,
-    recipe_asked, recipe_calls_json, recipe_json, recipe_names_asked, refusal_json, relevel_asked,
-    sample_asked, set_asked, table_columns_json, table_json, unpivot_asked, unread_columns_json,
-    write_asked, written_json,
+    columns_asked, columns_given_asked, condition_asked, condition_text_json, distributions_asked,
+    distributions_json, extremes_asked, file_asked, hash_json, names_asked, new_names_asked,
+    order_asked, pairs_asked, recipe_asked, recipe_calls_json, recipe_json, recipe_names_asked,
+    refusal_json, relevel_asked, sample_asked, set_asked, table_columns_json, table_json,
+    unpivot_asked, unread_columns_json, write_asked, written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
 use rtemis_r8_shell::{
@@ -969,6 +969,28 @@ impl Host {
     /// `(columns, number) -> document`: the first of the rows that are equal by the columns.
     pub fn deduplicate(&mut self, asked: &str, number: usize) -> String {
         self.keep_of(number, |x| x.deduplicate(by_asked(asked).as_deref()))
+    }
+
+    /// `(columns, number) -> document`: the rows without a missing cell in the columns.
+    pub fn omit_missing(&mut self, asked: &str, number: usize) -> String {
+        let columns = columns_given_asked(asked);
+        let columns = columns.as_deref().map(strs);
+        self.keep_of(number, |x| {
+            let of = x.whole_table()?;
+            let (made, notes) = of.omit_missing(columns.as_deref(), &Settings::default())?;
+            Ok((Held::whole(made), notes))
+        })
+    }
+
+    /// `(columns, number) -> document`: the table whose columns must have no missing cell.
+    pub fn require_nonmissing(&mut self, asked: &str, number: usize) -> String {
+        let columns = columns_given_asked(asked);
+        let columns = columns.as_deref().map(strs);
+        self.keep_of(number, |x| {
+            let of = x.whole_table()?;
+            let (made, notes) = of.require_nonmissing(columns.as_deref(), &Settings::default())?;
+            Ok((Held::whole(made), notes))
+        })
     }
 
     /// `(columns, number) -> document`: the correlation of each pair of the columns.

@@ -305,6 +305,32 @@ fn equal_rows_are_kept_once_in_the_order_of_a_sort() {
 }
 
 #[test]
+fn rows_without_a_missing_cell_are_kept_and_one_is_refused() {
+    let (_labs, mut host, labs) = opened("omit-missing", 120);
+    let set =
+        json!({"values": {"half": {"if": [{">": [{"val": ["crp"]}, 1]}, {"val": ["crp"]}, null]}}});
+    let halved = number(&read(
+        &host.set(&set.to_string(), labs, &mut |_, _| panic!("no array")),
+    ));
+    let of_half = r#"{"columns": ["half"]}"#;
+    let made = read(&host.omit_missing(of_half, halved));
+    let every = read(&host.omit_missing("{}", halved));
+    assert_eq!(made["n_rows"], every["n_rows"]);
+    let kept = made["n_rows"].as_u64().expect("a count");
+    assert!((1..120).contains(&kept), "{kept}");
+    let id = read(&host.require_nonmissing(r#"{"columns": ["id"]}"#, halved));
+    assert_eq!(id["n_rows"], 120);
+    assert_eq!(
+        refusal(&host.require_nonmissing(of_half, halved)),
+        "cells_missing"
+    );
+    let whole = read(&host.require_nonmissing("{}", number(&made)));
+    assert_eq!(whole["n_rows"], made["n_rows"]);
+    let unknown = r#"{"columns": ["cpr"]}"#;
+    assert_eq!(refusal(&host.omit_missing(unknown, labs)), "unknown_column");
+}
+
+#[test]
 fn a_sample_is_repeated_by_its_seed_and_kept_by_a_filter() {
     let (_labs, mut host, labs) = opened("sample", 120);
     let ids = |host: &Host, table| -> Vec<String> {
