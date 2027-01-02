@@ -31,7 +31,6 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://r8.rtemis.org"
 Documentation = "https://docs.rtemis.org/python/r8"
 Repository = "https://github.com/rtemis-org/r8"
 Issues = "https://github.com/rtemis-org/r8/issues"

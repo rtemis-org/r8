@@ -1,10 +1,11 @@
 name: Python wheels
 
 # Builds the wheels and the source distribution of rtemis-r8, installs each, and runs
-# the tests on it. A manual run with `publish` then sends them to PyPI, once a reviewer
-# of the environment `pypi` approves the job: PyPI knows this workflow as its trusted
-# publisher, so the repository holds no token. A push to devel that changes the
-# package's metadata, its locks, or this file builds and tests without publishing.
+# the tests on it. The push of a tag `python-v<version>`, or a manual run with `publish`,
+# then sends them to PyPI, once a reviewer of the environment `pypi` approves the job:
+# PyPI knows this workflow as its trusted publisher, so the repository holds no token.
+# A push to devel that changes the package's metadata, its locks, or this file builds
+# and tests without publishing.
 on:
   workflow_dispatch:
     inputs:
@@ -14,6 +15,8 @@ on:
         default: false
   push:
     branches: [devel]
+    tags: ["python-v*"]
+    # GitHub applies the paths to a branch alone: each tag starts a run.
     paths:
       - .github/workflows/python-wheels.yml
       - python/Cargo.lock
@@ -33,16 +36,34 @@ env:
 
 # A run that publishes is never stopped by a later one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.publish && 'publish' || 'test' }}
-  cancel-in-progress: ${{ !inputs.publish }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ (inputs.publish || github.event_name == 'push' && github.ref_type == 'tag') && 'publish' || 'test' }}
+  cancel-in-progress: ${{ !(inputs.publish || github.event_name == 'push' && github.ref_type == 'tag') }}
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  version:
+    name: Version of the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Compare the tag with the version of the package
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' python/pyproject.toml | head -1)
+          if [ "$GITHUB_REF_NAME" != "python-v$version" ]; then
+            echo "::error::The tag must be python-v$version, the version of python/pyproject.toml, not $GITHUB_REF_NAME."
+            exit 1
+          fi
+
   wheels:
     name: Wheels for ${{ matrix.platform }}
+    needs: version
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -101,6 +122,7 @@ jobs:
 
   sdist:
     name: Source distribution
+    needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -180,7 +202,7 @@ jobs:
 
   publish:
     name: Publish to PyPI
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    if: inputs.publish || (github.event_name == 'push' && github.ref_type == 'tag')
     needs: [wheels, sdist, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 15

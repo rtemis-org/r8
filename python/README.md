@@ -1,6 +1,6 @@
 # rtemis-r8 for Python
 
-The Python binding of [R8](https://r8.rtemis.org), a type system whose structs, enums, and tables R and Python share: one declaration, one check, and one file. It is in development, and its names can change. It needs Python 3.14 or later. The [guide](https://docs.rtemis.org/python/r8) shows each part.
+The Python binding of [R8](https://github.com/rtemis-org/r8), a type system whose structs, enums, and tables R and Python share: one declaration, one check, and one file. It is in development, and its names can change. It needs Python 3.14 or later. The [guide](https://docs.rtemis.org/python/r8) shows each part.
 
 A class of `r8.Struct` declares a type:
 
