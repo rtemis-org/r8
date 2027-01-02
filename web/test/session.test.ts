@@ -336,6 +336,10 @@ for (const name of names) {
             () => null,
             (e) => ({ name: e.name, text: e.message, code: e.document.code }),
           );
+          const undecided = await labs.filter({ ">": [crp, 2] }).then(
+            () => null,
+            (e) => e.document.code,
+          );
           const noValue = await labs.set({ n: { parse_double: [{ val: ["site"] }] } }).then(
             () => null,
             (e) => e.document.rows_without_value,
@@ -355,6 +359,7 @@ for (const name of names) {
             page: (await one.page({ offset: 0, count: 9 }, { offset: 0, count: 1 })).columns[0]?.cells,
             columns: (await high.columns(1, 1))[0],
             refused,
+            undecided,
             noValue,
             gone,
             values: cells?.kind === "double" && [...cells.values],
@@ -370,7 +375,8 @@ for (const name of names) {
           [2, 2],
           [4, 3],
         ]);
-        assert.equal(got.told, 1);
+        assert.equal(got.told, 0);
+        assert.equal(got.undecided, "condition_missing");
         assert.deepEqual(got.forms, [{ delimiter: ",", header: true }, undefined]);
         assert.equal(got.order, "dcab");
         assert.deepEqual(got.twice, [18, 6.5, 3]);
