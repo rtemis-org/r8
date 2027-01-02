@@ -359,17 +359,31 @@ Ops.r8_rule <- function(e1, e2) {
     if (!inherits(r, "r8_rule")) {
       refuse_argument(arg, r, "rule")
     }
-    if (!is.null(r[["when"]])) {
-      r8_fail("rule_with_when", operator = fn, received = r)
-    }
   }
-  parts <- lapply(unname(given), `[[`, "invariant")
+  parts <- lapply(unname(given), condition_of_rule, operator = fn)
   op <- c(`!` = "!", `&` = "and", `|` = "or")[[fn]]
   structure(
     list(invariant = stats::setNames(list(parts), op)),
     class = "r8_rule"
   )
 } # /R8::Ops.r8_rule
+
+
+# %% condition_of_rule ----
+#' The condition of a rule that an operator takes
+#'
+#' @param r An `r8_rule`. One with `when` is refused.
+#' @param operator Character: The operator, as its user wrote it.
+#'
+#' @return List: The expression of the condition.
+#'
+#' @noRd
+condition_of_rule <- function(r, operator) {
+  if (!is.null(r[["when"]])) {
+    r8_fail("rule_with_when", operator = operator, received = r)
+  }
+  r[["invariant"]]
+} # /R8::condition_of_rule
 
 
 # %% %??% ----
@@ -407,25 +421,19 @@ Ops.r8_rule <- function(e1, e2) {
 #'
 #' @export
 `%??%` <- function(x, y) {
-  if (!inherits(x, "r8_rule")) {
-    r8_fail("coalesce_outside_rule", is_replacement = FALSE, received = x)
+  is_rule <- inherits(x, "r8_rule")
+  if (!is_rule || !(inherits(y, "r8_rule") || isTRUE(y) || isFALSE(y))) {
+    r8_fail(
+      "coalesce_outside_rule",
+      is_replacement = is_rule,
+      received = if (is_rule) y else x
+    )
   }
-  if (!inherits(y, "r8_rule") && !isTRUE(y) && !isFALSE(y)) {
-    r8_fail("coalesce_outside_rule", is_replacement = TRUE, received = y)
-  }
-  condition <- function(r) {
-    if (is.logical(r)) {
-      return(r)
-    }
-    if (!is.null(r[["when"]])) {
-      r8_fail("rule_with_when", operator = "%??%", received = r)
-    }
-    r[["invariant"]]
-  }
-  structure(
-    list(invariant = list(`??` = list(condition(x), condition(y)))),
-    class = "r8_rule"
+  parts <- list(
+    condition_of_rule(x, "%??%"),
+    if (is.logical(y)) y else condition_of_rule(y, "%??%")
   )
+  structure(list(invariant = list(`??` = parts)), class = "r8_rule")
 } # /R8::%??%
 
 

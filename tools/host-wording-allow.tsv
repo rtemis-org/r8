@@ -13,14 +13,14 @@
 0	host:python/src:descriptions
 1	host:python/src:raises  # raised 2026-12-26: Python's lookup of an attribute ends in an AttributeError without a text
 28	host:python/src:wording  # raised 2026-12-26: the example call of a description of a column
-181	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
+182	host:r/R:codes  # raised 2027-01-02: `%??%` outside a rule is refused by the R function, the only place that sees its two values
 0	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/R:raises
-309	host:r/R:wording  # raised 2026-12-26: the names in the lines of all.equal() take the quotes of R's setting
-66	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+310	host:r/R:wording  # raised 2027-01-02: `%??%` outside a rule is refused by the R function, the only place that sees its two values
+67	host:r/src/rust/src:codes  # raised 2027-01-02: `%??%` outside a rule is refused by the R function, the only place that sees its two values
 0	host:r/src/rust/src:descriptions
 82	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
-544	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+545	host:r/src/rust/src:wording  # raised 2027-01-02: `%??%` outside a rule is refused by the R function, the only place that sees its two values
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 0	host:r/src:raises
@@ -68,7 +68,7 @@
 2	r/R/reshape.R
 1	r/R/resolve.R
 35	r/R/roclet.R
-30	r/R/rules.R
+31	r/R/rules.R  # raised 2027-01-02: `%??%` outside a rule is refused by the R function, the only place that sees its two values
 1	r/R/settings.R
 38	r/R/table.R
 9	r/R/text.R
@@ -86,7 +86,7 @@
 11	r/src/rust/src/corpus.rs
 21	r/src/rust/src/declare.rs
 1	r/src/rust/src/diagnostic.rs
-61	r/src/rust/src/errors.rs
+62	r/src/rust/src/errors.rs  # raised 2027-01-02: `%??%` outside a rule is refused by the R function, the only place that sees its two values
 77	r/src/rust/src/exports.rs
 4	r/src/rust/src/fieldtype.rs
 8	r/src/rust/src/format.rs
