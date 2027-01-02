@@ -7,7 +7,8 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyList, PyString, PyType};
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::diagnostic::messages::expression::ExpressionConstant;
+use rtemis_r8::diagnostic::messages::Message;
+use rtemis_r8::diagnostic::messages::expression::{ExpressionConstant, ExpressionForm};
 use rtemis_r8::ir::{Closure, Double, Logic};
 use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::rules::template::{Interpolation, TextGiven};
@@ -24,12 +25,55 @@ pub(crate) fn is_expression(x: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(x.is_instance_of::<Expr>() || is_template(x)?)
 }
 
-/// The refusal of `True` or `False` given for `name`, where an expression stands; `None`
-/// for another object.
-pub(crate) fn constant_given(name: &str, x: &Bound<'_, PyAny>) -> Option<ExpressionConstant> {
-    let given = x.cast::<PyBool>().ok()?.is_true();
+/// The refusal of `x`, given for `name`, where an expression stands: of `True` or `False`,
+/// of a `str`, which is no text of r8 until it is a template string, and of another object.
+/// `None` for an expression.
+pub(crate) fn no_expression(
+    name: &str,
+    x: &Bound<'_, PyAny>,
+) -> PyResult<Option<Box<dyn Message>>> {
+    if is_expression(x)? {
+        return Ok(None);
+    }
     let argument = name.to_string();
-    Some(ExpressionConstant { argument, given })
+    Ok(Some(match x.cast::<PyBool>() {
+        Ok(given) => Box::new(ExpressionConstant {
+            argument,
+            given: given.is_true(),
+        }),
+        Err(_) => Box::new(form(argument, x)?),
+    }))
+}
+
+/// The refusal of `x`, given for the function `name` of `map()`; `None` for a template
+/// string and an [`Expr`], which the caller refuses in its own words. `is_vec` is true for
+/// the `map()` of a `Vec`, which takes no function of Python.
+pub(crate) fn no_function(
+    name: &str,
+    x: &Bound<'_, PyAny>,
+    is_vec: bool,
+) -> PyResult<Option<ExpressionForm>> {
+    match is_expression(x)? {
+        true => Ok(None),
+        false => Ok(Some(ExpressionForm {
+            function: true,
+            is_vec,
+            ..form(name.to_string(), x)?
+        })),
+    }
+}
+
+fn form(argument: String, x: &Bound<'_, PyAny>) -> PyResult<ExpressionForm> {
+    Ok(ExpressionForm {
+        argument,
+        given: received_of(x).words(&PythonSyntax),
+        text: match x.cast::<PyString>() {
+            Ok(text) => Some(text.extract()?),
+            Err(_) => None,
+        },
+        function: false,
+        is_vec: false,
+    })
 }
 
 /// Whether `x` is a template string.

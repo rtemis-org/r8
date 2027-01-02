@@ -127,7 +127,7 @@ fn entry(s: &dyn Syntax, name: &str, value: &CallExpr) -> String {
 impl Example {
     /// The example's text in the syntax `s`.
     fn text(self, s: &dyn Syntax) -> String {
-        let rule = |e: &Logic| super::text::text_in(e, s);
+        let rule = |e: &Logic| super::text::as_code(&super::text::text_in(e, s), s);
         match self {
             Example::Mean => rule(&op(Operator::Mean, vec![var("x")])),
             Example::MeanNaRm => rule(&op(
@@ -436,6 +436,20 @@ pub fn strings<'a>(items: impl IntoIterator<Item = &'a str>, conj: &'static str)
 }
 
 impl Part {
+    /// The part in a hint: an expression as code that the host's user writes
+    /// ([`super::text::as_code`]). A name and a constant alone stand as in a sentence.
+    fn write_hint(&self, s: &dyn Syntax, out: &mut String) {
+        match self {
+            Part::Expr(e) if matches!(&**e, Logic::Call { .. }) => {
+                let code = super::text::as_code(&super::text::shown_in(e, s), s);
+                out.push_str(&crate::message::in_backticks(&code));
+            }
+            Part::Group(parts) => parts.iter().for_each(|p| p.write_hint(s, out)),
+            Part::Where(q, p) => out.push_str(&p[usize::from(!s.has(q))].hint(s)),
+            p => p.write(s, out),
+        }
+    }
+
     fn write(&self, s: &dyn Syntax, out: &mut String) {
         let ticked = |out: &mut String, t: &str| {
             out.push_str(&crate::message::in_backticks(t));
@@ -610,6 +624,15 @@ impl Phrase {
 }
 
 impl Phrase {
+    /// [`Phrase::text`] of a hint, whose expressions are code that the user writes.
+    fn hint(&self, s: &dyn Syntax) -> String {
+        let mut out = String::new();
+        for p in &self.0 {
+            p.write_hint(s, &mut out);
+        }
+        out
+    }
+
     /// Whether the phrase begins with code or a name ([`Part::opens_with_code`]).
     fn opens_with_code(&self) -> bool {
         self.0.first().is_some_and(Part::opens_with_code)
@@ -1118,8 +1141,8 @@ impl Fault {
     /// The hint after the sentence, in the syntax `s`.
     pub fn hint_text(&self, s: &dyn Syntax) -> Option<String> {
         match self {
-            Fault::Wrong { hint, .. } => hint.as_ref().map(|h| h.text(s)),
-            Fault::Unavailable { hint, .. } => Some(hint.text(s)),
+            Fault::Wrong { hint, .. } => hint.as_ref().map(|h| h.hint(s)),
+            Fault::Unavailable { hint, .. } => Some(hint.hint(s)),
             Fault::ComparesMissing {
                 is_nan: true,
                 op: comparison,
@@ -1134,7 +1157,7 @@ impl Fault {
                     ],
                     _ => phrase!["to find the values that are NaN, write ", expr(&is_nan)],
                 };
-                Some(hint.text(s))
+                Some(hint.hint(s))
             }
             Fault::ComparesMissing {
                 is_nan: false,
@@ -1161,7 +1184,7 @@ impl Fault {
                     }
                     _ => phrase!["to find the missing values, write ", expr(&is_missing)],
                 };
-                Some(hint.text(s))
+                Some(hint.hint(s))
             }
             Fault::Unknown { .. } | Fault::NoFields { .. } | Fault::NoValue(_) => None,
             Fault::Read(r) => r.fault().hint_text(s),

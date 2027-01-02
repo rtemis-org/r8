@@ -232,3 +232,17 @@ fn a_page_counts_the_rows_as_its_host_does() {
     told.recv_timeout(WAIT).expect("an answer");
     assert_eq!(cells(&viewers, output), json!([["299", "298"], [299, 298]]));
 }
+
+#[test]
+fn a_suggestion_of_the_field_is_bare_text() {
+    for (gloss, text) in [
+        ("write `t\"is_nan(crp)\"` here", "write `is_nan(crp)` here"),
+        (
+            "`t\"if a == \\\"b\\\" {{ c }} else {{ d }}\"`, or `t\"e\"`",
+            "`if a == \"b\" { c } else { d }`, or `e`",
+        ),
+        ("write `age`", "write `age`"),
+    ] {
+        assert_eq!(super::bare(gloss), text);
+    }
+}

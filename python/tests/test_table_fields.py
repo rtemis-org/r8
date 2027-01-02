@@ -13,7 +13,7 @@ from rtemis import r8
 class Visits(
     r8.Table,
     namespace="table_fields_test",
-    rules=r8.rule("dbp < sbp", id="PRESSURES"),
+    rules=r8.rule(t"dbp < sbp", id="PRESSURES"),
 ):
     id: r8.Vec[int] = r8.column(r8.type_integer(min=1), unique=True)
     sbp: r8.Vec[float] = r8.column(r8.type_double(min=0), unit="mmHg")

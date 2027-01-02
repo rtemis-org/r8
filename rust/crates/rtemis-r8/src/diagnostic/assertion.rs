@@ -8,7 +8,7 @@ use crate::ir::{FieldPath, Logic, Operator, RuleDef};
 use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Position, Segment, Syntax, and_list};
 use crate::report::{code_path, description_of, field_text};
-use crate::rules::text::{shown_in, text_in, text_with};
+use crate::rules::text::{as_code, shown_in, text_in, text_with};
 use crate::rules::{AggregateNa, Diagnosis, Shown, Tally, Undefined};
 
 /// A failed assertion, `assertion_failed`.
@@ -156,7 +156,7 @@ impl AssertionFailed<'_> {
                         }
                         _ => ("with", a.clone()),
                     };
-                    let fixed = in_backticks(&text_in(&of.without_missing(), s));
+                    let fixed = in_backticks(&as_code(&text_in(&of.without_missing(), s), s));
                     let words = format!("leave out the missing values {lead} {fixed}");
                     Some(Suggestion::words(words))
                 })

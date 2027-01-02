@@ -6,6 +6,7 @@ import inspect
 import logging
 import zoneinfo
 from collections.abc import Iterator
+from string.templatelib import Template
 from typing import Any, assert_type
 
 import numpy as np
@@ -15,7 +16,7 @@ from rtemis import r8
 
 
 class Labs(
-    r8.Table, namespace="verbs_test", open=True, rules=r8.rule("age > 0", id="AGE")
+    r8.Table, namespace="verbs_test", open=True, rules=r8.rule(t"age > 0", id="AGE")
 ):
     id: r8.Vec[str] = r8.column(r8.type_character())
     age: r8.Vec[float] = r8.column(r8.type_double(), unit="years")
@@ -60,23 +61,23 @@ def raised(kind: type[BaseException], call: Any, *args: Any, **named: Any) -> st
 
 def test_filter_keeps_the_rows_where_the_condition_is_true() -> None:
     x = labs()
-    kept = x.filter("age > 65")
+    kept = x.filter(t"age > 65")
     assert_type(kept, Labs)
     assert type(kept) is Labs
     assert list(kept["id"]) == ["b", "c"]
     assert x.rows == 3
-    assert list(x.filter("crp > 2", n_threads=1)["id"]) == ["b", "c"]
+    assert list(x.filter(t"crp > 2", n_threads=1)["id"]) == ["b", "c"]
 
 
 def test_a_filter_refuses_a_condition_that_is_missing_in_a_row() -> None:
     x = labs()
-    message = raised(r8.ValidationError, x.filter, "bmi > 0")
+    message = raised(r8.ValidationError, x.filter, t"bmi > 0")
     headline = (
         "The condition `bmi > 0` is missing in 1 of 3 rows, row 2, because `bmi` is"
     )
-    assert headline in message and "`bmi > 0 ?? false`" in message
-    assert list(x.filter("bmi > 0 ?? false")["id"]) == ["a", "c"]
-    assert list(x.filter("bmi > 0 ?? true")["id"]) == ["a", "b", "c"]
+    assert headline in message and '`t"bmi > 0 ?? false"`' in message
+    assert list(x.filter(t"bmi > 0 ?? false")["id"]) == ["a", "c"]
+    assert list(x.filter(t"bmi > 0 ?? true")["id"]) == ["a", "b", "c"]
 
 
 def test_a_message_prints_once_in_a_run(capfd: pytest.CaptureFixture[str]) -> None:
@@ -84,7 +85,7 @@ def test_a_message_prints_once_in_a_run(capfd: pytest.CaptureFixture[str]) -> No
     propagates, logger.propagate = logger.propagate, False
     try:
         for _ in range(2):
-            labs().filter("true")
+            labs().filter(t"true")
     finally:
         logger.propagate = propagates
     out, err = capfd.readouterr()
@@ -115,7 +116,7 @@ def test_sort_orders_the_rows() -> None:
 
 
 def test_deduplicate_keeps_the_first_row_of_each_combination() -> None:
-    x = r8.bind([labs(), labs().set({"age": "age + 1"})])
+    x = r8.bind([labs(), labs().set({"age": t"age + 1"})])
     first = x.deduplicate(by="id")
     assert_type(labs().deduplicate(by="id"), Labs)
     assert type(first) is Labs and list(first["age"]) == [40.0, 71.5, 66.0]
@@ -138,7 +139,7 @@ def test_deduplicate_refuses_columns_that_it_cannot_compare() -> None:
 
 
 def test_pairwise_cor_gives_a_row_for_each_pair(messages: list[str]) -> None:
-    x = labs().set({"twice": "age * 2", "rank": [1, 3, 2]})
+    x = labs().set({"twice": t"age * 2", "rank": [1, 3, 2]})
     messages.clear()
     made = x.pairwise_cor(["age", "twice", "rank"])
     assert_type(made, r8.Table)
@@ -175,34 +176,34 @@ def test_pairwise_cor_refuses_other_columns_and_other_words() -> None:
 
 def test_rank_gives_each_row_its_place_in_its_group() -> None:
     x = r8.bind([labs(), labs()])
-    whole = x.set({"place": "rank(age)"})
+    whole = x.set({"place": t"rank(age)"})
     n = x.rows
     assert sum(whole["place"]) == n * (n + 1) / 2
-    grouped = x.set({"place": "rank(age)"}, by="id")
+    grouped = x.set({"place": t"rank(age)"}, by="id")
     assert set(grouped["place"]) == {1.5}
     assert "max(rank(age))" in raised(
-        r8.ValidationError, x.summarize, {"r": "rank(age)"}
+        r8.ValidationError, x.summarize, {"r": t"rank(age)"}
     )
-    raised(r8.ValidationError, x.set, {"r": "rank(age, skip_missing = true)"})
+    raised(r8.ValidationError, x.set, {"r": t"rank(age, skip_missing = true)"})
 
 
 def test_row_number_numbers_the_rows_of_each_group() -> None:
     x = r8.bind([labs(), labs()])
-    assert list(x.set({"nth": "row_number()"})["nth"]) == list(range(1, x.rows + 1))
-    again = x.set({"nth": "row_number()"}, by="id")
+    assert list(x.set({"nth": t"row_number()"})["nth"]) == list(range(1, x.rows + 1))
+    again = x.set({"nth": t"row_number()"}, by="id")
     n = x.rows // 2
     assert list(again["nth"]) == [1] * n + [2] * n
-    assert "rank(age)" in raised(r8.ValidationError, x.set, {"nth": "row_number(age)"})
+    assert "rank(age)" in raised(r8.ValidationError, x.set, {"nth": t"row_number(age)"})
 
 
 def test_cor_gives_one_correlation_for_each_group() -> None:
     x = r8.bind([labs(), labs()])
-    made = x.summarize({"r": "cor(age, bmi, skip_missing = true)"})
+    made = x.summarize({"r": t"cor(age, bmi, skip_missing = true)"})
     left = x.pairwise_cor(["age", "bmi"], skip_missing=True)
     assert made["r"][0] == left["correlation"][0]
-    kept = x.summarize({"r": "cor(age, bmi)"})
-    assert kept.filter("is_missing(r)").rows == 1
-    ranks = x.summarize({"r": 'cor(age, age, coefficient = "spearman")'})
+    kept = x.summarize({"r": t"cor(age, bmi)"})
+    assert kept.filter(t"is_missing(r)").rows == 1
+    ranks = x.summarize({"r": t'cor(age, age, coefficient = "spearman")'})
     assert list(ranks["r"]) == [1.0]
     for text, written in [
         (
@@ -216,10 +217,10 @@ def test_cor_gives_one_correlation_for_each_group() -> None:
         ("var(bmi)", "variance(bmi)"),
     ]:
         assert f"write `{written}`" in raised(
-            r8.ValidationError, x.summarize, {"r": text}
+            r8.ValidationError, x.summarize, {"r": Template(text)}
         )
     # The covariance, near `cor` in its letters alone.
-    text = raised(r8.ValidationError, x.summarize, {"r": "cov(age, bmi)"})
+    text = raised(r8.ValidationError, x.summarize, {"r": t"cov(age, bmi)"})
     assert "`cov` is not a function of r8." in text
 
 
@@ -233,7 +234,7 @@ def test_an_unknown_argument_is_refused_with_the_parameter_to_use() -> None:
     assert "`skip_missing=True`" in raised(TypeError, x.pairwise_cor, [], skip_mis=True)
     text = raised(TypeError, x.select, "id", verbosty=0)
     assert "use the parameter `verbosity`" in text
-    text = raised(TypeError, x.filter, "age > 1", other=x)
+    text = raised(TypeError, x.filter, t"age > 1", other=x)
     assert "<Labs>" in text and "40" not in text and "`self`" not in text
     assert "<Vec>" in raised(TypeError, x.sort, "id", other=x["id"])
     for value, shown in {None: "None", 0.5: "0.5", 2: "2", "é": '"é"'}.items():
@@ -261,8 +262,8 @@ def test_other_errors_of_a_call_pass_as_they_are() -> None:
 
 def test_n_distinct_counts_the_values_of_a_calculation() -> None:
     x = r8.bind([labs(), labs()])
-    assert list(x.summarize({"n": "n_distinct(id)"})["n"]) == [3]
-    each = x.set({"ids": "n_distinct(id)"}, by="age")
+    assert list(x.summarize({"n": t"n_distinct(id)"})["n"]) == [3]
+    each = x.set({"ids": t"n_distinct(id)"}, by="age")
     assert list(each["ids"]) == [1] * 6
 
 
@@ -347,15 +348,15 @@ def test_rename_levels_takes_one_name_or_lists() -> None:
 
 def test_a_computed_text_is_stored_as_the_level_that_it_names() -> None:
     x = labs().set({"site": ["n", None, "s"]}).set_levels("site", ["n", "s"])
-    y = x.set({"site": 'if age > 50 { "n" } else { "s" }'})
+    y = x.set({"site": t'if age > 50 {{ "n" }} else {{ "s" }}'})
     assert levels(y, "site") == ("n", "s")
     assert list(y["site"]) == ["s", "n", "n"]
-    raised(r8.ValidationError, x.set, {"site": '"west"'})
+    raised(r8.ValidationError, x.set, {"site": t'"west"'})
 
 
 def test_a_result_keeps_the_marks_of_sensitive_columns() -> None:
     x = labs()
-    for made in (x.filter("age > 0"), x.sort("age"), x.select(["id", "crp"])):
+    for made in (x.filter(t"age > 0"), x.sort("age"), x.select(["id", "crp"])):
         assert "8.5" not in repr(made)
         with pytest.raises(TypeError):
             made["crp"]
@@ -364,7 +365,7 @@ def test_a_result_keeps_the_marks_of_sensitive_columns() -> None:
 def test_a_name_of_no_column_is_not_found() -> None:
     x = labs()
     for call in (
-        lambda: x.filter("agee > 1"),
+        lambda: x.filter(t"agee > 1"),
         lambda: x.select(["id", "agee"]),
         lambda: x.drop("agee"),
         lambda: x.sort("agee"),
@@ -376,18 +377,18 @@ def test_a_name_of_no_column_is_not_found() -> None:
 
 def test_an_expression_is_refused_by_its_fault() -> None:
     x = labs()
-    text = raised(r8.ValidationError, x.filter, "age >")
+    text = raised(r8.ValidationError, x.filter, t"age >")
     assert text.startswith("`rule` must be an expression of r8;")
-    raised(r8.ValidationError, x.filter, "age + 1")
-    text = raised(r8.ValidationError, x.filter, "age > @limit")
+    raised(r8.ValidationError, x.filter, t"age + 1")
+    text = raised(r8.ValidationError, x.filter, t"age > @limit")
     assert '`t"age > {limit}"`' in text
 
 
 def test_an_argument_is_refused_by_its_kind_and_its_value() -> None:
     x = labs()
-    for given in (None, 3, r8.rule("age > 1")):
+    for given in (None, 3, r8.rule(t"age > 1")):
         raised(TypeError, x.filter, given)
-    raised(TypeError, x.filter, "age > 1", verbosity=True)
+    raised(TypeError, x.filter, t"age > 1", verbosity=True)
     raised(TypeError, x.select, {"id"})
     raised(ValueError, x.filter, "age > 1", n_threads=0)
     raised(ValueError, x.filter, "age > 1", verbosity=-1)
@@ -410,14 +411,14 @@ def test_a_table_of_an_earlier_declaration_is_refused() -> None:
 
 def test_set_takes_calculations_and_cells() -> None:
     x = labs()
-    made = x.set({"months": "age * 12", "site": ["n", "s", "n"], "bmi": [1, 2, 3]})
+    made = x.set({"months": t"age * 12", "site": ["n", "s", "n"], "bmi": [1, 2, 3]})
     assert_type(made, r8.Table)
     assert isinstance(made, Labs)
     assert made.names == ["id", "age", "crp", "bmi", "months", "site"]
     assert list(made["months"]) == [480.0, 858.0, 792.0]
     assert list(made["site"]) == ["n", "s", "n"]
     assert x.names == ["id", "age", "crp", "bmi"]
-    assert list(x.set({"n": "n()", "old": x["age"]})["n"]) == [3, 3, 3]
+    assert list(x.set({"n": t"n()", "old": x["age"]})["n"]) == [3, 3, 3]
 
 
 def test_round_gives_what_round_of_python_gives() -> None:
@@ -431,19 +432,21 @@ def test_round_gives_what_round_of_python_gives() -> None:
     make: Any = Labs
     x = make(id=["a"] * size, age=[1.0] * size, crp=[1.0] * size, v=values)
     for digits in (-2, -1, 0, 1, 2, 6, 25):
-        made = x.set({"r": f"round(v, {digits})"})["r"]
+        made = x.set({"r": t"round(v, {digits})"})["r"]
         expected = [round(v, digits) for v in values.tolist()]
         assert np.asarray(made).tolist() == expected, digits
 
 
 def test_the_names_of_a_day_and_of_a_month() -> None:
     x = labs().set({"site": ["2026-01-05", "2026-02-01", "2026-04-30"]}, verbosity=0)
-    names = {n: f"{n}(parse_date(site))" for n in ["weekday_name", "month_name"]}
+    names = {
+        n: Template(f"{n}(parse_date(site))") for n in ["weekday_name", "month_name"]
+    }
     made = x.set(names)
     assert list(made["weekday_name"]) == ["Monday", "Sunday", "Thursday"]
     assert list(made["month_name"]) == ["January", "February", "April"]
     late = made.filter(
-        'weekday_name >= "Thursday" && month_name(parse_date(site)) > "March"'
+        t'weekday_name >= "Thursday" && month_name(parse_date(site)) > "March"'
     )
     assert list(late["month_name"]) == ["April"]
 
@@ -454,21 +457,23 @@ def test_time_between_two_times() -> None:
     first = 'parse_instant("2026-03-29 01:00Z")'
     made = x.set(
         {
-            "minutes": f"minutes_between({first}, parse_instant(site))",
-            "days": 'days_between("2026-03-01", parse_date(extract_match(site, "^[0-9-]+")))',
+            "minutes": Template(f"minutes_between({first}, parse_instant(site))"),
+            "days": t'days_between("2026-03-01", parse_date(extract_match(site, "^[0-9-]+")))',
         }
     )
     of = [datetime.datetime.fromisoformat(t).timestamp() for t in texts]
     start = datetime.datetime.fromisoformat("2026-03-29 01:00Z").timestamp()
     assert list(made["minutes"]) == [(t - start) / 60 for t in of]
     assert list(made["days"]) == [28.0, 28.0, 238.0]
-    text = raised(r8.ValidationError, x.set, {"d": f"parse_instant(site) - {first}"})
+    text = raised(
+        r8.ValidationError, x.set, {"d": Template(f"parse_instant(site) - {first}")}
+    )
     assert "hours_between(" in text
 
 
 def test_years_between_two_dates() -> None:
     x = labs().set({"site": ["2008-05-05", "2004-02-29", "2004-03-02"]}, verbosity=0)
-    made = x.set({"age": 'years_between(parse_date(site), "2022-03-01")'})
+    made = x.set({"age": t'years_between(parse_date(site), "2022-03-01")'})
     assert list(made["age"]) == [13 + 300 / 365, 18.0, 17 + 364 / 365]
 
 
@@ -478,20 +483,20 @@ def test_date_and_hour_read_the_clock_of_the_zone() -> None:
     zone = zoneinfo.ZoneInfo("Europe/Oslo")
     clocks = [datetime.datetime.fromisoformat(t).astimezone(zone) for t in texts]
     at = 'parse_instant(site, time_zone = "Europe/Oslo")'
-    made = x.set({"day": f"date({at})", "hour": f"hour({at})"})
+    made = x.set({"day": Template(f"date({at})"), "hour": Template(f"hour({at})")})
     assert list(made["day"]) == [t.date() for t in clocks]
     assert list(made["hour"]) == [t.hour for t in clocks]
-    parts = {n: f"{n}({at})" for n in ["year", "month", "day", "weekday"]}
+    parts = {n: Template(f"{n}({at})") for n in ["year", "month", "day", "weekday"]}
     made = x.set({f"its_{n}": e for n, e in parts.items()})
     assert list(made["its_weekday"]) == [t.isoweekday() for t in clocks]
     assert list(made["its_day"]) == [t.day for t in clocks]
-    text = raised(r8.ValidationError, x.set, {"h": "hour(parse_instant(site))"})
+    text = raised(r8.ValidationError, x.set, {"h": t"hour(parse_instant(site))"})
     assert "with_time_zone(" in text
 
 
 def test_set_computes_over_groups() -> None:
     x = labs().set({"site": ["n", "s", "n"]})
-    made = x.set({"mean": "mean(age)"}, by="site", memory_limit=1e9)
+    made = x.set({"mean": t"mean(age)"}, by="site", memory_limit=1e9)
     assert list(made["mean"]) == [53.0, 71.5, 53.0]
 
 
@@ -515,9 +520,9 @@ def test_set_states_the_types_and_the_facts_of_columns() -> None:
     assert " mg " not in repr(again.set(unit={"n": None}))
     # The type of given cells, and of a calculation.
     typed = {"a": r8.type_double(), "b": r8.type_double()}
-    both = x.set({"a": [1, 2, 3], "b": "n * 2"}, types=typed)
+    both = x.set({"a": [1, 2, 3], "b": t"n * 2"}, types=typed)
     assert list(both["a"]) + list(both["b"]) == [1.0, 2.0, 3.0, 2.0, 4.0, 6.0]
-    hidden = x.set({"note": '"seen"'}, sensitive={"note": True})
+    hidden = x.set({"note": t'"seen"'}, sensitive={"note": True})
     assert "<sensitive>" in repr(hidden) and "seen" not in repr(hidden)
     assert "seen" in repr(hidden.set(sensitive={"note": False}))
     unique = x.set(unique={"n": True})
@@ -570,8 +575,8 @@ def test_the_calls_that_a_refusal_suggests_run() -> None:
             "m": [1.5, 2.5, 3.5],
             "p": at,
             "q": at,
-            "a": '"lo"',
-            "b": '"hi"',
+            "a": t'"lo"',
+            "b": t'"hi"',
         }
     )
     x = x.set(types=athens, unit={"bmi": "kg/m2"}, convert_zones=True)
@@ -625,7 +630,7 @@ def test_a_refused_type_names_the_call_that_gives_it() -> None:
     text = raised(r8.ValidationError, x.set, types=number)
     assert 'x.set(types={"bmi": r8.type_double(allow_missing=True)})' in text
     assert suggested(text, x).rows == 3
-    x = x.set({"g": '"lo"'}, types={"g": r8.type_factor(["lo", "hi"], ordered=True)})
+    x = x.set({"g": t'"lo"'}, types={"g": r8.type_factor(["lo", "hi"], ordered=True)})
     other = {"g": r8.type_factor(["hi", "lo"], ordered=True)}
     text = raised(r8.ValidationError, x.set, types=other)
     assert "reorder_levels=True" in text
@@ -633,7 +638,7 @@ def test_a_refused_type_names_the_call_that_gives_it() -> None:
 
 
 def test_texts_for_an_open_factor_name_the_call_that_states_the_levels() -> None:
-    x = labs().set({"site": '"a"'})
+    x = labs().set({"site": t'"a"'})
     for ordered in (False, True):
         openly = {"site": r8.type_factor_open(ordered=ordered)}
         text = raised(r8.ValidationError, x.set, types=openly)
@@ -762,32 +767,32 @@ def test_set_refuses_what_is_no_column() -> None:
     raised(TypeError, x.set, {1: "age"})
     raised(r8.ValidationError, x.set, {"a": 3.5})
     raised(r8.ValidationError, x.set, {"a": [1.0]})
-    raised(r8.ColumnNotFoundError, x.set, {"site": "north"})
-    assert list(x.set({"site": '"north"'})["site"]) == ["north"] * 3
-    raised(r8.ValidationError, x.set, {"a": "age +"})
+    raised(r8.ColumnNotFoundError, x.set, {"site": t"north"})
+    assert list(x.set({"site": t'"north"'})["site"]) == ["north"] * 3
+    raised(r8.ValidationError, x.set, {"a": t"age +"})
     text = raised(r8.ValidationError, x.set, {"bmi": ["a", "b", "c"]})
     assert "Expected: a number" in text
 
 
 def test_summarize_gives_a_row_for_each_group() -> None:
     x = labs().set({"site": ["n", "s", "n"]})
-    made = x.summarize({"n": "n()", "oldest": "max(age)"}, by="site")
+    made = x.summarize({"n": t"n()", "oldest": t"max(age)"}, by="site")
     assert_type(made, r8.Table)
     assert made.names == ["site", "n", "oldest"]
     assert list(made["site"]) == ["n", "s"] and list(made["n"]) == [2, 1]
     assert list(made["oldest"]) == [66.0, 71.5]
-    assert x.summarize({"n": "n()"}).rows == 1
+    assert x.summarize({"n": t"n()"}).rows == 1
     raised(TypeError, x.summarize, "n()")
     raised(TypeError, x.summarize, {"n": 3})
-    raised(r8.ValidationError, x.summarize, {"a": "age"})
-    raised(r8.ColumnNotFoundError, x.summarize, {"n": "n()"}, by="sites")
+    raised(r8.ValidationError, x.summarize, {"a": t"age"})
+    raised(r8.ColumnNotFoundError, x.summarize, {"n": t"n()"}, by="sites")
 
 
 def test_a_column_of_a_sensitive_one_is_sensitive() -> None:
     x = labs()
     for made in (
-        x.set({"twice": "crp * 2"}).select(["id", "twice"]),
-        x.summarize({"twice": "mean(crp)"}),
+        x.set({"twice": t"crp * 2"}).select(["id", "twice"]),
+        x.summarize({"twice": t"mean(crp)"}),
     ):
         with pytest.raises(TypeError) as e:
             made["twice"]
@@ -820,9 +825,9 @@ def test_pivot_gives_a_column_for_each_name(messages: list[str]) -> None:
     filled = x.pivot("test", values_from="n", by="patient", fill=0)
     assert list(filled["ldl"]) == [2, 0]
     messages.clear()
-    counts = x.pivot("test", aggregates={"rows": "n()"}, by="patient", verbosity=0)
+    counts = x.pivot("test", aggregates={"rows": t"n()"}, by="patient", verbosity=0)
     assert list(counts["ldl"]) == [1, 0] and messages == []
-    sums = {"a": "n()", "b": "sum(n)"}
+    sums = {"a": t"n()", "b": t"sum(n)"}
     both = x.pivot("test", aggregates=sums, by="patient", separator=".")
     assert both.names == ["patient", "a.crp", "a.ldl", "b.crp", "b.ldl"]
 
@@ -840,14 +845,14 @@ def test_pivot_refuses() -> None:
 
 
 def test_unpivot_stacks_columns() -> None:
-    x = results().select(["patient", "n"]).set({"m": "n * 2"})
+    x = results().select(["patient", "n"]).set({"m": t"n * 2"})
     long = x.unpivot(["n", "m"], names_to="what", values_to="number")
     assert_type(long, r8.Table)
     assert long.names == ["patient", "what", "number"]
     assert list(long["number"]) == [1, 2, 2, 4, 3, 6]
     by_column = x.unpivot(["n", "m"], row_order="column_major")
     assert list(by_column["value"]) == [1, 2, 3, 2, 4, 6]
-    two = x.set({"o": "n", "p": "m"}).unpivot(
+    two = x.set({"o": t"n", "p": t"m"}).unpivot(
         {"first": ["n", "m"], "second": ["o", "p"]}, labels=["one", "two"]
     )
     assert two.names == ["patient", "name", "first", "second"] and two.rows == 6
@@ -895,7 +900,7 @@ def test_join_pairs_the_rows_of_equal_keys(messages: list[str]) -> None:
     renamed = y.rename("sbp", "n")
     made = x.join(renamed, by="patient", suffix_y="_visit", verbosity=0)
     assert list(made["n_visit"]) == [120, 120, 131] and messages == []
-    only_a = y.filter('patient == "a"')
+    only_a = y.filter(t'patient == "a"')
     assert x.join(only_a, by=["patient"], how="anti").rows == 1
     assert isinstance(x.join(only_a, by="patient", how="semi"), Results)
 
@@ -904,7 +909,7 @@ def test_join_refuses() -> None:
     x, y = results(), visits()
     raised(r8.ColumnNotFoundError, x.join, y, by="zz")
     raised(r8.ValidationError, y.join, x, by="patient")
-    few = y.filter('patient == "a"')
+    few = y.filter(t'patient == "a"')
     raised(r8.ValidationError, x.join, few, by="patient", must_match="x")
     raised(ValueError, x.join, y, by="patient", how="outer")
     raised(TypeError, x.join, {"patient": ["a"]})
@@ -987,7 +992,7 @@ def test_a_join_keeps_the_marks_of_sensitive_columns() -> None:
 
 def test_bind_puts_the_rows_one_after_another() -> None:
     x = labs()
-    made = r8.bind([x, x.filter("age > 65")])
+    made = r8.bind([x, x.filter(t"age > 65")])
     assert_type(made, Labs)
     assert type(made) is Labs and list(made["id"]) == ["a", "b", "c", "b", "c"]
     assert "8.5" not in repr(made)
@@ -1028,7 +1033,7 @@ def test_the_key_of_a_column_reads_it() -> None:
     assert_type(x[Labs.age], r8.Vec[float])
     assert x[Labs.age] == x["age"]
     assert repr(Labs.age) == "Labs.age"
-    assert list(x.filter("age > 65")[Labs.id]) == ["b", "c"]
+    assert list(x.filter(t"age > 65")[Labs.id]) == ["b", "c"]
     with pytest.raises(TypeError):
         x[Labs.crp]
     raised(r8.ColumnNotFoundError, lambda: x.select("id")[Labs.age])
@@ -1044,24 +1049,24 @@ def test_a_column_can_have_the_name_of_a_method() -> None:
     x: Any = make(n_rows=[4, 5], filter=["a", "b"])
     assert x.rows == 2 and list(x["rows"]) == [4, 5]
     assert list(x[Counts.n_rows]) == [4, 5]
-    assert list(x.filter("rows > 4")["filter"]) == ["b"]
+    assert list(x.filter(t"rows > 4")["filter"]) == ["b"]
 
 
 def test_map_gives_a_value_for_each_column(messages: list[str]) -> None:
     x = labs().select(["age", "bmi"], verbosity=0)
-    made = x.map("mean")
+    made = x.map(t"mean")
     assert_type(made, r8.Table)
     assert made.rows == 1 and list(made["age"]) == [pytest.approx(59.16667)]
     assert made["bmi"][0] is r8.missing
     assert not isinstance(made, Labs)
-    ends = x.map("range(.x, skip_missing = true)", n_threads=1)
+    ends = x.map(t"range(.x, skip_missing = true)", n_threads=1)
     assert list(ends["bmi"]) == [22.5, 31.0]
     low = 40
     assert list(x.map(t"|col| col - {low}")["age"]) == [0.0, 31.5, 26.0]
     assert messages == []
     counts = "|col| length(filter(col, .x > 30{}))"
-    assert list(x.map(counts.format(" ?? false"))["bmi"]) == [1]
-    message = raised(r8.ValidationError, x.map, counts.format(""))
+    assert list(x.map(Template(counts.format(" ?? false")))["bmi"]) == [1]
+    message = raised(r8.ValidationError, x.map, Template(counts.format("")))
     assert "not missing for 1 of 3 items, item 2" in message
     assert messages == []
 
@@ -1069,14 +1074,14 @@ def test_map_gives_a_value_for_each_column(messages: list[str]) -> None:
 def test_map_keeps_the_mark_of_a_sensitive_column() -> None:
     x = labs().select(["age", "crp"])
     for text in ("max", "|col| col * 2", "|col| col + crp"):
-        made = x.map(text)
+        made = x.map(Template(text))
         assert "8.5" not in repr(made)
         raised(TypeError, lambda made=made: made["crp"])
     # A column computed from a sensitive one is sensitive too.
-    raised(TypeError, lambda: x.map("|col| col + crp")["age"])
-    assert list(x.map("max")["age"]) == [71.5]
+    raised(TypeError, lambda: x.map(t"|col| col + crp")["age"])
+    assert list(x.map(t"max")["age"]) == [71.5]
     crp = x.select(["crp"])
-    text = raised(r8.ValidationError, crp.map, "|col| as_integer(col)")
+    text = raised(r8.ValidationError, crp.map, t"|col| as_integer(col)")
     assert "8.5" not in text
 
 
@@ -1170,15 +1175,15 @@ def test_map_gives_a_function_no_sensitive_column() -> None:
 def test_map_needs_the_type_that_a_function_returns() -> None:
     x = labs().select(["age", "bmi"], verbosity=0)
     for given, text in [
-        (max, '`"max"`'),
-        (np.mean, '`"mean"`'),
-        (np.sqrt, '`"sqrt"`'),
+        (max, '`t"max"`'),
+        (np.mean, '`t"mean"`'),
+        (np.sqrt, '`t"sqrt"`'),
         (rank, "`x.map(rank, return_type=r8.type_double())`"),
         (range, "`x.map(range, return_type=r8.type_double())`"),
         (lambda v: v, "`x.map(f, return_type=r8.type_double())`"),
     ]:
         assert text in raised(TypeError, x.map, given)
-    assert "left out" in raised(TypeError, x.map, "mean", return_type=r8.type_double())
+    assert "left out" in raised(TypeError, x.map, t"mean", return_type=r8.type_double())
     for ty in (float, "double", r8.type_vec(r8.type_vec(r8.type_double()))):
         assert "return_type" in raised(TypeError, x.map, rank, return_type=ty)
     raised(TypeError, x.map, 3)
@@ -1194,39 +1199,38 @@ def test_map_refuses_a_text_that_does_not_fit() -> None:
         ("|col| col * @limit", "{limit}"),
         ("|col| col * limt", "The table has no column `limt`"),
     ]:
-        e = raised(r8.ValidationError, x.map, given)
+        e = raised(r8.ValidationError, x.map, Template(given))
         assert text in e
-    raised(TypeError, x.map, "mean", by="id")
+    raised(TypeError, x.map, t"mean", by="id")
 
 
 def test_map_of_a_vec_gives_a_value_for_each_item(messages: list[str]) -> None:
     x = labs()
     age: r8.Vec[float] = x["age"]
-    made = age.map(".x * 2")
+    made = age.map(t".x * 2")
     assert_type(made, r8.Vec[Any])
     assert type(made) is r8.Vec and list(made) == [80.0, 143.0, 132.0]
-    assert list(x["bmi"].map("|v| v + 1")[::2]) == [23.5, 32.0]
-    assert list(x["id"].map("to_uppercase")) == ["A", "B", "C"]
+    assert list(x["bmi"].map(t"|v| v + 1")[::2]) == [23.5, 32.0]
+    assert list(x["id"].map(t"to_uppercase")) == ["A", "B", "C"]
     limit = 66
     assert list(x["age"].map(t".x > {limit}")) == [False, True, False]
-    assert len(x["age"][:0].map("sqrt")) == 0
+    assert len(x["age"][:0].map(t"sqrt")) == 0
     assert messages == []
 
 
 def test_map_of_a_vec_refuses_a_name_and_a_function() -> None:
     age = labs()["age"]
-    assert '`t".x * {k}"`' in raised(r8.ValidationError, age.map, ".x * k")
-    assert '`t".x * {k}"`' in raised(r8.ValidationError, age.map, ".x * @k")
-    assert '`t".x * {x}"`' in raised(r8.ValidationError, age.map, ".x * x")
-    assert '`"sqrt"`' in raised(TypeError, age.map, np.sqrt)
+    assert '`t".x * {k}"`' in raised(r8.ValidationError, age.map, t".x * k")
+    assert '`t".x * {k}"`' in raised(r8.ValidationError, age.map, t".x * @k")
+    assert '`t".x * {x}"`' in raised(r8.ValidationError, age.map, t".x * x")
+    assert '`t"sqrt"`' in raised(TypeError, age.map, np.sqrt)
     assert "`[rank(v) for v in x]`" in raised(TypeError, age.map, rank)
-    raised(r8.ValidationError, age.map, "to_uppercase")
-    raised(r8.ValidationError, age.map, "5")
-    text = raised(r8.ValidationError, age.map, "median")
-    assert '`x.select("age").map("median")`' in text
+    raised(r8.ValidationError, age.map, t"to_uppercase")
+    raised(r8.ValidationError, age.map, t"5")
+    text = raised(r8.ValidationError, age.map, t"median")
+    assert '`x.select("age").map(t"median")`' in text
     # A division of integers by 0 has no value, and one of doubles gives `Inf`.
-    by_zero = "floor_div(1, as_integer(.x * 2) - 80)"
-    text = raised(r8.ValidationError, age.map, by_zero)
-    assert "`if as_integer(.x * 2) - 80 == 0" in text
+    text = raised(r8.ValidationError, age.map, t"floor_div(1, as_integer(.x * 2) - 80)")
+    assert '`t"if as_integer(.x * 2) - 80 == 0' in text
     raised(TypeError, age.map, 5)
-    raised(TypeError, age.map, "sqrt", verbosity="no")
+    raised(TypeError, age.map, t"sqrt", verbosity="no")

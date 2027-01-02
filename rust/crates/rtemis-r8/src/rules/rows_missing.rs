@@ -8,7 +8,7 @@ use crate::ir::build::call;
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Notation, Syntax, listed_names, or_list, series};
-use crate::rules::text::{call_text_in, operator_in, shown_in, text_in, text_with};
+use crate::rules::text::{as_code, call_text_in, operator_in, shown_in, text_in, text_with};
 
 /// The rows where a condition is missing: their number, and each column that is
 /// missing in one of them, with the number of those rows. The columns are those
@@ -116,10 +116,10 @@ impl RowsUndecided {
 
     /// The text of `e`, with the condition in it as its user wrote it.
     fn text(&self, e: &Logic, s: &dyn Syntax) -> String {
-        in_backticks(&match &self.written {
+        match &self.written {
             Some(written) => text_with(e, &self.condition, written, s),
             None => shown_in(e, s),
-        })
+        }
     }
 
     /// The cause, as a clause after the rows.
@@ -166,7 +166,7 @@ impl Refusal for RowsUndecided {
                 format!(", first in row {}", group_digits(first + 1)),
             ),
         };
-        let condition = self.text(&self.condition, s);
+        let condition = in_backticks(&self.text(&self.condition, s));
         if is_of_no_row(&self.condition) {
             return format!("The condition {condition} is missing, and it reads no column.");
         }
@@ -232,13 +232,13 @@ impl Refusal for RowsUndecided {
                 };
             }
             let whole = call(Operator::Coalesce, vec![self.condition.clone(), other]);
-            self.text(&whole, s)
+            in_backticks(&as_code(&self.text(&whole, s), s))
         };
         let out = format!("leave {these} out with {}", decided(false));
         // A missing aggregate leaves every row that it decides without an answer.
         let other = match self.aggregates.first() {
             Some(a) => {
-                let fixed = in_backticks(&call_text_in(&a.without_missing(), s));
+                let fixed = in_backticks(&as_code(&call_text_in(&a.without_missing(), s), s));
                 format!("leave out the missing values of the calculation with {fixed}")
             }
             None => format!("keep {them} with {}", decided(true)),

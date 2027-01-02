@@ -129,7 +129,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
     A class of it declares a table type, each column an annotation and the call of
     `r8.column()` with the type of its cells::
 
-        class Visits(r8.Table, namespace="demo", rules=r8.rule("end >= start")):
+        class Visits(r8.Table, namespace="demo", rules=r8.rule(col.end >= col.start)):
             patient: r8.Vec[str] = r8.column(r8.type_character(), unique=True)
             start: r8.Vec[float] = r8.column(r8.type_double(), unit="days")
             end: r8.Vec[float] = r8.column(r8.type_double(), unit="days")
@@ -159,7 +159,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     A method such as `filter()` makes a table of another and leaves its own as it is.
     An expression, such as the condition of `filter()`, names the columns by `col`,
-    `col.age > 65`, or is a text of r8, `t"age > 65"`.
+    `col.age > 65`, or is a text of r8 in a template string, `t"age > 65"`.
 
     A call that gives a table outside the declaration raises `ValidationError`, which
     names each problem.
@@ -171,7 +171,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
     @refusing
     def filter(
         self,
-        rule: str | Template | Expr,
+        rule: Template | Expr,
         *,
         n_threads: int | None = None,
         verbosity: int = 1,
@@ -179,19 +179,21 @@ class Table(_core.TableValue, metaclass=TableMeta):
         """The rows where the condition `rule` is true::
 
             visits.filter((col.end - col.start > 2) & (col.patient != "b"))
-            visits.filter('end - start > 2 && patient != "b"')
+            visits.filter(t'end - start > 2 && patient != "b"')
 
         `col` of `rtemis.r8` names the columns, and each comparison beside `&` or `|` stands
         in parentheses. Python's variables and values enter as constants.
-        A template string takes a value of the program, ``t"end - start > {limit}"``: one
-        constant, a list of constants, or an `r8.rule()`. A brace of r8's `if` is then
-        doubled, ``t"if start > {limit} {{ end > 2 }} else {{ true }}"``.
+        A template string holds r8's text and takes a value of the program,
+        ``t"end - start > {limit}"``: one constant, a list of constants, or an `r8.rule()`.
+        A brace of r8's `if` is then doubled,
+        ``t"if start > {limit} {{ end > 2 }} else {{ true }}"``. A plain string raises
+        `TypeError`.
 
-        A condition that is missing in a row is refused: ``"age > 65 ?? false"`` leaves the
-        rows without an age out, and ``"age > 65 ?? true"`` keeps them. A column whose
-        name is no word stands in backticks: ``"`mean sbp` > 140"``. A name that no column
-        has raises `ColumnNotFoundError`. A condition that reads no column, such as the
-        ``"true"`` by which a program filters nothing, keeps every row or none, and an
+        A condition that is missing in a row is refused:
+        ``r8.fill_missing(col.age > 65, False)`` leaves the rows without an age out, and
+        with `True` it keeps them. A column whose name is no word stands in brackets,
+        ``col["mean sbp"] > 140``. A name that no column has raises `ColumnNotFoundError`.
+        A condition that reads no column, such as the ``t"true"`` by which a program filters nothing, keeps every row or none, and an
         information message says so.
 
         `n_threads` is the number of threads that the work may use, by default a number
@@ -206,8 +208,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
     @refusing
     def set(
         self,
-        values: Mapping[str, str | Template | Expr | Sequence[Any] | Buffer]
-        | None = None,
+        values: Mapping[str, Template | Expr | Sequence[Any] | Buffer] | None = None,
         *,
         by: str | Sequence[str] | None = None,
         types: Mapping[str, Any] | None = None,
@@ -223,18 +224,17 @@ class Table(_core.TableValue, metaclass=TableMeta):
         verbosity: int = 1,
     ) -> Table:
         """The table with columns added or replaced, each by its name: an expression of
-        `col` or a string is a calculation over the rows, and a sequence or an array holds
-        the cells::
+        `col` or a template string is a calculation over the rows, and a sequence or an
+        array holds the cells::
 
             visits.set({"days": col.end - col.start, "site": ["north", "south"]})
-            visits.set({"days": "end - start"})
+            visits.set({"days": t"end - start"})
 
         Each calculation reads the columns of the table that the method is called on. An
-        aggregate in it, such as `mean(end)`, is over all rows, or over the rows of each
+        aggregate in it, such as `r8.mean(col.end)`, is over all rows, or over the rows of each
         group by the columns `by`. The texts of a column are a list, one for each row, and
-        one text for every row stands in double quotes within the string: `'"north"'`,
-        since `"north"` reads the column `north`. A template string takes a text of the
-        program as it is, `t"{site}"`. A categorical column stores a computed text as the
+        one text for every row is a value in a template string, `t"{site}"`. A plain string
+        raises `TypeError`. A categorical column stores a computed text as the
         level that it names, and one whose type takes any levels refuses it. A column that
         the class declares keeps its type, and its values are checked; a table takes another
         column where its class is `open`.
@@ -280,7 +280,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
     @refusing
     def summarize(
         self,
-        aggregates: Mapping[str, str | Template | Expr],
+        aggregates: Mapping[str, Template | Expr],
         *,
         by: str | Sequence[str] | None = None,
         n_threads: int | None = None,
@@ -290,7 +290,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         """One row for each group by the columns `by`, or one row in all, with the value
         of each calculation of `aggregates` by the name of its column::
 
-            visits.summarize({"visits": "n()", "longest": "max(end - start)"})
+            visits.summarize({"visits": r8.n(), "longest": r8.max(col.end - col.start)})
 
         The columns of `by` come first, and the groups stand in the order in which each
         first appears. `n_threads` is the number of threads that the work may use,
@@ -310,21 +310,21 @@ class Table(_core.TableValue, metaclass=TableMeta):
     @refusing
     def map(
         self,
-        f: str | Template | Callable[..., Any],
+        f: Template | Callable[..., Any],
         *,
         return_type: Any = None,
         n_threads: int | None = None,
         verbosity: int = 1,
     ) -> Table:
-        """The table of the values that `f`, a text of r8 or a function of Python, gives for
-        each column, under the names of the columns::
+        """The table of the values that `f`, a text of r8 in a template string or a function
+        of Python, gives for each column, under the names of the columns::
 
-            labs.select(["age", "crp"]).map("mean")
-            labs.select(["age", "crp"]).map("range(.x, skip_missing = true)")
+            labs.select(["age", "crp"]).map(t"mean")
+            labs.select(["age", "crp"]).map(t"range(.x, skip_missing = true)")
             labs.select("crp").map(t"(.x - {center}) / {scale}")
 
         `.x` stands for the whole column, `|col| col - mean(col)` gives it another name, and
-        the name of a function, `"mean"`, stands for its call. One value for a column gives
+        the name of a function, `t"mean"`, stands for its call. One value for a column gives
         one row, two give two rows, and a value for each row gives the rows of the table.
         Every column is mapped, and `select()` chooses columns. The new table has no declared
         class, and a column computed from a sensitive one stays sensitive.
@@ -359,7 +359,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         names_from: str,
         *,
         values_from: str | Sequence[str] | None = None,
-        aggregates: Mapping[str, str | Template | Expr] | None = None,
+        aggregates: Mapping[str, Template | Expr] | None = None,
         by: str | Sequence[str] | None = None,
         fill: object = None,
         separator: str = "_",
@@ -373,7 +373,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         value of each calculation of `aggregates` over the rows of the cell::
 
             labs.pivot("test", values_from="value", by="patient")
-            labs.pivot("test", aggregates={"n": "n()"}, by="patient")
+            labs.pivot("test", aggregates={"n": r8.n()}, by="patient")
 
         Without `by`, the groups are those of every column that the call does not name, which
         a message lists. `fill` is the value of a cell that no row gives, by default a

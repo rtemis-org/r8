@@ -4,10 +4,13 @@
 
 use super::messages;
 use crate::ir::{FieldPath, Logic};
+use crate::message::in_backticks;
 use crate::name::is_identifier;
 use crate::problem::PythonSyntax;
+use crate::rules::fault::ExprPlace;
 use crate::rules::operation::HostFunction;
-use crate::rules::text::{call_text_in, string};
+use crate::rules::template::TextGiven;
+use crate::rules::text::{as_code, call_text_in, string};
 
 /// A call with its comparisons in parentheses.
 const PARENTHESES: &str =
@@ -48,6 +51,51 @@ fn calls(name: &str, x: &str, path: &Option<FieldPath>) -> String {
         }
         _ => format!("write a function of r8 before the column, as in `r8.mean({x})`"),
     }
+}
+
+/// What `map()` takes: that of a `Vec`, for which `is_vec` is true, a template string, and
+/// that of a table a function of Python too.
+fn function_form(is_vec: bool) -> &'static str {
+    match is_vec {
+        true => "a template string of r8's text",
+        false => "a function of Python or a template string of r8's text",
+    }
+}
+
+/// The plain text `text`, given where an expression of r8 stands, as what to write
+/// instead: a template string of it, or the column and the constant where it is a name
+/// alone. A text that r8 does not read keeps its braces, which Python's `f"..."` fills.
+fn instead(text: &str, is_function: bool) -> Vec<String> {
+    let place = match is_function {
+        true => ExprPlace::Arrays,
+        false => ExprPlace::Calculation,
+    };
+    let given = TextGiven::plain(text);
+    let (is_read, name) = match is_function {
+        true => (given.parse_function(place, &PythonSyntax).is_ok(), None),
+        false => match given.parse(place, &PythonSyntax) {
+            Ok(Logic::Path(p)) => (true, Some(p)),
+            read => (read.is_ok(), None),
+        },
+    };
+    if let Some(name) = name {
+        let constant = as_code(&string(text), &PythonSyntax);
+        return vec![
+            format!(
+                "write a column as `{}`",
+                column(name.names().iter().map(|n| &**n))
+            ),
+            format!("write the same text for each row as `{constant}`"),
+        ];
+    }
+    let code = match is_read {
+        true => as_code(text, &PythonSyntax),
+        false => format!("t{}", string(text)),
+    };
+    vec![format!(
+        "write r8's text in a template string: {}",
+        in_backticks(&code)
+    )]
 }
 
 messages! {
@@ -223,9 +271,11 @@ names => format!("`{}` must name a column, not a function.", column(names.iter()
     ExpressionMapped = "expression_mapped" {
         /// The expression.
         given: String,
+        /// Whether `map()` is that of a `Vec`.
+        is_vec: bool,
     }
-    |m, _s| format!("`f` must be a function of each column, not the expression `{}`.", m.given),
-    suggests ["write `.x` for the column in r8's text: `t\"(.x - mean(.x)) / 2\"`".to_string()];
+    |m, _s| format!("`f` must be {}, not the expression `{}`.", function_form(m.is_vec), m.given),
+    suggests ["write `.x` for the column in r8's text: `t\".x * 2\"`".to_string()];
 
     /// An attribute of a table's class, which names a column, is compared.
     ColumnKeyCompared = "column_key_compared" {
@@ -295,4 +345,30 @@ names => format!("`{}` must name a column, not a function.", column(names.iter()
     }
     |m, _s| format!("Python's `{}()` must be given a number, not the expression `{}`.", m.function, m.given),
     suggests [format!("write r8's function: `r8.{}(col.age)`", m.name)];
+
+    /// Another object stands where an expression does, such as a plain string.
+    ExpressionForm = "expression_form" {
+        /// The argument, or the column that the expression computes.
+        argument: String,
+        /// What was given.
+        given: String,
+        /// The text, where a string was given.
+        text: Option<String>,
+        /// Whether the argument is the function of `map()`.
+        function: bool,
+        /// Whether that `map()` is one of a `Vec`.
+        is_vec: bool,
+    }
+    |m, s| {
+        let must = match m.function {
+            true => function_form(m.is_vec),
+            false => "an expression of columns or a template string of r8's text",
+        };
+        format!("{} must be {must}, not {}.", s.name(&m.argument), m.given)
+    },
+    suggests match (&m.text, m.function) {
+        (Some(text), _) => instead(text, m.function),
+        (None, true) => vec!["write the name of a function, `t\"sqrt\"`, or `.x` for the column, `t\".x * 2\"`".to_string()],
+        (None, false) => vec!["write an expression as `col.age > 65`".to_string()],
+    };
 }

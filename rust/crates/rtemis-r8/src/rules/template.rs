@@ -356,7 +356,7 @@ impl<'a> TextGiven<'a> {
 fn summary(op: Operator, at: SourceSpan) -> Box<ParseFault> {
     let expected = "a function of one item, not of a whole column";
     let fault = Fault::required(Shape::Form, Part::Op(op), "must be", expected);
-    let table = quoted(&format!("x.select(\"age\").map(\"{}\")", op.as_str()));
+    let table = quoted(&format!("x.select(\"age\").map(t\"{}\")", op.as_str()));
     let hint = phrase!["for one value of a column, map its table, as in ", table];
     Box::new(ParseFault {
         code: "rule_type",

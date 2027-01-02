@@ -27,7 +27,7 @@ class Key(r8.Struct, namespace="notebook_test", description=FORGED):
     token: str = r8.field(r8.type_character(), sensitive=True)
 
 
-class Keys(r8.Table, namespace="notebook_test", rules=r8.rule("n > 0")):
+class Keys(r8.Table, namespace="notebook_test", rules=r8.rule(t"n > 0")):
     label: r8.Vec[str] = r8.column(r8.type_character(), name=FORGED)
     token: r8.Vec[str] = r8.column(r8.type_character(), sensitive=True)
     n: r8.Vec[int] = r8.column(r8.type_integer())
@@ -235,7 +235,7 @@ def test_a_viewer_filters_as_the_call_does(shell: Shell) -> None:
     rows = arrange(1, " age > 60 ", by)
     assert (rows["rows"], rows["total"]) == (2, 4)
     assert comm.ask("r8/page", **ALL)["numbers"] == [3, 2]
-    assert rows["statement"] == 'visits.filter("age > 60 ?? false").sort(by="age")'
+    assert rows["statement"] == 'visits.filter(t"age > 60 ?? false").sort(by="age")'
     made = eval(rows["statement"], {"visits": VISITS})
     assert list(made["age"]) == [65, 72]
     # The row without an age is counted beside the others.

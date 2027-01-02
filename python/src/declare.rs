@@ -44,7 +44,7 @@ use rtemis_r8::value::{Cell, ValueType};
 use crate::capture::{Node, Refused, capture_held};
 use crate::given::Arg;
 use crate::tables::{TableDeclaration, table_declaration_of};
-use crate::template::{GivenText, constant_given, is_expression};
+use crate::template::{GivenText, no_expression};
 use crate::types::{Given, Read, arguments_of, declared_type, declined, received_of};
 use crate::unbuilt;
 use crate::value::{is_optional, object, raised, undeclared};
@@ -147,12 +147,13 @@ pub fn rule(py: Python<'_>, arguments: &Bound<'_, PyDict>) -> PyResult<Rule> {
         let Some(x) = arguments.get_item(name)? else {
             continue;
         };
-        if let Some(m) = constant_given(name, &x) {
-            return Err(declined_message(py, &m));
+        if x.is_none() && name == "when" {
+            continue;
         }
-        if is_expression(&x)? {
-            declared.set_item(name, "true")?;
+        if let Some(m) = no_expression(name, &x)? {
+            return Err(declined_message(py, &*m));
         }
+        declared.set_item(name, "true")?;
     }
     let x = arguments_of(py, "R8::rule", &declared)?;
     let read = |name: &str| -> Option<PyResult<ir::Logic>> {

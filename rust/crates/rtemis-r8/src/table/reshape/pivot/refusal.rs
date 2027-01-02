@@ -17,6 +17,7 @@ use crate::memory::{MemoryRefusal, refusal_of, result_rows_text, rows_text};
 use crate::message::{group_digits, pluralize};
 use crate::metadata::{ColumnKind, factor_words};
 use crate::problem::{Lit, Position, Syntax, ValuesHidden, hides_content};
+use crate::rules::text::as_code;
 use crate::rules::{Shown, TableNotRead};
 use crate::table::join::MAX_ROWS;
 
@@ -667,9 +668,9 @@ impl Refusal for PivotRefusal {
                 Suggestion::words(format!(
                     "give {} to reduce the rows of each cell: {} keeps the last row, {} averages them, and {} counts them",
                     s.name("aggregates"),
-                    format_args!("`last({value})`"),
-                    format_args!("`mean({value})`"),
-                    "`n()`"
+                    format_args!("`{}`", as_code(&format!("last({value})"), s)),
+                    format_args!("`{}`", as_code(&format!("mean({value})"), s)),
+                    format_args!("`{}`", as_code("n()", s))
                 )),
                 Suggestion::words(format!(
                     "add to {} the columns that tell the rows of a cell apart",

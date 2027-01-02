@@ -65,7 +65,7 @@ def read_table(
     type: None = None,
     *,
     columns: str | Sequence[str] | None = None,
-    filter: str | Template | Expr | None = None,
+    filter: Template | Expr | None = None,
     infer_types: InferTypes | None = None,
     missing_strings: str | Sequence[str] | None = None,
     missing_strings_in: Mapping[str, str | Sequence[str]] | None = None,
@@ -85,7 +85,7 @@ def read_table[T: Table](
     type: type[T],
     *,
     columns: str | Sequence[str] | None = None,
-    filter: str | Template | Expr | None = None,
+    filter: Template | Expr | None = None,
     infer_types: InferTypes | None = None,
     missing_strings: str | Sequence[str] | None = None,
     missing_strings_in: Mapping[str, str | Sequence[str]] | None = None,
@@ -105,7 +105,7 @@ def read_table(
     type: Any = None,
     *,
     columns: str | Sequence[str] | None = None,
-    filter: str | Template | Expr | None = None,
+    filter: Template | Expr | None = None,
     infer_types: InferTypes | None = None,
     missing_strings: str | Sequence[str] | None = None,
     missing_strings_in: Mapping[str, str | Sequence[str]] | None = None,
@@ -133,7 +133,7 @@ def read_table(
     `columns` names the columns to read, in their order, and `filter` is a condition as
     `Table.filter()` takes it, over any column of the file::
 
-        r8.read_table("labs.csv", columns=["id", "crp"], filter="crp > 3")
+        r8.read_table("labs.csv", columns=["id", "crp"], filter=col.crp > 3)
 
     A cell is missing where it is empty or `NA`, or one of `missing_strings`, which takes
     the place of both; `missing_strings_in={"age": "-99"}` gives further texts for a column.

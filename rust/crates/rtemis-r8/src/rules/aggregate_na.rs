@@ -9,7 +9,7 @@ use crate::problem::{Syntax, series};
 use crate::rules::nan_causes::ComparedNan;
 use crate::rules::no_column::{NoColumnRead, is_of_no_row};
 use crate::rules::rows_missing::{ChosenFor, MissingRows};
-use crate::rules::text::call_text_in;
+use crate::rules::text::{as_code, call_text_in};
 
 /// An aggregate of a rule that chooses rows, outside `is.na()` and without
 /// `na.rm`, whose value over the table is missing: its expression as the rule
@@ -194,7 +194,8 @@ impl AggregatesNa {
                 ),
             ),
         };
-        let fixed = |a: &AggregateNa| in_backticks(&call_text_in(&a.without_missing(), s));
+        let fixed =
+            |a: &AggregateNa| in_backticks(&as_code(&call_text_in(&a.without_missing(), s), s));
         let suggestion = match self.aggregates.as_slice() {
             [a] => format!("leave out the missing cells with {}", fixed(a)),
             all => format!(

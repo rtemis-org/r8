@@ -4,6 +4,7 @@ import datetime
 import inspect
 import json
 import math
+from string.templatelib import Template
 from typing import Any
 
 import pytest
@@ -17,11 +18,11 @@ BUILTINS = {"abs", "max", "min", "range", "round", "sum"}
 untyped: Any = col
 # The functions without their types, for calls that a type checker refuses.
 r8_: Any = r8
-saved = r8.rule("a > 1 || b > 2")
+saved = r8.rule(t"a > 1 || b > 2")
 
 
 def rules(made: r8.Expr, text: str) -> tuple[r8.Rule, r8.Rule]:
-    return r8.rule(untyped.x == 1, when=made), r8.rule("x == 1", when=text)
+    return r8.rule(untyped.x == 1, when=made), r8.rule(t"x == 1", when=Template(text))
 
 
 class Labs(r8.Table, namespace="functions_test", open=True):

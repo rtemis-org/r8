@@ -26,7 +26,7 @@ class Kernel(r8.Struct, namespace="value_test"):
 class GBM(
     r8.Struct,
     namespace="value_test",
-    rules=r8.rule("learning_rate <= 0.5", when="n_trees > 1000", id="RATE"),
+    rules=r8.rule(t"learning_rate <= 0.5", when=t"n_trees > 1000", id="RATE"),
 ):
     n_trees: int = r8.field(r8.type_integer(min=1), default=100)
     learning_rate: float = r8.type_double(exclusive_min=0)

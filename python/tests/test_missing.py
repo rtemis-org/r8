@@ -127,7 +127,7 @@ def test_a_column_takes_and_gives_the_missing_value() -> None:
     made: Any = x.set({"note": ["a", missing], "arm": ["a", missing]})
     made = made.set_levels("arm", ["a", "b"])
     assert made["note"][1] is missing
-    assert made.filter("is_missing(note)")["note"][0] is missing
+    assert made.filter(t"is_missing(note)")["note"][0] is missing
     labels: Any = made["arm"]
     assert labels[1] is missing and list(labels) == ["a", missing]
 
@@ -376,7 +376,7 @@ def test_nan_equals_nan_and_no_missing_value(tmp_path: Path) -> None:
     assert _core.content_hash(r8.read(tmp_path / "x.r8d")) == _core.content_hash(x)
 
 
-class Ratios(r8.Table, namespace="missing", rules=r8.rule("ratio > 0", id="ABOVE")):
+class Ratios(r8.Table, namespace="missing", rules=r8.rule(t"ratio > 0", id="ABOVE")):
     ratio: r8.Vec[float | r8.Missing] = r8.column(r8.type_double(allow_missing=True))
 
 
@@ -391,9 +391,11 @@ def test_a_rule_refuses_nan_and_holds_for_a_missing_value() -> None:
 def test_a_table_counts_nan_apart_from_missing() -> None:
     x = open_readings(crp=[1.0, nan, missing, nan], age=[1, 2, 3, 4])
     assert "1 missing" in repr(x) and "NaN" in repr(x)
-    assert x.filter("is_missing(crp)").rows == 1
-    assert x.filter("is_nan(crp)").rows == 2
+    assert x.filter(t"is_missing(crp)").rows == 1
+    assert x.filter(t"is_nan(crp)").rows == 2
     assert x.deduplicate(by="crp").rows == 3
-    assert "`is_nan(crp)`" in refused("expression_problems", x.filter, t"crp > {nan}")
+    assert '`t"is_nan(crp)"`' in refused(
+        "expression_problems", x.filter, t"crp > {nan}"
+    )
     assert x.filter(t"crp < {float('inf')} ?? false").rows == 1
     assert "is_missing()" in refused("template_value", x.filter, t"crp > {missing}")

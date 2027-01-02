@@ -134,11 +134,38 @@ pub fn field_text(mut d: Diagnostic, table: &Table, s: &dyn Syntax) -> String {
         );
     }
     d.suggestions.retain(|t| !t.gloss.starts_with(BY_TEMPLATE));
+    for t in &mut d.suggestions {
+        t.gloss = bare(&t.gloss);
+    }
     let text = d.render(s);
     match d.severity {
         Severity::Info => text.replacen(&format!(" [{}]", d.code), "", 1),
         _ => text,
     }
+}
+
+/// `gloss` with the text of each template string, `` `t"is_nan(crp)"` ``, in its place, as the
+/// field takes it: `` `is_nan(crp)` ``.
+fn bare(gloss: &str) -> String {
+    let (mut out, mut rest) = (String::with_capacity(gloss.len()), gloss);
+    while let Some((before, from)) = rest.split_once("`t\"") {
+        let Some((code, after)) = from.split_once("\"`") else {
+            break;
+        };
+        out.push_str(before);
+        out.push('`');
+        let mut chars = code.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                // The escapes of a quote and of a backslash, and a doubled brace.
+                '\\' | '{' | '}' => out.extend(chars.next()),
+                c => out.push(c),
+            }
+        }
+        out.push('`');
+        rest = after;
+    }
+    out + rest
 }
 
 /// `table -> condition`: a condition that shows the form of one, `age > 10`, on the first column

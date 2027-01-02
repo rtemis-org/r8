@@ -6,10 +6,11 @@ A class of `r8.Struct` declares a type:
 
 ```python
 from rtemis import r8
+from rtemis.r8 import col
 
 
 class GBM(
-    r8.Struct, namespace="demo", rules=r8.rule("learning_rate <= 0.5", id="RATE")
+    r8.Struct, namespace="demo", rules=r8.rule(col.learning_rate <= 0.5, id="RATE")
 ):
     n_trees: int = r8.field(r8.type_integer(min=1), default=100)
     learning_rate: float = r8.type_double(exclusive_min=0)

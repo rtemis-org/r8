@@ -625,6 +625,7 @@ pub static ENTRIES: &[Entry] = &[
     record("expression_branch", Argument, Severity::Error),
     record("expression_branches", Argument, Severity::Error),
     record("expression_builtin", Argument, Severity::Error),
+    record("expression_form", Argument, Severity::Error),
     record("column_key_compared", Argument, Severity::Error),
     record("from_impl_result", Result, Severity::Error),
     record("column_name_unquoted", Argument, Severity::Error),

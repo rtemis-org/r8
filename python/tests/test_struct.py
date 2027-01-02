@@ -13,7 +13,7 @@ import pytest
 from rtemis import r8
 
 GBM = """
-class GBM(r8.Struct, namespace="demo", rules=r8.rule("learning_rate <= 0.5", id="RATE")):
+class GBM(r8.Struct, namespace="demo", rules=r8.rule(t"learning_rate <= 0.5", id="RATE")):
     n_trees: int = r8.field(r8.type_integer(min=1), default=100)
     learning_rate: float = r8.type_double(exclusive_min=0)
     weights: r8.Vec[float] = r8.type_vec(r8.type_double(min=0))
@@ -158,9 +158,9 @@ HEADERS = [
     (', namespace="demo", description=1', "type_mismatch", "`description`"),
     (', namespace="demo", rules="a > 1"', "class_rules", "`rules` must be a rule"),
     (', namespace="demo", rules=[1]', "class_rules", "`rules[0]` must be a rule"),
-    (', namespace="demo", rules=r8.rule("b > 1")', "declaration_failed", "`b`"),
+    (', namespace="demo", rules=r8.rule(t"b > 1")', "declaration_failed", "`b`"),
     (
-        ', namespace="demo", rules=r8.rule("a == True")',
+        ', namespace="demo", rules=r8.rule(t"a == True")',
         "declaration_failed",
         "r8 writes `true`",
     ),
@@ -195,7 +195,7 @@ def test_a_field_named_by_a_keyword_takes_an_underscore(
     module: types.ModuleType,
 ) -> None:
     # The rule reads the field by its name in the declaration.
-    code = """class A(r8.Struct, namespace="demo", rules=r8.rule("lambda > 0.0")):
+    code = """class A(r8.Struct, namespace="demo", rules=r8.rule(t"lambda > 0.0")):
     lambda_: float = r8.type_double()"""
     run(module, code)
 
@@ -295,9 +295,9 @@ def test_what_is_not_built_says_so(module: types.ModuleType) -> None:
 
 
 RULES = [
-    'r8.rule("learning_rate <= 0.5", id="RATE")',
-    'r8.rule("a < b", when="!is_missing(a)", description="The \\"order\\".")',
-    'r8.rule("k in [\\"a\\", \\"b\\"]")',
+    'r8.rule(t"learning_rate <= 0.5", id="RATE")',
+    'r8.rule(t"a < b", when=t"!is_missing(a)", description="The \\"order\\".")',
+    'r8.rule(t"k in [\\"a\\", \\"b\\"]")',
 ]
 
 
@@ -307,20 +307,22 @@ def test_the_code_of_a_rule_makes_the_rule(code: str) -> None:
     assert repr(rule) == code
     assert eval(repr(rule), {"r8": r8}) == rule
     assert hash(rule) == hash(eval(code, {"r8": r8}))
-    assert rule != r8.rule("other > 1") and rule != code
+    assert rule != r8.rule(t"other > 1") and rule != code
 
 
 @pytest.mark.parametrize(
     ("arguments", "code"),
     [
-        ({"invariant": "a <"}, "rule_syntax"),
-        ({"invariant": "a > 1", "when": "b >"}, "rule_syntax"),
-        ({"invariant": "a and b"}, "rule_syntax"),
-        ({"invariant": "a == 'x'"}, "rule_syntax"),
-        ({"invariant": 1}, "type_mismatch"),
-        ({"invariant": None}, "string_invalid"),
-        ({"invariant": "a > 1", "id": "a b"}, "rule_id_invalid"),
-        ({"invariant": "a > 1", "description": " "}, "rule_description_invalid"),
+        ({"invariant": t"a <"}, "rule_syntax"),
+        ({"invariant": t"a > 1", "when": t"b >"}, "rule_syntax"),
+        ({"invariant": t"a and b"}, "rule_syntax"),
+        ({"invariant": t"a == 'x'"}, "rule_syntax"),
+        ({"invariant": 1}, "expression_form"),
+        ({"invariant": None}, "expression_form"),
+        ({"invariant": t"a > 1", "id": "a b"}, "rule_id_invalid"),
+        ({"invariant": t"a > 1", "description": " "}, "rule_description_invalid"),
+        ({"invariant": "a > 1"}, "expression_form"),
+        ({"invariant": t"a > 1", "when": "b > 1"}, "expression_form"),
     ],
 )
 def test_a_refused_rule(arguments: dict[str, Any], code: str) -> None:
@@ -331,7 +333,7 @@ def test_a_refused_rule(arguments: dict[str, Any], code: str) -> None:
 
 def test_a_refused_rule_shows_its_text() -> None:
     with pytest.raises(r8.DeclarationError) as e:
-        r8.rule("a > 1 and b")
+        r8.rule(t"a > 1 and b")
     assert "write `a && b`" in str(e.value) and "in `a > 1 and b`" in str(e.value)
 
 

@@ -20,7 +20,9 @@ SHELL = os.environ.get("R8_SHELL", "")
 LABS = "id,crp,site\n1,0.3,a\n2,NA,b\n3,5,\n"
 
 
-class Labs(r8.Table, namespace="read_table_test", rules=r8.rule("crp < 500", id="MAX")):
+class Labs(
+    r8.Table, namespace="read_table_test", rules=r8.rule(t"crp < 500", id="MAX")
+):
     id: r8.Vec[int] = r8.column(r8.type_integer(), unique=True)
     crp: r8.Vec[float | r8.Missing] = r8.column(
         r8.type_double(min=0, allow_missing=True), unit="mg/L"
@@ -100,16 +102,16 @@ def test_a_class_checks_the_table(tmp_path: Path) -> None:
 
 
 def test_the_columns_and_the_rows_that_are_read(labs: Path) -> None:
-    x = r8.read_table(labs, columns=["site", "id"], filter="crp > 1 ?? false")
+    x = r8.read_table(labs, columns=["site", "id"], filter=t"crp > 1 ?? false")
     assert cells(x) == {"site": [None], "id": [3]}
     least = 2
     x = r8.read_table(labs, columns="id", filter=t"id >= {least}", verbosity=0)
     assert cells(x) == {"id": [2, 3]}
     text = raised(r8.ColumnNotFoundError, "unknown_column", labs, columns=["ID"])
     assert "`id`" in text
-    raised(r8.ColumnNotFoundError, "expression_problems", labs, filter="crpp > 1")
-    raised(r8.ValidationError, "rule_syntax", labs, filter="crp >")
-    raised(r8.ValidationError, "condition_missing", labs, filter="crp > 1")
+    raised(r8.ColumnNotFoundError, "expression_problems", labs, filter=t"crpp > 1")
+    raised(r8.ValidationError, "rule_syntax", labs, filter=t"crp >")
+    raised(r8.ValidationError, "condition_missing", labs, filter=t"crp > 1")
 
 
 def test_the_strings_of_a_missing_cell(tmp_path: Path) -> None:
@@ -258,7 +260,7 @@ def test_a_parquet_file_of_some_columns_and_rows(tmp_path: Path) -> None:
     x = r8.read_table(written(tmp_path, LABS), verbosity=0)
     file = tmp_path / "labs.parquet"
     r8.write_table(x, file, verbosity=0)
-    y = r8.read_table(file, columns=["crp"], filter="id >= 2", verbosity=0)
+    y = r8.read_table(file, columns=["crp"], filter=t"id >= 2", verbosity=0)
     assert cells(y) == {"crp": [None, 5.0]}
     raised(r8.ValidationError, "argument_of_delimited", file, delimiter=";")
     file.write_bytes(file.read_bytes()[:40])

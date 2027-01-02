@@ -2,6 +2,7 @@
 
 import copy
 import datetime
+from string.templatelib import Template
 from typing import Any
 
 import numpy as np
@@ -11,7 +12,7 @@ from rtemis import r8
 from rtemis.r8 import col
 
 limit, whole = 60, np.int64(60)
-saved = r8.rule("a > 1 || b > 2")
+saved = r8.rule(t"a > 1 || b > 2")
 name = "body mass"
 day = datetime.date(2026, 1, 2)
 untyped: Any = col
@@ -60,7 +61,10 @@ def refused(make: Any, error: type[Exception] = TypeError) -> Any:
     ],
 )
 def test_an_expression_is_the_text(made: r8.Expr, text: str) -> None:
-    given, written = r8.rule(untyped.x == 1, when=made), r8.rule("x == 1", when=text)
+    given, written = (
+        r8.rule(untyped.x == 1, when=made),
+        r8.rule(t"x == 1", when=Template(text)),
+    )
     assert given == written
     assert hash(given) == hash(written)
     assert repr(given) == repr(written)
@@ -180,7 +184,7 @@ def test_every_argument_takes_an_expression() -> None:
     wide = x.pivot("site", aggregates={"n": t"sum({col.age / 10})"}, verbosity=0)
     assert list(wide["b"]) == [13.0]
     assert r8.rule(col.lo < col.hi, when=col.lo > 0) == r8.rule(
-        "lo < hi", when="lo > 0"
+        t"lo < hi", when=t"lo > 0"
     )
     assert Interval(lo=1, hi=2).hi == 2
     with pytest.raises(r8.ValidationError, match="lo < hi"):
@@ -197,7 +201,7 @@ def test_a_file_is_read_by_an_expression(tmp_path: Any) -> None:
 def test_an_expression_enters_a_template_string() -> None:
     old = (col.age > 50) | (col.age < 20)
     assert r8.rule(t"{old} && site == {'b'}") == r8.rule(
-        '(age > 50 || age < 20) && site == "b"'
+        t'(age > 50 || age < 20) && site == "b"'
     )
     assert list(visits().filter(t"!{old}")["age"]) == [40]
 

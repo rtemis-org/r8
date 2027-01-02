@@ -41,20 +41,20 @@ _NAMES = {
 
 
 def rule(
-    invariant: str | Template | Expr,
+    invariant: Template | Expr,
     *,
-    when: str | Template | Expr | None = None,
+    when: Template | Expr | None = None,
     description: str | None = None,
     id: str | None = None,
 ) -> Rule:
     """A condition that each value of a type satisfies, for `rules=` of its class.
 
     `invariant` is an expression of r8 over the names of the fields, such as
-    `col.learning_rate <= 0.5`, or its text, `"learning_rate <= 0.5"`, and
-    `when` the condition under which the rule applies. `col` of `rtemis.r8` names a field.
-    A template string takes a value of the program, `t"learning_rate <= {limit}"`: a
-    constant, a list of constants, or another rule. A brace of r8's `if` is then
-    doubled.
+    `col.learning_rate <= 0.5`, and `when` the condition under which the rule applies.
+    `col` of `rtemis.r8` names a field. A template string holds r8's text,
+    `t"learning_rate <= {limit}"`, and takes a value of the program: a constant, a list
+    of constants, or another rule. A brace of r8's `if` is then doubled. A plain string
+    raises `DeclarationError`.
     A violation shows `description`, or without one the invariant. `id` names the
     rule, unique within its type.
     """
@@ -320,7 +320,7 @@ class Struct(_core.Value, metaclass=StructMeta):
     A class of it declares a type, each field an annotation and the call of its r8
     type::
 
-        class GBM(r8.Struct, namespace="demo", rules=r8.rule("learning_rate <= 0.5")):
+        class GBM(r8.Struct, namespace="demo", rules=r8.rule(col.learning_rate <= 0.5)):
             n_trees: int = r8.field(r8.type_integer(min=1), default=100)
             learning_rate: float = r8.type_double(exclusive_min=0)
 

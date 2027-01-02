@@ -24,7 +24,7 @@ class Kernel(r8.Enum, namespace="enum_test", description="A kernel"):
     class Linear(r8.Variant): ...
 
     @final
-    class Rbf(r8.Variant, description="Radial", rules=r8.rule("gamma < 10", id="G")):
+    class Rbf(r8.Variant, description="Radial", rules=r8.rule(t"gamma < 10", id="G")):
         gamma: float = r8.field(r8.type_double(exclusive_min=0), default=1.0)
 
     type Value = Linear | Rbf

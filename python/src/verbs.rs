@@ -51,7 +51,7 @@ use crate::missing::is_missing;
 use crate::operations::{cells, distance, texts};
 use crate::table::{Column, Items};
 use crate::tables::{TableValue, cells_of, not_found, table_declaration_of, table_instance};
-use crate::template::{GivenText, constant_given, is_expression};
+use crate::template::{GivenText, is_expression, no_expression, no_function};
 use crate::types::{declared_type, received_of};
 use crate::value::{self, invalid, raised};
 use crate::{argument_problem, exception};
@@ -306,14 +306,11 @@ impl<'py> Arguments<'_, 'py> {
     }
 }
 
-/// The text `x`, given for `name`: a `str`, a template string, or an `Expr`.
+/// The text `x`, given for `name`: a template string or an `Expr`.
 pub(crate) fn text_given(name: &str, x: &Bound<'_, PyAny>) -> PyResult<GivenText> {
-    if let Some(m) = constant_given(name, x) {
-        return Err(raised::<PyTypeError>(x.py(), &m));
-    }
-    match is_expression(x)? {
-        true => GivenText::of(x),
-        false => GivenText::of(checked(name, "string", x)?),
+    match no_expression(name, x)? {
+        Some(m) => Err(raised::<PyTypeError>(x.py(), &*m)),
+        None => GivenText::of(x),
     }
 }
 
@@ -352,11 +349,18 @@ fn not_text(f: &Bound<'_, PyAny>) -> FunctionNotText {
 /// The function that the text `f` gives `map()`, read as `place` reads it.
 fn function(f: &Bound<'_, PyAny>, place: ExprPlace) -> PyResult<Closure> {
     let py = f.py();
+    let is_vec = place == ExprPlace::Arrays;
     if let Ok(e) = f.cast::<Expr>() {
         let given = e.get().text();
-        return Err(raised::<PyTypeError>(py, &ExpressionMapped { given }));
+        return Err(raised::<PyTypeError>(
+            py,
+            &ExpressionMapped { given, is_vec },
+        ));
     }
-    text_given("f", f)?.function(py, "f", place, |py, d| refusal(py, d, &[]))
+    if let Some(m) = no_function("f", f, is_vec)? {
+        return Err(raised::<PyTypeError>(py, &m));
+    }
+    GivenText::of(f)?.function(py, "f", place, |py, d| refusal(py, d, &[]))
 }
 
 /// The map of the function `f` of Python over the columns of the table `x`, whose value
@@ -615,7 +619,7 @@ fn pivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done
     let names_from: String = a.checked("names_from")?.extract()?;
     let read = match a.given("aggregates")?.is_none() {
         true => None,
-        false => Some(a.aggregates(r#"x.pivot("test", aggregates={"n": "n()"})"#)?),
+        false => Some(a.aggregates(r#"x.pivot("test", aggregates={"n": r8.n()})"#)?),
     };
     let (values_from, by) = (a.names_given("values_from")?, a.names_given("by")?);
     let separator: String = a.checked("separator")?.extract()?;
@@ -805,16 +809,16 @@ pub fn table_verb<'py>(
             )?;
             let (mut columns, mut changed) = (Vec::new(), Vec::new());
             let given = |_: &str, x: &Bound<'py, PyAny>| Ok(x.clone());
-            for (name, value) in a.by_column("values", r#"x.set({"ratio": "a / b"})"#, given)? {
+            for (name, value) in
+                a.by_column("values", r#"x.set({"ratio": col.a / col.b})"#, given)?
+            {
                 let at = types.iter().position(|(column, _)| *column == name);
                 let ty = at.map(|i| types.remove(i).1);
-                if let Some(m) = constant_given(&name, &value) {
-                    return Err(raised::<PyTypeError>(py, &m));
-                }
-                let is_text = value.is_instance_of::<PyString>() || is_expression(&value)?;
-                let given = if is_text {
-                    let place = ExprPlace::Calculation;
-                    Given::Expr(expression(py, &name, GivenText::of(&value)?, place)?)
+                // A list or an array holds the cells of the column.
+                let is_one = value.is_instance_of::<PyString>() || value.is_instance_of::<PyBool>();
+                let given = if is_one || is_expression(&value)? {
+                    let text = text_given(&name, &value)?;
+                    Given::Expr(expression(py, &name, text, ExprPlace::Calculation)?)
                 } else {
                     let (cells, changes) = cells_of(x, &name, &value, ty.as_ref(), &options)?;
                     changed.extend(changes);
@@ -845,7 +849,7 @@ pub fn table_verb<'py>(
             )
         }
         "summarize" => {
-            let read = a.aggregates(r#"x.summarize({"n": "n()"})"#)?;
+            let read = a.aggregates(r#"x.summarize({"n": r8.n()})"#)?;
             let by = a.names_or_none("by")?;
             run(&|| x.summarize(&entries_of(&read), &texts(&by), settings))
         }

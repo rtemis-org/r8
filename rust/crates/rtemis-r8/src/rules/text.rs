@@ -68,6 +68,14 @@ pub(crate) fn call_text_in(e: &Logic, s: &dyn Syntax) -> String {
     }
 }
 
+/// `text`, an expression of r8's text, as code that the user of the syntax `s` writes:
+/// `t"is_missing(crp)"` in Python, whose expression is a template string, and the text
+/// itself elsewhere.
+pub(crate) fn as_code(text: &str, s: &dyn Syntax) -> String {
+    let template = s.template(&[text.to_string()], &[]);
+    template.unwrap_or_else(|| text.to_string())
+}
+
 /// The most display columns of a text within an expression that a message writes.
 const SHOWN_TEXT: usize = 100;
 

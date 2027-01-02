@@ -239,7 +239,7 @@ def test_a_column_holds_labels() -> None:
     assert_type(x[Visits.stage], r8.Ordinal)
     assert max(x[Visits.stage]) == "critical"
     assert Visits(arm=list(categorical()), stage=list(ordinal()[:3])) == x
-    assert x.filter('arm == "drug"')["arm"] == categorical()[::2]
+    assert x.filter(t'arm == "drug"')["arm"] == categorical()[::2]
     assert list(x.sort("stage")[Visits.stage]) == STAGES
     assert x.set({"arm": ["drug"] * 3})["arm"] == r8.Categorical(["drug"] * 3, ARMS)
     with pytest.raises(r8.ValidationError, match=r"`arm\[1\]`"):

@@ -139,7 +139,7 @@ impl Rows for Order {
         Ok((rows, told + &said))
     }
 
-    /// `labs.filter("age > 60").sort(by=["sex", "crp"], descending="crp")`.
+    /// `labs.filter(t"age > 60").sort(by=["sex", "crp"], descending="crp")`.
     fn statement(&self, text: &str, arrangement: &Arrangement) -> Option<String> {
         let condition = arrangement.decided();
         if !self.is_named || (condition.is_empty() && arrangement.by.is_empty()) {
@@ -159,7 +159,8 @@ impl Rows for Order {
         };
         let mut made = CallExpr::Variable(text.to_string());
         if !condition.is_empty() {
-            let rule = CallExpr::Text(condition.to_string());
+            let rule = PythonSyntax.template(&[condition.to_string()], &[]);
+            let rule = CallExpr::Source(rule.unwrap_or_default());
             made = call("R8::filter", made, vec![("", rule)]);
         }
         let [by, down] = columns_of(arrangement);

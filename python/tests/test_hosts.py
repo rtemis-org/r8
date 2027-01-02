@@ -24,7 +24,7 @@ class GBM(
     r8.Struct,
     namespace="hosts_test",
     description="A boosted model",
-    rules=r8.rule("learning_rate <= 0.5", id="RATE"),
+    rules=r8.rule(t"learning_rate <= 0.5", id="RATE"),
 ):
     n_trees: int = r8.field(r8.type_integer(min=1), default=100)
     learning_rate: float = r8.type_double(exclusive_min=0)
@@ -32,7 +32,7 @@ class GBM(
 
 
 class Visits(
-    r8.Table, namespace="hosts_test", rules=r8.rule("end >= start", id="ORDER")
+    r8.Table, namespace="hosts_test", rules=r8.rule(t"end >= start", id="ORDER")
 ):
     patient: r8.Vec[str] = r8.column(r8.type_character(), unique=True)
     start: r8.Vec[float] = r8.column(r8.type_double(min=0), unit="days")

@@ -366,13 +366,13 @@ messages! {
         known: bool,
     }
     |m, _s| match crate::name::is_identifier(&m.name) {
-        true => format!("`f` must be an expression of r8 in a string, not the function `{}`.", m.name),
-        false => "`f` must be an expression of r8 in a string, not a function.".to_string(),
+        true => format!("`f` must be a template string of r8's text, not the function `{}`.", m.name),
+        false => "`f` must be a template string of r8's text, not a function.".to_string(),
     },
     suggests [{
         let f = named(&m.name);
         match m.known {
-            true => format!("write its name in a string: `\"{f}\"`"),
+            true => format!("write its name in a template string: `t\"{f}\"`"),
             false => format!("call it for each item: `[{f}(v) for v in x]`"),
         }
     }];
@@ -390,7 +390,7 @@ messages! {
 
     /// `map()` of a table is called with an expression of r8 and a `return_type`.
     ReturnTypeOfText = "return_type_of_text" {}
-    |_m, _s| "`return_type` must be left out where `f` is an expression of r8 in a string, whose type r8 finds itself.".to_string(),
+    |_m, _s| "`return_type` must be left out where `f` is a template string of r8's text, whose type r8 finds itself.".to_string(),
     suggests ["call `x.map(f)`, then `x.set(types={...})` for another type".to_string()];
 
     /// `view()` of a table is called outside a notebook.

@@ -312,7 +312,7 @@ impl Column {
     }
 
     /// The array of the values that `f`, a text of r8, gives for the items, of the same
-    /// length: `x.map(".x * 2")`, `x.map("sqrt")`, or `x.map(t"(.x - {mean}) / {sd}")`.
+    /// length: `x.map(t".x * 2")`, `x.map(t"sqrt")`, or `x.map(t"(.x - {mean}) / {sd}")`.
     /// `[f(v) for v in x]` calls a function of Python. `verbosity=0` silences the messages.
     #[pyo3(signature = (f, *, verbosity = None))]
     fn map(&self, f: &Bound<'_, PyAny>, verbosity: Option<&Bound<'_, PyAny>>) -> PyResult<Column> {

@@ -1,6 +1,7 @@
 """A template string in the texts of r8 that Python gives: a value enters as one constant."""
 
 import datetime
+from string.templatelib import Template
 from typing import Any
 
 import numpy as np
@@ -35,8 +36,8 @@ a, b, limit, flag = 1, 2.5, 60, True
 site, sites = 'c"d', ("a", 'c"d')
 day = datetime.date(2026, 1, 2)
 whole = np.int64(60)
-saved = r8.rule("age > 50 || sbp > 140")
-named = r8.rule("age > 50", when="sbp > 140")
+saved = r8.rule(t"age > 50 || sbp > 140")
+named = r8.rule(t"age > 50", when=t"sbp > 140")
 big = 2**40
 masked = np.ma.array([1, 2], mask=[False, True])
 moment = np.datetime64("2026-01-01")
@@ -64,10 +65,10 @@ moment = np.datetime64("2026-01-01")
     ],
 )
 def test_a_value_enters_as_one_constant(given: Any, written: str) -> None:
-    assert r8.rule(given) == r8.rule(written)
-    assert repr(r8.rule(given)) == repr(r8.rule(written))
+    assert r8.rule(given) == r8.rule(Template(written))
+    assert repr(r8.rule(given)) == repr(r8.rule(Template(written)))
     x = visits()
-    assert list(x.filter(given)["age"]) == list(x.filter(written)["age"])
+    assert list(x.filter(given)["age"]) == list(x.filter(Template(written))["age"])
 
 
 def test_the_items_of_a_vector_enter_as_a_list() -> None:
@@ -78,7 +79,10 @@ def test_the_items_of_a_vector_enter_as_a_list() -> None:
 
 @pytest.mark.parametrize("doses", [[1, 2.5], (2.5, 1), [1.0, 2.5]])
 def test_a_whole_number_among_doubles_is_a_double(doses: Any) -> None:
-    given, written = r8.rule(t"sbp in {doses}"), r8.rule(f"sbp in {list(doses)}")
+    given, written = (
+        r8.rule(t"sbp in {doses}"),
+        r8.rule(Template(f"sbp in {list(doses)}")),
+    )
     assert given == written
     assert hash(given) == hash(written)
     assert repr(given) == repr(written)
@@ -93,7 +97,7 @@ def test_a_whole_number_among_doubles_is_a_double(doses: Any) -> None:
 
 
 def test_every_text_takes_a_template_string() -> None:
-    assert r8.rule("a > 1", when=t"b > {a}") == r8.rule("a > 1", when="b > 1")
+    assert r8.rule(t"a > 1", when=t"b > {a}") == r8.rule(t"a > 1", when=t"b > 1")
     x = visits()
     made = x.set({"older": t"age > {limit}", "place": t"{site}"})
     assert list(made["older"]) == [False, False, True]
@@ -121,9 +125,9 @@ def test_every_text_takes_a_template_string() -> None:
         (t"day == {moment}", ["not an object of class `datetime64`"]),
         (t"{named}", ["`{named}` must hold a rule without `when`"]),
         (t"age > {limit} && sbp > @b", ['write `t"age > {limit} && sbp > {b}"`']),
-        ("age > @limit", ['write `t"age > {limit}"`']),
-        ("age > {limit}", ['write `t"age > {limit}"`']),
-        ("age > val(limit)", ['write it as in `t"sbp > {limit}"`']),
+        (t"age > @limit", ['write `t"age > {limit}"`']),
+        (t"age > {{limit}}", ['write `t"age > {limit}"`']),
+        (t"age > val(limit)", ['write it as in `t"sbp > {limit}"`']),
     ],
 )
 def test_a_refusal_writes_the_correction(given: Any, texts: list[str]) -> None:
@@ -134,7 +138,7 @@ def test_a_refusal_writes_the_correction(given: Any, texts: list[str]) -> None:
 
 def test_a_name_of_no_column_can_be_a_variable() -> None:
     with pytest.raises(r8.ColumnNotFoundError, match=r"`t\"\.\.\. \{limit\} \.\.\.\"`"):
-        visits().filter("age > limit")
+        visits().filter(t"age > limit")
 
 
 def test_a_message_writes_the_constant() -> None:
@@ -143,26 +147,26 @@ def test_a_message_writes_the_constant() -> None:
     y = make(site=["a"], age=[1], sbp=[1], day=[day]).select(["site", "age"])
     joined = x.join(y, by="site", suffix_y="_y")
     said = refused(joined.filter, t"age_y < {limit}")
-    assert "`age_y < 60 ?? false`" in said
+    assert '`t"age_y < 60 ?? false"`' in said
 
 
 def test_skip_missing_takes_a_logical_value() -> None:
-    of = "mean(age{}) > 1"
-    skips = r8.rule(of.format(", skip_missing = true"))
+    def rule_of(flag: str) -> Template:
+        return Template(f"mean(age{flag}) > 1")
+
+    skips = r8.rule(rule_of(", skip_missing = true"))
     assert r8.rule(t"mean(age, skip_missing = {flag}) > 1") == skips
-    assert r8.rule(t"mean(age, skip_missing = {not flag}) > 1") == r8.rule(
-        of.format("")
-    )
-    assert r8.rule(of.format(", skip_missing = false")) == r8.rule(of.format(""))
+    assert r8.rule(t"mean(age, skip_missing = {not flag}) > 1") == r8.rule(rule_of(""))
+    assert r8.rule(rule_of(", skip_missing = false")) == r8.rule(rule_of(""))
     said = refused(r8.rule, t"mean(age, skip_missing = {limit}) > 1")
     assert "must be `true` or `false`, not `60`" in said
-    said = refused(r8.rule, "mean(age, skip_missing = flag) > 1")
+    said = refused(r8.rule, t"mean(age, skip_missing = flag) > 1")
     assert 'write `t"mean(age, skip_missing = {flag}) > 1"`' in said
 
 
 def test_a_value_can_stand_twice() -> None:
     assert r8.rule(t"age == {limit} || sbp > {limit}") == r8.rule(
-        "age == 60 || sbp > 60"
+        t"age == 60 || sbp > 60"
     )
 
 
@@ -179,3 +183,49 @@ def test_a_message_shortens_a_long_value() -> None:
     assert len(first) < 600 and len(second) < 600
     assert len(refused(x.filter, t"site in {text}")) < 600
     assert len(refused(x.filter, t"age in {sites}")) < 600
+
+
+@pytest.mark.parametrize(
+    ("text", "suggested"),
+    [
+        ("age > 60", '`t"age > 60"`'),
+        ("if age > 60 { 1 } else { 2 }", '`t"if age > 60 {{ 1 }} else {{ 2 }}"`'),
+        ("age > {limit}", '`t"age > {limit}"`'),
+        ("age", "`col.age`"),
+        ("body mass", '`t"body mass"`'),
+    ],
+)
+def test_a_plain_string_is_no_expression(text: str, suggested: str) -> None:
+    x: Any = visits()
+    rule: Any = r8.rule
+    for call in (
+        lambda: x.filter(text),
+        lambda: x.set({"made": text}),
+        lambda: x.summarize({"made": text}),
+        lambda: x.pivot("site", aggregates={"made": text}),
+        lambda: rule(text),
+        lambda: rule(t"age > 1", when=text),
+    ):
+        with pytest.raises(TypeError) as e:
+            call()
+        refusal: Any = e.value
+        assert refusal.code == "expression_form"
+        assert suggested in str(refusal)
+
+
+def test_a_plain_string_is_no_function() -> None:
+    x: Any = visits().select("age", verbosity=0)
+    for call in (lambda: x.map("mean"), lambda: x["age"].map("mean")):
+        with pytest.raises(TypeError, match=r'`t"mean"`'):
+            call()
+    with pytest.raises(TypeError, match="function of Python"):
+        x.map(3)
+
+
+def test_the_suggested_string_gives_the_text() -> None:
+    x: Any = visits()
+    place = {"site": "north"}
+    with pytest.raises(TypeError) as e:
+        x.set(place)
+    suggested = str(e.value).split("`")[-2]
+    assert list(x.set({"place": eval(suggested)})["place"]) == ["north"] * 3

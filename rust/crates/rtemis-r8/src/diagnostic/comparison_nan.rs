@@ -8,7 +8,7 @@ use crate::message::in_backticks;
 use crate::problem::Syntax;
 use crate::rules::calc::Computed;
 use crate::rules::key_cells::group_cells;
-use crate::rules::text::{operator_in, text_in};
+use crate::rules::text::{as_code, operator_in, text_in};
 use crate::rules::{ComparedNan, Undefined};
 
 /// The message `comparison_nan` of a condition or a calculation in which a comparison with
@@ -141,7 +141,7 @@ impl ComparisonNan {
             } else {
                 "these rows"
             };
-            let test = in_backticks(&text_in(&test, s));
+            let test = in_backticks(&as_code(&text_in(&test, s), s));
             format!("to find {these}, use the condition {test}")
         });
         let suggestion = suggestion.unwrap_or_else(|| {

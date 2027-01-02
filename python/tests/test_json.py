@@ -16,7 +16,7 @@ class Key(r8.Struct, namespace="json_test"):
     text: str = r8.field(r8.type_character(), sensitive=True)
 
 
-class Fit(r8.Struct, namespace="json_test", rules=r8.rule("rate <= 0.5", id="RATE")):
+class Fit(r8.Struct, namespace="json_test", rules=r8.rule(t"rate <= 0.5", id="RATE")):
     n: int = r8.field(r8.type_integer(min=1), default=100)
     rate: float = r8.type_double(exclusive_min=0)
     weights: r8.Vec[float | r8.Missing] = r8.type_vec(
@@ -45,7 +45,7 @@ class Kernel(r8.Enum, namespace="json_test"):
 
 
 class Visits(
-    r8.Table, namespace="json_test", rules=r8.rule("end >= start", id="ORDER")
+    r8.Table, namespace="json_test", rules=r8.rule(t"end >= start", id="ORDER")
 ):
     patient: r8.Vec[str] = r8.column(r8.type_character(), unique=True)
     start: r8.Vec[float] = r8.column(r8.type_double(), unit="days")

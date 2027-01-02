@@ -20,7 +20,7 @@ use std::borrow::Cow;
 #[derive(Debug)]
 pub struct PythonSyntax;
 
-/// The functions of a table that Python has as methods of `r8.Table`: `x.filter("n > 1")`.
+/// The functions of a table that Python has as methods of `r8.Table`: `x.filter(t"n > 1")`.
 const METHODS: [&str; 16] = [
     "R8::deduplicate",
     "R8::drop",
@@ -423,8 +423,8 @@ fn is_labels(ty: &FieldType) -> bool {
 }
 
 /// `e` with each function that holds an expression in R's code in Python's form:
-/// `val(x)` as `@x` of r8's text, `calc(e)` without a type as the string of `e`,
-/// the code within `rule()` as a string, `calcs()` and `list()` of named entries
+/// `val(x)` as `@x` of r8's text, `calc(e)` without a type as the template string of `e`,
+/// the code within `rule()` as a template string, `calcs()` and `list()` of named entries
 /// as a dictionary, and an argument that is a list of one string as the string. A
 /// function of a table is a method of its first argument ([`METHODS`]).
 fn translated(e: &CallExpr) -> CallExpr {
@@ -433,7 +433,7 @@ fn translated(e: &CallExpr) -> CallExpr {
         items.iter().map(of).collect()
     };
     let text = |x: &CallExpr| match x {
-        CallExpr::Source(t) => CallExpr::Text(t.clone()),
+        CallExpr::Source(t) => CallExpr::Source(crate::rules::text::as_code(t, &PythonSyntax)),
         x => translated(x),
     };
     match e {
@@ -562,7 +562,7 @@ impl Writer for PythonSyntax {
     }
     /// r8's text of the expression, in a string.
     fn expression(&self, e: &Logic) -> String {
-        python_string(&crate::rules::text::text(e))
+        crate::rules::text::as_code(&crate::rules::text::text(e), self)
     }
     fn hole(&self, _what: &str) -> String {
         "...".to_string()
@@ -820,7 +820,7 @@ mod tests {
                     "R8::filter",
                     &[x(), ("rule", call("R8::rule", &[("", mean())]))],
                 ),
-                r#"labs.filter(rule="mean(crp)")"#,
+                r#"labs.filter(rule=t"mean(crp)")"#,
             ),
             (
                 call(
@@ -852,15 +852,15 @@ mod tests {
                     "R8::summarize",
                     &[x(), ("aggregates", call("calcs", &[("m", mean())]))],
                 ),
-                r#"labs.summarize(aggregates={"m": "mean(crp)"})"#,
+                r#"labs.summarize(aggregates={"m": t"mean(crp)"})"#,
             ),
             (
                 call("R8::rule", &[("", source("crp > 1"))]),
-                r#"r8.rule("crp > 1")"#,
+                r#"r8.rule(t"crp > 1")"#,
             ),
             (
                 call("list", &[("m", call("R8::calc", &[("", source("n()"))]))]),
-                r#"{"m": "n()"}"#,
+                r#"{"m": t"n()"}"#,
             ),
             (
                 CallExpr::Duration {

@@ -22,7 +22,7 @@ class Visits(
     r8.Table,
     namespace="tables_test",
     description="The visits",
-    rules=r8.rule("end >= start", id="ORDER"),
+    rules=r8.rule(t"end >= start", id="ORDER"),
 ):
     patient: r8.Vec[str] = r8.column(r8.type_character(), unique=True)
     start: r8.Vec[float] = r8.column(r8.type_double(min=0), unit="days")
