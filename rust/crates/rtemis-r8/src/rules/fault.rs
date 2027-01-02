@@ -1254,7 +1254,8 @@ mod tests {
     #[test]
     fn code_at_the_start_of_a_sentence_keeps_its_letters() {
         let start = |f: Fault| f.capitalized(&f.sentence(&Neutral));
-        // Code that holds a backtick has none around it.
+        // Code that holds a backtick has none around it, and parentheses where
+        // neither a name nor a call shows its end.
         let least = "min(`Date Egg`)";
         assert_eq!(
             start(must(code(least), "must be", "a number")),
@@ -1262,7 +1263,7 @@ mod tests {
         );
         assert_eq!(
             start(must(code("age - min(`Date Egg`)"), "must be", "a number")),
-            "age - min(`Date Egg`) must be a number"
+            "(age - min(`Date Egg`)) must be a number"
         );
         let inside = must(
             phrase!["the first argument of ", code(least)],

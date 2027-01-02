@@ -16,7 +16,7 @@ import { serve } from "../serve.ts";
 const LITERALS = resolve(import.meta.dirname, "given.ts");
 
 const STATEMENTS = [
-  'labs = read_table("labs.csv")\nlabs\nlabs |> filter(crp > 1.5) # a comment\n2 + 0.5',
+  'labs = read_table("labs.csv")\nlabs\nlabs |> filter(crp > 1.5 ?? false) # a comment\n2 + 0.5',
   "labs |> filter(crpp > 1)",
   "filter",
   ":distributions on",

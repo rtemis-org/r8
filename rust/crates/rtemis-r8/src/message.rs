@@ -366,14 +366,48 @@ pub fn cut_text(t: &str, at: usize) -> String {
     crate::layout::cut(t, at, false)
 }
 
-/// `code` in the backticks that mark code in a sentence. Code that holds a
-/// backtick, as a name such as `` `site.text` `` does, stands as it is, since a
-/// second pair around it would read as the end of the first.
+/// `code` in the marks that show where it starts and ends in a sentence:
+/// backticks, and for code that holds a backtick, whose pair around it would
+/// read as the end of the first, parentheses, which are code too:
+/// ``(`mean crp` > 2)``. A name, `` `site.text` ``, and a call,
+/// ``mean(`mean crp`)``, show their own ends and stand as they are.
 pub(crate) fn in_backticks(code: &str) -> String {
-    match code.contains('`') {
-        true => code.to_string(),
-        false => format!("`{code}`"),
+    match code {
+        _ if !code.contains('`') => format!("`{code}`"),
+        _ if shows_its_ends(code) => code.to_string(),
+        _ => format!("({code})"),
     }
+}
+
+/// `code -> logical`: whether `code` is one quoted name, one call, or an
+/// expression in one pair of parentheses: no character outside its quotes and
+/// its brackets is a space or follows a closed pair.
+fn shows_its_ends(code: &str) -> bool {
+    let (mut depth, mut quote, mut is_closed) = (0_u32, None, false);
+    let mut chars = code.chars();
+    while let Some(c) = chars.next() {
+        if let Some(q) = quote {
+            match c {
+                '\\' => drop(chars.next()),
+                _ if c == q => (quote, is_closed) = (None, depth == 0),
+                _ => {}
+            }
+            continue;
+        }
+        if depth == 0 && (is_closed || c.is_whitespace()) {
+            return false;
+        }
+        match c {
+            '`' | '"' | '\'' => quote = Some(c),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth = depth.saturating_sub(1);
+                is_closed = depth == 0;
+            }
+            _ => {}
+        }
+    }
+    true
 }
 
 /// `text` with its first letter in upper case, where that is an ASCII letter. For
@@ -466,6 +500,24 @@ mod tests {
                     in_rust: *r,
                 })
                 .collect(),
+        }
+    }
+
+    #[test]
+    fn code_in_a_sentence_shows_where_it_ends() {
+        for (code, shown) in [
+            ("crp > 2", "`crp > 2`"),
+            ("`mean crp`", "`mean crp`"),
+            ("mean(`mean crp`)", "mean(`mean crp`)"),
+            ("`mean crp` > 2.0", "(`mean crp` > 2.0)"),
+            ("`mean crp`.text", "(`mean crp`.text)"),
+            ("`a b` > `c d`", "(`a b` > `c d`)"),
+            ("f(`a b`) + g(1)", "(f(`a b`) + g(1))"),
+            ("(`a b` + 1) * 2", "((`a b` + 1) * 2)"),
+            ("f(\"a)\", `b c`)", "f(\"a)\", `b c`)"),
+            ("labs |> filter(`a b` > 1)", "(labs |> filter(`a b` > 1))"),
+        ] {
+            assert_eq!(in_backticks(code), shown);
         }
     }
 

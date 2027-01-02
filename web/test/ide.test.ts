@@ -254,7 +254,7 @@ for (const name of names) {
     });
 
     test("a second run joins the charts of its pane, and a table's rows stand beside its line", async () => {
-      await write('labs = read_table("labs.csv")\nlabs |> filter(crp > 1000)\nlabs |> draw_scatter(x = age, y = crp)');
+      await write('labs = read_table("labs.csv")\nlabs |> filter(crp > 1000 ?? false)\nlabs |> draw_scatter(x = age, y = crp)');
       await page.locator("#clear").click();
       await page.locator("#tab-charts").click();
       await page.locator("#charts .r8-empty").waitFor();

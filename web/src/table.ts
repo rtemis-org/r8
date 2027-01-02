@@ -142,7 +142,11 @@ export class Table {
     return this.#asks.page(this, rows, columns);
   }
 
-  /** The rows where `condition` is true, which copies no column. */
+  /**
+   * The rows where `condition` is true, which copies no column. The promise rejects where the
+   * condition is missing in a row, as `{ ">": [{ val: ["age"] }, 60] }` is where `age` is missing.
+   * `{ "??": [condition, false] }` leaves these rows out, and `true` keeps them.
+   */
   async filter(condition: Expression): Promise<Table> {
     checkFinite(condition, "condition of `filter()`");
     return this.#asks.make("filter", condition, this);

@@ -526,7 +526,8 @@ export class Session {
    * is read, so that a column that r8 does not read refuses nothing where it is left out.
    *
    * With `filter`, the table has the rows where the condition is true, which can read any
-   * column of the file. Of a Parquet file, the parts that cannot hold such a row are not read.
+   * column of the file. The promise rejects where it is missing in a row, as it does in
+   * `Table.filter()`. Of a Parquet file, the parts that cannot hold such a row are not read.
    * The cells of the other rows are not checked, which a message of the table states.
    *
    * With `levels`, for a file whose factors are stored as texts, these text columns are factors

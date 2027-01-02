@@ -325,7 +325,7 @@ for (const name of names) {
           await session.addFile("labs.csv", new Blob([["id,mean crp,site", ...rows].join("\n")]));
           const labs = await session.readTable("labs.csv");
           const crp = { val: ["mean crp"] };
-          const high = await labs.filter({ ">": [crp, 2] });
+          const high = await labs.filter({ "??": [{ ">": [crp, 2] }, false] });
           const one = await high.filter({ in: [{ val: ["site"] }, ["O'Neil"]] });
           const bySite = await high.summarize({ mean: { mean: [crp] } }, { by: ["site"] });
           const sorted = await labs.sort(["mean crp"], { descending: ["mean crp"] });
@@ -891,8 +891,9 @@ for (const name of names) {
           await session.addFile("ages.csv", new Blob(["id,age\na,41\nb,70\nc,\n"]));
           await r8.run('read_table("ages.csv") |> write_table("ages.parquet")');
           const old: unknown[] = [];
+          const filter = { "??": [{ ">": [{ val: ["age"] }, 60] }, false] };
           for (const file of ["ages.csv", "ages.parquet"]) {
-            const some = await session.readTable(file, { columns: ["id"], filter: { ">": [{ val: ["age"] }, 60] } });
+            const some = await session.readTable(file, { columns: ["id"], filter });
             const [ids] = await some.arrays(["id"]);
             old.push([some.rowCount, (await some.columns()).length, String(ids?.values?.[0])]);
           }
@@ -933,9 +934,9 @@ for (const name of names) {
           const { session } = r8;
           await session.addFile("labs.csv", new Blob(["id,crp\na,1\nb,2\nc,9\nd,\n"]));
           const labs = await session.readTable("labs.csv");
-          const high = await labs.filter({ ">": [{ val: ["crp"] }, 1] });
+          const high = await labs.filter({ "??": [{ ">": [{ val: ["crp"] }, 1] }, false] });
           const mean = await high.summarize({ mean: { mean: [{ val: ["crp"] }] } });
-          await r8.run('x = read_table("labs.csv")\ny = x |> filter(crp > 5)');
+          await r8.run('x = read_table("labs.csv")\ny = x |> filter(crp > 5 ?? false)');
           const [first, lost] = [await session.table("x"), await session.table("y")];
           const ofLost = await lost.filter({ ">": [{ val: ["crp"] }, 1] });
           await r8.run("x = 3");

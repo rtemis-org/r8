@@ -54,7 +54,9 @@ sys <- function(run, before = NULL, after = NULL) {
 }
 
 # A rule `d1 < q` with `q` the quantile of the standard normal at `p`, which
-# keeps a fraction `p` of the rows where d1 is present.
+# keeps a fraction `p` of the rows where d1 is present. R8 refuses a condition
+# that is missing in a row, so its rule states that these rows are left out, as
+# `which()` and data.table do.
 filter_rule <- function(p) {
   pct <- formatC(100 * p, width = 2L, flag = "0")
   scenario(
@@ -63,7 +65,7 @@ filter_rule <- function(p) {
     sprintf("Filter by a rule, %s%% of rows", 100 * p),
     setup = function(D, S) {
       S$q <- stats::qnorm(p)
-      S$rule <- eval(bquote(R8::rule(d1 < .(S$q))))
+      S$rule <- eval(bquote(R8::rule(d1 < .(S$q) ?? FALSE)))
     },
     systems = list(
       R8 = sys(function(D, S) R8::r8filter(D$v, S$rule)),

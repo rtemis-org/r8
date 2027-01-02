@@ -559,7 +559,7 @@ test_that("dates and date-times are compared with text and with R's values", {
   expect_identical(kept(x, rule(day >= val(since))), 4:6)
   expect_identical(kept(x, rule(day %in% val(since + 0:1))), 4:5)
   expect_message(
-    expect_identical(nrow(r8filter(x, rule(day == max(day) ?? FALSE))), 0L),
+    expect_identical(nrow(r8filter(x, rule(day == max(day)??FALSE))), 0L),
     class = "r8_info_rule_aggregate_na"
   )
   expect_identical(kept(x[-3, ], rule(day == max(day))), 6L)

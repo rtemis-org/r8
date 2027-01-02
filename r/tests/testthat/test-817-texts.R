@@ -54,7 +54,7 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
     verbosity = 0L
   )
   expect_match(class(y)[[1L]], "::Labs$")
-  low <- r8filter(y, rule(crp.text == "<0.3" ?? FALSE))
+  low <- r8filter(y, rule(crp.text == "<0.3"??FALSE))
   expect_identical(nrow(low), 37L)
   expect_identical(names(y), c("id", "crp", "crp.text", "ferritin"))
   expect_identical(r8columns(y)$of[[3L]], "crp")
