@@ -54,6 +54,7 @@ mod kernel;
 pub mod key_cells;
 mod nan_causes;
 mod no_column;
+pub mod operation;
 pub mod parallel;
 pub(crate) mod parse;
 pub(crate) mod parse_fault;

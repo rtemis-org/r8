@@ -24,6 +24,8 @@ pub enum SessionValue {
     Constant(Logic),
     /// A saved rule. An expression takes a rule without `when`.
     Rule(Box<RuleDef>),
+    /// An expression that the host holds as an object, such as Python's `col.age > 65`.
+    Expr(Box<Logic>),
     /// A value that only a run gives, that of a workflow's parameter or of a step, by its path.
     Source(FieldPath),
     /// A value of another kind, such as a table, by its description, which the
@@ -116,6 +118,7 @@ pub(crate) fn enter(
             return Err(word_kind(&kind, at, ExprPlace::Rule));
         }
         Some(SessionValue::Source(path)) => Logic::Source(path),
+        Some(SessionValue::Expr(e)) => *e,
         Some(SessionValue::Rule(rule)) => {
             let RuleDef {
                 invariant, when, ..
@@ -165,6 +168,7 @@ pub(crate) fn skips_missing(
         Some(SessionValue::Source(path)) => return Ok(Logic::Source(path)),
         Some(SessionValue::Constant(l)) => Part::Expr(Box::new(l)).into(),
         Some(SessionValue::Rule(_)) => "a rule".into(),
+        Some(SessionValue::Expr(e)) => Part::Expr(e).into(),
         Some(SessionValue::Other(r)) => Part::Received(Box::new(r)).into(),
         Some(SessionValue::OtherItem(_)) => "a list".into(),
         Some(SessionValue::IntegerOutOfRange) => "an integer".into(),
@@ -185,6 +189,7 @@ fn unknown(names: &[&str], values: &dyn SessionValues) -> Fault {
             SessionValue::Constant(l) => Part::Expr(Box::new(l)),
             SessionValue::Source(_) => Part::Words("a value that the run gives"),
             SessionValue::Rule(_) => Part::Words("a rule"),
+            SessionValue::Expr(e) => Part::Expr(e),
             SessionValue::IntegerOutOfRange => Part::Words("an integer"),
             SessionValue::Other(r) | SessionValue::OtherItem(r) => Part::Received(Box::new(r)),
         };
