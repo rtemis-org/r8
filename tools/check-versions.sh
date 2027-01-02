@@ -87,7 +87,10 @@ exact() {
 }
 exact "binding requirement of rtemis-r8" "$binding_req"
 exact "binding requirement of rtemis-r8-io" "$binding_io_req"
-exact "binding crate of Python, as its package" "$python_binding" "$python_package"
+# A prerelease of the package is `0.8.0a1` by PEP 440, and that of its crate
+# `0.8.0-alpha.1` by Cargo's rules.
+cargo_version() { echo "$1" | sed -E -e 's/^([0-9.]+)a([0-9]+)$/\1-alpha.\2/' -e 's/^([0-9.]+)b([0-9]+)$/\1-beta.\2/' -e 's/^([0-9.]+)rc([0-9]+)$/\1-rc.\2/'; }
+exact "binding crate of Python, as its package" "$python_binding" "$(cargo_version "$python_package")"
 exact "python/uv.lock" "$(python_locked uv.lock rtemis-r8)" "$python_package"
 exact "python/Cargo.lock" "$(python_locked Cargo.lock r8-py)" "$python_binding"
 check "rtemis-r8 requirement of rtemis-r8-api" "$api_req"

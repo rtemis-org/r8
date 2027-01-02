@@ -36,6 +36,26 @@ install venv=env("VIRTUAL_ENV", ""): env
 test *args: build
     uv run --no-sync pytest -q -rs {{ args }}
 
+# `version` is X.Y.Z, or a prerelease by PEP 440, such as 0.8.0a1, which Cargo writes
+# 0.8.0-alpha.1. `just open-version` at the root sets the version of everything.
+# Set the version of the package, of its crate, and of both locks
+version version:
+    sed -i.bak "1,/^version = /s/^version = \".*\"$/version = \"{{ version }}\"/" pyproject.toml
+    sed -i.bak "1,/^version = /s/^version = \".*\"$/version = \"$(echo '{{ version }}' | sed -E -e 's/a([0-9]+)$/-alpha.\1/' -e 's/b([0-9]+)$/-beta.\1/' -e 's/rc([0-9]+)$/-rc.\1/')\"/" Cargo.toml
+    rm pyproject.toml.bak Cargo.toml.bak
+    cargo update --quiet --workspace --offline
+    uv lock --quiet --offline
+    cd .. && bash tools/check-versions.sh
+
+# Write the licenses of the Rust crates in the wheels
+licenses:
+    cd .. && python3 tools/rust-licenses.py
+
+# `wheel` is a file that `maturin build` or `just install` made, for the Python `python`.
+# Check that a wheel stands beside rtemis and rtemis-a3 of PyPI
+check-siblings wheel python="3.14":
+    sh ../tools/check-python-siblings.sh "{{ wheel }}" "{{ python }}"
+
 # A warning of clippy is an error.
 # Check the Rust and Python code with rustfmt, clippy, ruff, and ty
 check: env
@@ -44,6 +64,7 @@ check: env
     uv run --no-sync ruff check .
     uv run --no-sync ruff format --check .
     uv run --no-sync ty check
+    cd .. && python3 tools/rust-licenses.py --check
 
 # Format the Rust and Python code
 format: env

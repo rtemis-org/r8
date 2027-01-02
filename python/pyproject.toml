@@ -5,11 +5,36 @@ build-backend = "maturin"
 [project]
 name = "rtemis-r8"
 version = "0.8.0"
-description = "Python binding of the R8 type system"
+description = "Typed structs, enums, and tables, checked in Rust and shared with R"
+readme = "README.md"
 requires-python = ">=3.14"
 license = "BSD-3-Clause"
-# PyPI refuses a distribution of this classifier.
-classifiers = ["Private :: Do Not Upload"]
+license-files = ["LICENSE", "LICENSE-RUST.txt"]
+authors = [{ name = "E.D. Gennatas" }]
+keywords = ["types", "validation", "schema", "data frame", "units", "parquet", "r", "rtemis"]
+classifiers = [
+    # PyPI refuses a distribution of this classifier.
+    "Private :: Do Not Upload",
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://r8.rtemis.org"
+Documentation = "https://docs.rtemis.org/python/r8"
+Repository = "https://github.com/rtemis-org/r8"
+Issues = "https://github.com/rtemis-org/r8/issues"
 
 [dependency-groups]
 dev = ["maturin>=1.16,<2", "numpy>=2", "pytest>=9", "ruff", "ty>=0.0.81"]
@@ -22,6 +47,16 @@ bench = ["attrs>=26.1", "msgspec>=0.23", "pydantic>=2.14"]
 module-name = "rtemis.r8._core"
 # The viewer of tables for JupyterLab, which `just notebook` in `editors/vscode` builds.
 data = "jupyter"
+# The source distribution holds this file at its root and the crate below `python/`,
+# so the viewer's directory is added beside this file, where `data` is looked up.
+include = [{ path = "jupyter/**/*", format = "sdist" }]
+# The source distribution builds a wheel and holds no more: the tests read the
+# conformance corpus of the repository.
+exclude = [
+    { path = "bench/**/*", format = "sdist" },
+    { path = "examples/**/*", format = "sdist" },
+    { path = "tests/**/*", format = "sdist" },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
