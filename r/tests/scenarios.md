@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 117 files of 1647 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 118 files of 1654 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -54,7 +54,7 @@ What each feature does, in 117 files of 1647 tests. The runtime has its own test
 | `test-143-version.R` | The version of the runtime that the package is built with. | 2 |
 | `test-144-scenarios.R` | The written list of the scenarios is that of the test files. | 3 |
 | `test-145-calls.R` | Descriptions of parameters, the JSON Schema of a function's arguments, and documents of a call: r8check_call(), r8call_from_json(), and r8call_to_json(). | 8 |
-| `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 47 |
+| `test-146-summarize.R` | Expressions as values, columns computed from them, summaries of the groups of a table's rows, and maps of one expression or typed function over columns. The conformance corpus (conformance/summarize/) has the semantics of each aggregate. | 49 |
 | `test-147-map.R` | Maps of a typed function over the items of a list or a vector, with constant arguments, in the container of the function's return type. | 30 |
 | `test-148-explain.R` | The plan of a call of a table function before it runs: its stages, where each runs, the typed functions it would call, and its flowchart. | 13 |
 | `test-149-rtemis-grouped.R` | The grouped work of rtemis as R8 calls, against base R: the tuner's summary of each metric by its combination of hyperparameters, and the ROC curve's count of each curve's vertices and its down-sample of each curve. | 2 |
@@ -107,6 +107,7 @@ What each feature does, in 117 files of 1647 tests. The runtime has its own test
 | `test-193-paths.R` | A problem's path is the R expression that reads the element at fault: `[` for an element of an atomic vector, `[[` for an element of a list and for the value at a key of a map, which reads the element of a named vector and of a named list alike. | 3 |
 | `test-194-positions.R` | A field of `type_position()` holds positions from 1 in R and from 0 in R8's records, so one value has one JSON form, one file, and one hash in every language. The rules `in_bounds()` and `disjoint()` bound positions; a rule that compares a position with a number is refused at declaration. | 16 |
 | `test-195-table-corpus.R` | R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`, `r8set_levels()`, `r8rename_levels()`, `rbind()`, and `r8convert()` give the result tables, the refusals, and the messages of the cases of `index`, `take`, `select`, `drop`, `sort`, `rename`, `set_levels`, `rename_levels`, `bind`, `convert`, and `declared_again` of the conformance corpus. | 3 |
+| `test-196-omit-missing.R` | The rows of a table without a missing value, `r8omit_missing()`, and the table whose columns hold none, `r8require_nonmissing()`: the message, the refusal, and the types of the result. The conformance corpus has the cases that every host shares. | 5 |
 | `test-196-progress-line.R` | The progress line that a long map draws in an interactive session: the stack of the open maps on one line, written over itself to standard error. Tests run in a session that is not interactive, so each test of the line sets the console of R8's tests (`r8_progress_force()`), in which the session draws in ASCII, and reads what the line writes to standard error. | 12 |
 | `test-197-grouping-memory.R` | The memory of a grouping of rows by key columns: r8summarize(), r8map(), and r8set() with `by`, and r8pivot(), admit the arrays that the rows bound before the grouping, then the index of the groups as the grouping allocates it, within the setting `memory_limit`. The index of one key of integers is a direct index of its range, admitted once the pass of its bounds gives the width; the keys of several columns refine a direct index of the groups so far times the places of each key; a key of texts is a hash, admitted before each growth. A need above the limit is the refusal of the call's function, and a need above half the limit runs with the message `memory_share`. | 5 |
 | `test-198-value-guards.R` | A value's attributes, and the base functions that take a value apart. | 10 |

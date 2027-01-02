@@ -68,7 +68,7 @@ several columns without \code{\link[=each]{each()}}, is refused: name it.
 A number's kind follows R's arithmetic and is known before the expression runs:
 \itemize{
 \item Integer: an integer column, an integer constant (\code{1L}), \code{n()}, \code{count()},
-\code{n_distinct()}, \code{na_count()}, \code{nchar()}, and \code{as_integer()}; and, of integers,
+\code{n_distinct()}, \code{na_count()}, \code{n_nonmissing()}, \code{nchar()}, and \code{as_integer()}; and, of integers,
 \code{+}, \code{-}, \code{*}, \code{\%\%}, \code{abs()}, \code{sum()}, and a choice (\code{min()}, \code{max()}, \code{first()},
 \code{last()}, \code{pmin()}, \code{pmax()}, \code{if}, and \verb{\%??\%}).
 \item Double: a double operand, a double constant (\code{1}), \code{/}, \code{^}, a root, a
@@ -112,6 +112,7 @@ with \code{by}.
 \item \code{n()}: the number of rows.
 \item \code{count(cond)}: the rows where \code{cond} is true.
 \item \code{na_count(x)}: the missing cells of \code{x}, without \code{NaN}.
+\item \code{n_nonmissing(x)}: the cells of \code{x} that are not missing, \code{NaN} among them.
 \item \code{n_distinct(x)}: the distinct values of \code{x}, the missing cells counted as one, and
 every \code{NaN} as another.
 \item \code{sum()}: of integers an integer, and of doubles the exact sum, rounded once.
@@ -142,12 +143,18 @@ Missing cells:
 \item An aggregate over a missing cell is missing, and so are \code{first()} and
 \code{last()} of a missing first or last cell. An aggregate over a \code{NaN} and no missing cell
 is \code{NaN}.
-\item \code{na.rm = TRUE} leaves out the missing cells and every \code{NaN}, and \code{na_count()} takes none.
+\item \code{na.rm = TRUE} leaves out the missing cells and every \code{NaN}. \code{na_count()} and
+\code{n_nonmissing()} take none.
 \code{cor()} leaves out the rows where one of its two columns has either.
+\item \code{omit_missing(x)} as the operand of an aggregate, \code{calc(mean(omit_missing(crp)))}, leaves
+out the missing cells and keeps every \code{NaN}. It stands nowhere else in \code{calc()}, since it
+gives fewer values than the table has rows.
+\item \code{require_nonmissing(x)} is \code{x}, and an error of its row where \code{x} is missing. A \code{NaN}
+stays.
 \item \code{rank()} of a missing cell is missing, and that of \code{NaN} is \code{NaN}. Neither counts among
 the places of the others, as with \code{na.last = "keep"} of R's \code{rank()}, so \code{rank()} takes
 no \code{na.rm}.
-\item With no cell left, \code{sum()}, \code{n_distinct()}, and \code{na_count()} are 0. \code{mean()},
+\item With no cell left, \code{sum()}, \code{n_distinct()}, \code{na_count()}, and \code{n_nonmissing()} are 0. \code{mean()},
 \code{median()}, \code{quantile()}, \code{sd()}, and \code{var()} are \code{NaN}, with the message
 \code{calculation_nan}, and so are \code{sd()} and \code{var()} of one cell, and \code{cor()} of fewer than
 two rows or of a column whose numbers are all equal. \code{min()}, \code{max()}, \code{first()},

@@ -8,7 +8,7 @@ r8dry_run(call)
 }
 \arguments{
 \item{call}{Call: A call of \code{r8rename()}, \code{r8clean_names()}, \code{r8select()},
-\code{r8drop()}, \code{r8set()}, \code{r8map()}, \code{r8summarize()}, \code{r8filter()},
+\code{r8drop()}, \code{r8set()}, \code{r8map()}, \code{r8summarize()}, \code{r8filter()}, \code{r8omit_missing()},
 \code{r8join()}, \code{r8unpivot()}, or \code{r8pivot()}.}
 }
 \value{
@@ -81,7 +81,8 @@ the groups of its keys' cells, which the call numbers and the dry run leaves
 to it: \code{rows_after} is \code{NA}, printed \code{unknown}. For \code{\link[=r8filter]{r8filter()}}, the columns
 are those of the table, and the rule is evaluated over the rows, which are not
 gathered: the rows after are those where it is true, and a rule that is missing in
-a row is refused as the call refuses it. The dry run of \code{r8set()} checks each
+a row is refused as the call refuses it. \code{\link[=r8omit_missing]{r8omit_missing()}} likewise gives the exact
+rows after and the types of its columns. The dry run of \code{r8set()} checks each
 vector that the call takes as the call checks it, against the table's rows, the
 type of a declared column, and the rules that read it, those that read a
 computed column left to the call, and writes no message. \code{facts} lists the

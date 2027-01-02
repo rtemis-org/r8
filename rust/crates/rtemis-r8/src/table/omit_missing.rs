@@ -362,7 +362,11 @@ impl Refusal for CellsMissing {
         // Without `columns`, the call takes every column.
         if others == 0 {
             let names: Vec<&str> = named.iter().map(|c| &*c.name).collect();
-            arguments.push(("columns", CallExpr::from(names)));
+            let columns = match names[..] {
+                [name] => CallExpr::from(name),
+                _ => CallExpr::from(names),
+            };
+            arguments.push(("columns", columns));
         }
         let rows = match &self.columns[..] {
             [column] if column.count == 1 => "leave this row out with",

@@ -18,7 +18,7 @@ with other host languages.
 \code{\link[=r8columns]{r8columns()}}, \code{\link[=r8clean_names]{r8clean_names()}}, \code{\link[=r8check]{r8check()}}.
 \item Work on tables: \code{\link[=r8filter]{r8filter()}}, \code{\link[=r8select]{r8select()}}, \code{\link[=r8drop]{r8drop()}}, \code{\link[=r8rename]{r8rename()}},
 \code{\link[=r8set]{r8set()}}, \code{\link[=r8set_levels]{r8set_levels()}}, \code{\link[=r8rename_levels]{r8rename_levels()}}, \code{\link[=r8nan_to_missing]{r8nan_to_missing()}},
-\link[=table_cells]{cells of a table}, \code{\link[=r8sort]{r8sort()}}, \code{\link[=r8deduplicate]{r8deduplicate()}},
+\code{\link[=r8omit_missing]{r8omit_missing()}}, \code{\link[=r8require_nonmissing]{r8require_nonmissing()}}, \link[=table_cells]{cells of a table}, \code{\link[=r8sort]{r8sort()}}, \code{\link[=r8deduplicate]{r8deduplicate()}},
 \code{\link[=r8summarize]{r8summarize()}}, \code{\link[=r8pairwise_cor]{r8pairwise_cor()}}, \code{\link[=r8map]{r8map()}}, \code{\link[=r8pivot]{r8pivot()}},
 \code{\link[=r8unpivot]{r8unpivot()}}, \code{\link[=r8join]{r8join()}}, \code{\link[=r8join_asof]{r8join_asof()}}, \code{\link[=r8join_overlap]{r8join_overlap()}}.
 \item Expressions over columns: \code{\link[=calc]{calc()}}, \code{\link[=calcs]{calcs()}}, \code{\link[=each]{each()}}, \code{\link[=val]{val()}},

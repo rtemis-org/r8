@@ -383,7 +383,12 @@ Ops.r8_rule <- function(e1, e2) {
 #' @noRd
 condition_of_rule <- function(r, operator, is_after) {
   if (!is.null(r[["when"]])) {
-    r8_fail("rule_with_when", operator = operator, is_after = is_after, received = r)
+    r8_fail(
+      "rule_with_when",
+      operator = operator,
+      is_after = is_after,
+      received = r
+    )
   }
   r[["invariant"]]
 } # /R8::condition_of_rule

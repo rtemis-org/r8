@@ -302,7 +302,11 @@ impl<'py> Arguments<'_, 'py> {
             settings =
                 settings.with_memory_limit(MemoryLimit::of_number(bytes).unwrap_or_default());
         }
-        Ok(settings.with_verbosity(self.checked("verbosity")?.extract()?))
+        // A call that prints nothing, such as `require_nonmissing()`, has no `verbosity`.
+        if self.0.contains("verbosity")? {
+            settings = settings.with_verbosity(self.checked("verbosity")?.extract()?);
+        }
+        Ok(settings)
     }
 }
 

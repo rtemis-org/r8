@@ -1,4 +1,14 @@
-# The rows of a table without a missing value, and the table whose columns hold none.
+# test-196-omit-missing.R
+# ::R8::
+# 2027- EDG rtemis.org
+
+# The rows of a table without a missing value, `r8omit_missing()`, and the table whose
+# columns hold none, `r8require_nonmissing()`: the message, the refusal, and the types of
+# the result. The conformance corpus has the cases that every host shares.
+
+refuses <- function(expr, code) {
+  expect_error(expr, class = paste0("r8_error_", code))
+}
 
 visits <- function() {
   Raven(
@@ -76,6 +86,11 @@ test_that("r8require_nonmissing() refuses a missing value and states the columns
     "`crp` must have a value in every row, not a missing one in row 3.",
     fixed = TRUE
   )
+  expect_match(
+    conditionMessage(e),
+    "leave this row out with `r8omit_missing(x, columns = \"crp\")`",
+    fixed = TRUE
+  )
   e <- refuses(r8require_nonmissing(x), "cells_missing")
   expect_match(
     conditionMessage(e),
@@ -126,6 +141,6 @@ test_that("the dry run of r8omit_missing() gives the rows and the types of the c
   d <- expect_no_condition(r8dry_run(r8omit_missing(x, "crp")))
   y <- r8omit_missing(x, "crp", verbosity = 0L)
   expect_identical(d$rows_after, nrow(y))
-  expect_identical(d$columns$type, r8columns(y)$type)
+  expect_identical(d$columns$type_to, r8columns(y)$type)
   refuses(r8dry_run(r8omit_missing(x, "cpr")), "unknown_column")
 })

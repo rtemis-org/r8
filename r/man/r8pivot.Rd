@@ -107,7 +107,7 @@ the new column of an entry and a name holds the entry's aggregate over the
 rows of each cell, computed as \code{\link[=r8summarize]{r8summarize()}} computes it, and each entry
 takes the name and the type that \code{\link[=r8summarize]{r8summarize()}} gives it. A cell that no
 row gives takes \code{fill}, or the entry's aggregate of no rows: 0 for \code{n()},
-\code{count()}, \code{sum()}, \code{n_distinct()}, and \code{na_count()}, and a missing value for
+\code{count()}, \code{sum()}, \code{n_distinct()}, \code{na_count()}, and \code{n_nonmissing()}, and a missing value for
 the others. A column that holds such a cell without \code{fill} stores the
 optional form of its type. A typed function that an entry calls is called
 over the rows of each cell, and over no rows where such a cell takes its

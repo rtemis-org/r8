@@ -86,6 +86,10 @@ test_that("R summarizes and maps the tables of the corpus as the crate does", {
           expect_identical(headline, sub(";.*", ".", want[["key_error"]]))
           next
         }
+        if (!is.null(want[["row_error"]])) {
+          expect_s3_class(got, "r8_error_expression_no_value")
+          next
+        }
         expect_corpus_nan(call, want[["nan"]], id)
         # The result's columns in order, their cells, units, and types, and
         # the facts of its keys; a column's kind and zone are in its type.
@@ -517,7 +521,11 @@ test_that("omit_missing() leaves out NA and keeps NaN, and na.rm leaves out both
   x <- r8to_raven(data.frame(g = c("a", "a", "b"), v = c(1, NA, 3)))
   s <- r8summarize(
     x,
-    calcs(m = mean(omit_missing(v)), n = n_nonmissing(v), top = max(omit_missing(v), 2)),
+    calcs(
+      m = mean(omit_missing(v)),
+      n = n_nonmissing(v),
+      top = max(omit_missing(v), 2)
+    ),
     by = "g"
   )
   expect_identical(s$m, c(1, 3))
@@ -529,7 +537,10 @@ test_that("omit_missing() leaves out NA and keeps NaN, and na.rm leaves out both
   expect_identical(of_y(calc(mean(v, na.rm = TRUE))), 1)
   expect_identical(of_y(calc(n_nonmissing(v))), 2L)
   refuses(r8set(x, calcs(w = omit_missing(v))), "expression_problems")
-  refuses(r8summarize(x, calcs(w = max(omit_missing(v), v))), "expression_problems")
+  refuses(
+    r8summarize(x, calcs(w = max(omit_missing(v), v))),
+    "expression_problems"
+  )
   kept <- r8filter(x, rule((v >= mean(omit_missing(v))) %??% FALSE))
   expect_identical(kept$v, 3)
 })
@@ -537,7 +548,10 @@ test_that("omit_missing() leaves out NA and keeps NaN, and na.rm leaves out both
 test_that("require_nonmissing() is its value, and an error of a missing cell", {
   x <- r8to_raven(data.frame(v = c(1, NaN, NA), k = 1:3))
   expect_identical(r8set(x, calcs(w = require_nonmissing(k)))$w, 1:3)
-  e <- refuses(r8set(x, calcs(w = require_nonmissing(v))), "expression_no_value")
+  e <- refuses(
+    r8set(x, calcs(w = require_nonmissing(v))),
+    "expression_no_value"
+  )
   expect_match(
     conditionMessage(e),
     "`w` has no value in row 3, where `require_nonmissing()` was given a missing value.",

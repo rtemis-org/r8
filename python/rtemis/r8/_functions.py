@@ -103,6 +103,18 @@ def n_missing(x: Expr) -> Expr:
     return _call("n_missing", x)
 
 
+def n_nonmissing(x: Expr) -> Expr:
+    """The number of values that are not missing; `nan` is a number, and is counted.
+
+    One value of all rows, or of those of each group of `by`.
+
+    Example::
+
+        labs.summarize({"result": r8.n_nonmissing(col.crp)}, by="site")
+    """
+    return _call("n_nonmissing", x)
+
+
 def n_distinct(x: Expr) -> Expr:
     """The number of different values.
 
@@ -959,6 +971,31 @@ def nan_to_missing(x: Expr) -> Expr:
         labs.set({"result": r8.nan_to_missing(col.crp)})
     """
     return _call("nan_to_missing", x)
+
+
+def omit_missing(x: Expr) -> Expr:
+    """The values that are not missing, for the function around it; `nan` stays.
+
+    It stands directly in a function that gives one value of many rows, such as
+    `r8.mean()`.
+
+    Example::
+
+        labs.summarize({"result": r8.mean(r8.omit_missing(col.crp))}, by="site")
+    """
+    return _call("omit_missing", x)
+
+
+def require_nonmissing(x: Expr) -> Expr:
+    """The value, which must not be missing: a missing one is refused with its row.
+
+    One value for each row.
+
+    Example::
+
+        labs.set({"result": r8.require_nonmissing(col.site)})
+    """
+    return _call("require_nonmissing", x)
 
 
 def length(x: Expr, /) -> Expr:

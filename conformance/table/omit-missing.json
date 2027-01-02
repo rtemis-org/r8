@@ -878,9 +878,6 @@
           41,
           63
         ],
-        "$order": [
-          "age"
-        ],
         "$columns": {
           "age": {
             "kind": "integer",
@@ -901,9 +898,6 @@
             ],
             "age": [
               63
-            ],
-            "$order": [
-              "age"
             ],
             "$columns": {
               "age": {

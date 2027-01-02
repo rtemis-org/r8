@@ -109,8 +109,9 @@ name of a function of the dialect stands for it: \code{any(values, is.na)}.
 A violation of an invariant that is an \code{all()} reports each failing
 element's path. \code{length()}, \code{sum()}, \code{mean()}, \code{median()}, \code{min()}, \code{max()},
 \code{sd()}, \code{var()}, \code{quantile(x, p)}, \code{non_decreasing()}, and \code{non_increasing()}
-read a whole vector, without copying it; \code{n_distinct()}, \code{na_count()},
-\code{first()}, and \code{last()} read its elements. Paired elements of two vectors are columns of a
+read a whole vector, without copying it; \code{n_distinct()}, \code{na_count()}, \code{n_nonmissing()},
+\code{first()}, and \code{last()} read its elements, and \code{omit_missing()} gives those that are not
+missing. Paired elements of two vectors are columns of a
 \code{type_table()}, whose \code{rules} apply to each row.
 }
 
@@ -138,17 +139,17 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \verb{\%??\%}, \code{if}, \code
 \code{minutes_between()}, \code{hours_between()}, \code{days_between()}, \code{years_between()},
 \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
-\code{nan_to_missing()}, \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
+\code{nan_to_missing()}, \code{omit_missing()}, \code{require_nonmissing()}, \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
 \code{as_integer()}, \code{as_double()},
 \code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},
 \code{quantile()}, \code{sd()}, \code{var()}, \code{cor()}, \code{rank()}, \code{row_number()}, \code{n()}, \code{count()},
-\code{na_count()}, \code{n_distinct()},
+\code{na_count()}, \code{n_nonmissing()}, \code{n_distinct()},
 \code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{is_subsequence()},
 \code{disjoint()}, \code{in_bounds()}, \code{non_decreasing()}, \code{non_increasing()},
 \code{paste0()} or \code{concat()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
 expression of \code{\link[=calc]{calc()}}, \code{\link[=each]{each()}}. \code{na.rm = TRUE} in an aggregate other than \code{n()},
-\code{na_count()}, \code{rank()}, and \code{row_number()}
+\code{na_count()}, \code{n_nonmissing()}, \code{rank()}, and \code{row_number()}
 leaves out the missing cells of a table's column.
 
 \code{contains(x, part)}, \code{starts_with(x, prefix)}, and \code{ends_with(x, suffix)} search the strings

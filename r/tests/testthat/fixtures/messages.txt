@@ -2735,14 +2735,14 @@ kind: declaration
 ## rule_name_invalid (error)
 class: r8_error_rule_name_invalid r8_argument_error r8_value_error r8_error error condition
 kind: argument
-The name ``lo hi`` of a rule in `rules` is not an R8 name. [rule_name_invalid]
+The name `lo hi` of a rule in `rules` is not an R8 name. [rule_name_invalid]
     Expected: an R8 name, the rule's ID (`lo hi` is not a valid name: a name starts with a letter and holds only letters, digits, and underscores)
     Received: the text "lo hi"
 
 ## rule_name_invalid (error)
 class: r8_error_rule_name_invalid r8_argument_error r8_value_error r8_error error condition
 kind: argument
-The name ``age ok`` of a rule in `rules` is not an R8 name. [rule_name_invalid]
+The name `age ok` of a rule in `rules` is not an R8 name. [rule_name_invalid]
     Expected: an R8 name, the rule's ID (`age ok` is not a valid name: a name starts with a letter and holds only letters, digits, and underscores)
     Received: the text "age ok"
 
@@ -2763,9 +2763,10 @@ The rule named `low` in `rules` has the ID `LOW`. [rule_named_with_id]
 ## rule_with_when (error)
 class: r8_error_rule_with_when r8_type_error r8_error error condition
 kind: type
-`!` combines a rule that has `when`. [rule_with_when]
-    Expected: rules without `when`, each one condition
+The rule before `!` must have no `when`. [rule_with_when]
+    Expected: a rule without `when`
     Received: a rule
+  Suggestion: write the condition of `when` in the rule itself, as in `rule(!(sex == "f") || age >= 18)`, which requires `age >= 18` where `sex == "f"`
 
 ## rules_of_enum (error)
 class: r8_error_rules_of_enum r8_argument_error r8_value_error r8_error error condition
@@ -3110,7 +3111,7 @@ kind: value
 ## unknown_field (error)
 class: r8_error_unknown_field r8_value_error r8_error error condition
 kind: value
-``NA`` is not a field of `fields5::Interval`. [unknown_field]
+`NA` is not a field of `fields5::Interval`. [unknown_field]
     Expected: one of the fields `lo`, `hi`, `unit`, or `n`
     Received: a string
 
@@ -3124,7 +3125,7 @@ kind: value
 ## unknown_field (error)
 class: r8_error_unknown_field r8_value_error r8_error error condition
 kind: value
-``NA`` is not a field of `idiom2::Window`. [unknown_field]
+`NA` is not a field of `idiom2::Window`. [unknown_field]
     Expected: one of the fields `lo`, `hi`, or `label`
     Received: a string
 
@@ -3182,12 +3183,12 @@ kind: declaration
 ## unknown_rule_function (error)
 class: r8_error_unknown_rule_function r8_declaration_error r8_error error condition
 kind: declaration
-`mad()` is not a function of R8 rules; the nearest is `max()`. Rules use comparisons, arithmetic, logical operators, %in%, %??%, if, is.na(), is.nan(), is.null(), is_variant(), length(), nchar(), contains(), starts_with(), ends_with(), matches(), trim(), to_lowercase(), to_uppercase(), paste0(), replace(), replace_matches(), extract_match(), extract_part(), parse_double(), parse_date(), parse_logical(), parse_instant(), parse_civil_datetime(), with_time_zone(), date(), hour(), year(), month(), day(), weekday(), weekday_name(), month_name(), minutes_between(), hours_between(), days_between(), years_between(), nrow(), ncol(), dim(), colnames(), rownames(), levels(), abs(), sqrt(), log(), exp(), log10(), log2(), log1p(), sign(), trunc(), nan_to_missing(), is.finite(), as_integer(), as_double(), floor(), ceiling(), round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), sd(), var(), quantile(), cor(), rank(), row_number(), n_distinct(), na_count(), first(), last(), n(), count(), all(), any(), subset(), column_types(), is_subsequence(), non_increasing(), non_decreasing(), in_bounds(), disjoint(), NA, val() for a constant from R, and, in calc(), each(). [unknown_rule_function]
+`mad()` is not a function of R8 rules; the nearest is `max()`. Rules use comparisons, arithmetic, logical operators, %in%, %??%, if, is.na(), is.nan(), is.null(), is_variant(), length(), nchar(), contains(), starts_with(), ends_with(), matches(), trim(), to_lowercase(), to_uppercase(), paste0(), replace(), replace_matches(), extract_match(), extract_part(), parse_double(), parse_date(), parse_logical(), parse_instant(), parse_civil_datetime(), with_time_zone(), date(), hour(), year(), month(), day(), weekday(), weekday_name(), month_name(), minutes_between(), hours_between(), days_between(), years_between(), nrow(), ncol(), dim(), colnames(), rownames(), levels(), abs(), sqrt(), log(), exp(), log10(), log2(), log1p(), sign(), trunc(), nan_to_missing(), omit_missing(), require_nonmissing(), is.finite(), as_integer(), as_double(), floor(), ceiling(), round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), sd(), var(), quantile(), cor(), rank(), row_number(), n_distinct(), na_count(), n_nonmissing(), first(), last(), n(), count(), all(), any(), subset(), column_types(), is_subsequence(), non_increasing(), non_decreasing(), in_bounds(), disjoint(), NA, val() for a constant from R, and, in calc(), each(). [unknown_rule_function]
 
 ## unknown_rule_function (error)
 class: r8_error_unknown_rule_function r8_declaration_error r8_error error condition
 kind: declaration
-`lenght()` is not a function of R8 rules; the nearest is `length()`. Rules use comparisons, arithmetic, logical operators, %in%, %??%, if, is.na(), is.nan(), is.null(), is_variant(), length(), nchar(), contains(), starts_with(), ends_with(), matches(), trim(), to_lowercase(), to_uppercase(), paste0(), replace(), replace_matches(), extract_match(), extract_part(), parse_double(), parse_date(), parse_logical(), parse_instant(), parse_civil_datetime(), with_time_zone(), date(), hour(), year(), month(), day(), weekday(), weekday_name(), month_name(), minutes_between(), hours_between(), days_between(), years_between(), nrow(), ncol(), dim(), colnames(), rownames(), levels(), abs(), sqrt(), log(), exp(), log10(), log2(), log1p(), sign(), trunc(), nan_to_missing(), is.finite(), as_integer(), as_double(), floor(), ceiling(), round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), sd(), var(), quantile(), cor(), rank(), row_number(), n_distinct(), na_count(), first(), last(), n(), count(), all(), any(), subset(), column_types(), is_subsequence(), non_increasing(), non_decreasing(), in_bounds(), disjoint(), NA, val() for a constant from R, and, in calc(), each(). [unknown_rule_function]
+`lenght()` is not a function of R8 rules; the nearest is `length()`. Rules use comparisons, arithmetic, logical operators, %in%, %??%, if, is.na(), is.nan(), is.null(), is_variant(), length(), nchar(), contains(), starts_with(), ends_with(), matches(), trim(), to_lowercase(), to_uppercase(), paste0(), replace(), replace_matches(), extract_match(), extract_part(), parse_double(), parse_date(), parse_logical(), parse_instant(), parse_civil_datetime(), with_time_zone(), date(), hour(), year(), month(), day(), weekday(), weekday_name(), month_name(), minutes_between(), hours_between(), days_between(), years_between(), nrow(), ncol(), dim(), colnames(), rownames(), levels(), abs(), sqrt(), log(), exp(), log10(), log2(), log1p(), sign(), trunc(), nan_to_missing(), omit_missing(), require_nonmissing(), is.finite(), as_integer(), as_double(), floor(), ceiling(), round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), sd(), var(), quantile(), cor(), rank(), row_number(), n_distinct(), na_count(), n_nonmissing(), first(), last(), n(), count(), all(), any(), subset(), column_types(), is_subsequence(), non_increasing(), non_decreasing(), in_bounds(), disjoint(), NA, val() for a constant from R, and, in calc(), each(). [unknown_rule_function]
 
 ## unknown_trait_method (error)
 class: r8_error_unknown_trait_method r8_dispatch_error r8_error error condition
@@ -3226,7 +3227,7 @@ kind: value
 ## unknown_variant (error)
 class: r8_error_unknown_variant r8_value_error r8_error error condition
 kind: value
-```` is not a variant of `variant3::Resampler`. [unknown_variant]
+`` is not a variant of `variant3::Resampler`. [unknown_variant]
     Expected: one of the variants `KFold`, `Bootstrap`, `Custom`, or `Loocv`
     Received: the text ""
 

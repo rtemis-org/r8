@@ -197,6 +197,7 @@
             "r8d/descriptor:an-open-factor-of-no-levels": "R refuses an open factor of no levels when it builds a table (factor_no_levels), so R holds no value of the case",
             "set_rules/raven:after-the-types-rules": "`r8to_raven()` makes the rules of a named table type the raven's own, and `rules = ` replaces them, so the case's rules are the raven's only rules",
             "set_rules/raven:the-types-id": "`r8to_raven()` makes the rules of a named table type the raven's own, and `rules = ` replaces them, so the case's rules are the raven's only rules",
+            "table/omit-missing:a-repeated-column": "a refusal of R's typed argument `columns`, whose items are distinct, before the core reads the names",
             "set_rules/raven:blank-message": "R's `rule()` refuses a blank description (rule_description_invalid), so R holds no rule of the case"
           }
         },
