@@ -127,6 +127,13 @@ def test_a_table_computes_a_call() -> None:
     assert list(high["id"]) == ["p02", "p03"]
 
 
+def test_the_text_of_a_missing_value_in_a_refusal_runs() -> None:
+    with pytest.raises(TypeError) as e:
+        r8_.if_else(col.age < 0, None, col.age)
+    suggested = str(e.value).split("`")[-2]
+    assert list(labs().set({"made": eval(suggested)})["made"]) == [41, 63, 58, 70]
+
+
 @pytest.mark.parametrize(
     ("make", "code", "text"),
     [
@@ -146,7 +153,7 @@ def test_a_table_computes_a_call() -> None:
         (lambda: r8_.is_in(col.a, [1, None]), "operand", "leave the missing"),
         (lambda: r8_.replace(col.a, "b", None), "operand", "argument `to`"),
         (lambda: r8_.pmin(col.a, None), "operand", "Argument 2 of `r8.pmin()`"),
-        (lambda: r8_.if_else(col.a, 1, None), "operand", "{ missing }"),
+        (lambda: r8_.if_else(col.a, 1, None), "operand", "{{ missing }}"),
         (lambda: r8_.round(col.a, 2**40), "integer", "argument `digits`"),
         (lambda: r8_.if_else(col.a, 1, col.b, 2), "branches", "not 4"),
         (lambda: r8_.if_else(True, 1, 2), "constant", "`condition`"),

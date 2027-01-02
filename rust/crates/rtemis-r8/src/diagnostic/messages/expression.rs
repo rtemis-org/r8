@@ -117,7 +117,7 @@ messages! {
     suggests match m.missing {
         true if m.item => vec!["leave the missing items out of the list".to_string()],
         true if m.call && !m.branch => vec!["give a value that is not missing".to_string()],
-        true if m.call => vec!["write a missing value in r8's text: `t\"if age < 0 { missing } else { age }\"`".to_string()],
+        true if m.call => vec!["write a missing value in r8's text: `t\"if age < 0 {{ missing }} else {{ age }}\"`".to_string()],
         true => vec!["test for a missing value with `t\"is_missing(age)\"`".to_string()],
         false if m.call => vec!["write a column as `col.age`, and several values as a list: `[\"north\", \"south\"]`".to_string()],
         false => vec!["write a column as `col.age`, and a constant as Python does: `col.age > 65`".to_string()],

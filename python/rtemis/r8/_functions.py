@@ -6,8 +6,7 @@ computes with the values that it holds by Python's functions. `n()` and `row_num
 none.
 
 Six have the names of Python's builtins: `r8.abs()`, `r8.max()`, `r8.min()`,
-`r8.range()`, `r8.round()`, and `r8.sum()` are called by `r8.`, and
-`from rtemis.r8 import *` leaves them out.
+`r8.range()`, `r8.round()`, and `r8.sum()`.
 
 r8's text in a template string writes the rest: a function of each item of an array,
 `t"all(dose, .x > 0)"`, `is_missing()`, and the argument `skip_missing`, as in
