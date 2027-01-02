@@ -43,6 +43,7 @@ build: check
     cp -R syntaxes "{{out}}/extension/syntaxes"
     cp ../../LICENSE.md "{{out}}/extension/LICENSE.md"
     cd "{{out}}/extension" && npm exec --yes --ignore-scripts --package=@vscode/vsce@4.1.1 -- vsce package "{{version}}" --no-update-package-json --no-dependencies --baseContentUrl "{{pages}}/blob/HEAD/editors/vscode" --baseImagesUrl "{{pages}}/raw/HEAD/editors/vscode" --out ../r8.vsix
+    cd "{{out}}" && for f in extension/*; do unzip -Z1 r8.vsix | grep -qi "^$f" || { echo "r8.vsix lacks $f: add it to \"files\" in package.json."; exit 1; }; done
 
 # Install the built extension in VS Code
 install: build

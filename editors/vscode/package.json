@@ -25,6 +25,7 @@
     "extension.cjs",
     "icons",
     "chart.js",
+    "chart.css",
     "notebook.js",
     "table.js",
     "NOTICES.txt",
