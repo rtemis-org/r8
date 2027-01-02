@@ -592,44 +592,98 @@ test_that("an operator of another count of operands than two prints as R's call 
   expect_false(identical(chain, r8_logic(quote(`&&`(a, b, c)))))
 })
 
-test_that("`??` takes what stands on each side, groups from the right, and prints as it reads", {
+test_that("`%??%` takes the value beside it, groups from the right, and prints as it reads", {
   for (text in c(
-    "crp > 8 ?? FALSE",
-    "a ?? b ?? 0",
-    "(a ?? b) ?? c",
-    "(a / b) ?? -c",
-    "if (a ?? TRUE) (b ?? 1) else 0",
-    "any(v, .x > 1 ?? FALSE)",
-    "any(v, \\(x) (x > 1 ?? FALSE))"
+    "(crp > 8) %??% FALSE",
+    "a %??% b %??% 0",
+    "(a %??% b) %??% c",
+    "(a / b) %??% -c",
+    "(!a) %??% b",
+    "-a %??% b",
+    "a %??% 0 + 1 > b %??% 2",
+    "(a %in% b) %??% FALSE",
+    "(a %??% 0) %in% c(1, 2)",
+    "a %??% (b + 1)",
+    "(if (a) 1 else 2) %??% 3",
+    "if (a %??% TRUE) b %??% 1 else 0",
+    "any(v, (.x > 1) %??% FALSE)",
+    "any(v, \\(x) (x > 1) %??% FALSE)"
   )) {
     e <- r8_logic(str2lang(text))
     expect_identical(r8_rule_text(e), text, info = text)
   }
   expect_identical(
-    r8_logic(quote(a??b??c)),
-    r8_logic(quote(a??(b??c)))
+    r8_logic(quote(a %??% b %??% c)),
+    r8_logic(quote(a %??% (b %??% c)))
+  )
+  expect_identical(
+    r8_logic(quote(R8::`%??%`(a, 0))),
+    r8_logic(quote(a %??% 0))
   )
   declare <- function(e) eval(bquote(rule(.(e))))
+  # R's `??` searches the help.
   refuses <- function(e, readings) {
     expect_error(
       declare(e),
-      paste("must have parentheses; write", readings),
+      paste("`??` must be written `%??%` in R; write", readings),
       fixed = TRUE,
-      class = "r8_error_rule_coalesce_ambiguous"
+      class = "r8_error_rule_coalesce_spelling"
     )
   }
-  refuses(quote(a??0 + 1), "`(a ?? 0) + 1` or `a ?? (0 + 1)`.")
-  refuses(quote(a / b??0), "`(a / b) ?? 0` or `a / (b ?? 0)`.")
-  refuses(quote(a??0 + b??0), "`(a ?? 0) + (b ?? 0)`.")
-  refuses(
-    quote(a??(b + 1) * 2),
-    "`(a ?? (b + 1)) * 2` or `a ?? ((b + 1) * 2)`."
+  refuses(quote(crp > 8??FALSE), "`(crp > 8) %??% FALSE`.")
+  refuses(quote(a??b??0), "`a %??% b %??% 0`.")
+  refuses(quote(a??0 + 1), "`a %??% 0 + 1` or `a %??% (0 + 1)`.")
+  refuses(quote(a / b??0), "`(a / b) %??% 0` or `a / b %??% 0`.")
+  refuses(quote(a??0 + b??0), "`a %??% 0 + b %??% 0`.")
+  # A constant is never missing, and `<`, `<=`, `>`, and `>=` compare no logical values.
+  misplaced <- function(e, text) {
+    expect_error(
+      declare(e),
+      text,
+      fixed = TRUE,
+      class = "r8_error_rule_coalesce_misplaced"
+    )
+  }
+  constant <- "`%??%` must follow a value that can be missing, not `8`; write "
+  misplaced(
+    quote(crp > 8 %??% FALSE),
+    paste0(constant, "`(crp > 8) %??% FALSE`.")
   )
+  misplaced(
+    quote(age > 65 && crp > 8 %??% FALSE),
+    paste0(constant, "`(age > 65 && crp > 8) %??% FALSE`.")
+  )
+  misplaced(
+    quote(crp > 8 %??% FALSE && age > 65),
+    paste0(constant, "`(crp > 8) %??% FALSE`.")
+  )
+  misplaced(quote(crp + 8 %??% 0), paste0(constant, "`(crp + 8) %??% 0`."))
+  misplaced(
+    quote(!crp > 8 %??% FALSE),
+    paste0(constant, "`(!(crp > 8)) %??% FALSE`.")
+  )
+  misplaced(quote(8 %??% 0), paste0(constant, "`8`."))
+  limit <- 8
+  expect_error(
+    rule(crp > val(limit) %??% FALSE),
+    class = "r8_error_rule_coalesce_misplaced"
+  )
+  misplaced(
+    quote(sbp > dbp %??% FALSE),
+    "must follow the whole condition in parentheses, not `dbp` alone; write `(sbp > dbp) %??% FALSE`."
+  )
+  for (e in expression(a > b %??% 0, a == b %??% FALSE, a && b %??% FALSE)) {
+    expect_no_error(declare(e))
+  }
   for (e in expression(a?b, ?a)) {
     expect_error(declare(e), class = "r8_error_rule_operand_invalid")
   }
-  for (e in expression(coalesce(a, b, 0), ifnull(a, b??0), nvl(a, b??0))) {
-    expect_error(declare(e), "write `a ?? b ?? 0`", fixed = TRUE)
+  for (e in expression(
+    coalesce(a, b, 0),
+    ifnull(a, b %??% 0),
+    nvl(a, b %??% 0)
+  )) {
+    expect_error(declare(e), "write `a %??% b %??% 0`", fixed = TRUE)
   }
 })
 

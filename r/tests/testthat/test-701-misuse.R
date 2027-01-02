@@ -192,7 +192,7 @@ scenario(
   "a missing cell decides nothing that another condition decides",
   situation = "A rule has two conditions, and a cell that one of them reads is missing. The rule checks the rows of a table, and filters another.",
   risk = "The order in which the conditions are written decides whether a row is valid, or whether it is kept.",
-  result = "Conditions combine as R combines them: a false one is false with a missing one, in either order. A check fails where the rule is false, and a filter keeps the rows where it is true; a row where it is missing is refused until `??` decides it.",
+  result = "Conditions combine as R combines them: a false one is false with a missing one, in either order. A check fails where the rule is false, and a filter keeps the rows where it is true; a row where it is missing is refused until `%??%` decides it.",
   code = {
     one <- rule(dose > 0 && arm == "a")
     two <- rule(arm == "a" && dose > 0)

@@ -139,6 +139,11 @@
         "category": "r8"
       },
       {
+        "command": "r8.insertMissingOperator",
+        "title": "Insert Missing-Value Operator",
+        "category": "r8"
+      },
+      {
         "command": "r8.startRepl",
         "title": "Start REPL",
         "category": "r8",
@@ -303,6 +308,12 @@
         "when": "editorTextFocus && editorLangId == r8 && !editorReadonly"
       },
       {
+        "command": "r8.insertMissingOperator",
+        "key": "ctrl+alt+shift+/",
+        "mac": "cmd+alt+shift+/",
+        "when": "editorTextFocus && editorLangId =~ /^(r8|r)$/ && !editorReadonly"
+      },
+      {
         "command": "r8.openHelp",
         "key": "shift+f1",
         "when": "editorTextFocus && editorLangId == r8"
@@ -333,6 +344,10 @@
         {
           "command": "r8.insertPipe",
           "when": "editorLangId == r8 && !editorReadonly"
+        },
+        {
+          "command": "r8.insertMissingOperator",
+          "when": "editorLangId =~ /^(r8|r)$/ && !editorReadonly"
         },
         {
           "command": "r8.viewTable",

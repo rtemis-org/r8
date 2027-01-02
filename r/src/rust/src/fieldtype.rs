@@ -1644,7 +1644,7 @@ fn called_name(x: SEXP) -> Option<(String, Vec<SEXP>)> {
 
 /// The operands of `a ?? b ?? c`, which R parses as `` `?`(`?`(a, `?`(b)), `?`(c)) ``, calls of
 /// its help operator; `None` for another expression.
-fn or_else_operands(x: SEXP) -> Option<Vec<SEXP>> {
+fn help_operands(x: SEXP) -> Option<Vec<SEXP>> {
     let of_help = |x: SEXP| called_name(x).filter(|(f, _)| f == "?").map(|(_, a)| a);
     let (mut operands, mut first) = (Vec::new(), x);
     while let Some(a) = of_help(first) {
@@ -1660,6 +1660,22 @@ fn or_else_operands(x: SEXP) -> Option<Vec<SEXP>> {
     (operands.len() > 1).then_some(operands)
 }
 
+/// The operands of `a %??% b %??% c`, which R groups from the left; `None` for another
+/// expression.
+fn or_else_operands(x: SEXP) -> Option<Vec<SEXP>> {
+    let (mut operands, mut first) = (Vec::new(), x);
+    while let Some((f, a)) = called_name(first)
+        && f == "%??%"
+        && let [before, after] = a[..]
+    {
+        operands.push(after);
+        first = before;
+    }
+    operands.push(first);
+    operands.reverse();
+    (operands.len() > 1).then_some(operands)
+}
+
 /// The two operands of `x`, arithmetic without parentheses, and its operator.
 fn bare_arithmetic(x: SEXP) -> Option<(Operator, [SEXP; 2])> {
     let (f, a) = called_name(x)?;
@@ -1667,35 +1683,36 @@ fn bare_arithmetic(x: SEXP) -> Option<(Operator, [SEXP; 2])> {
     Some((op, a.try_into().ok()?))
 }
 
-/// `a ?? b` of `operands`, from the right. Arithmetic without parentheses is refused, with
-/// what it can mean: `a ?? 0 + 1` is `(a ?? 0) + 1` or `a ?? (0 + 1)`.
-fn or_else(operands: &[SEXP], within: &mut Closures) -> Built<Logic> {
+/// `a ?? b` of `operands`, refused with `%??%` in its place. Beside arithmetic without
+/// parentheses it has two meanings: `a ?? 0 + 1` is `a %??% 0 + 1` or `a %??% (0 + 1)`.
+fn help_refused(operands: &[SEXP], within: &mut Closures) -> Built<Logic> {
     let mut read = Vec::with_capacity(operands.len());
     for &x in operands {
         read.push(expression(x, within)?);
     }
     let is_bare = |x: &SEXP| bare_arithmetic(*x).is_some();
-    let Some(at) = operands.iter().position(is_bare) else {
-        return Ok(build::or_else(read));
-    };
-    let (before, after) = (read[..at].to_vec(), read[at + 1..].to_vec());
-    let expr = deparse(operands[at]);
+    let at = operands.iter().position(is_bare);
     // `??` takes the values next to it, where one operand alone is arithmetic.
-    let tight = match operands[at + 1..].iter().any(is_bare) {
-        true => None,
-        false => Some(joined(operands[at], &before, &after, within)?),
+    let tight = match at {
+        Some(at) if !operands[at + 1..].iter().any(is_bare) => {
+            Some(joined(operands[at], &read[..at], &read[at + 1..], within)?)
+        }
+        _ => None,
     };
     let last = operands.len() - 1;
     let is_between = (1..last).any(|i| is_bare(&operands[i]));
     let loose = (!is_between).then(|| build::or_else(read));
-    let readings = if at == 0 {
+    let readings = if at == Some(0) {
         [loose, tight]
     } else {
         [tight, loose]
     };
-    let text = |x: Logic| rtemis_r8::rules::text::text_in(&x, &RSyntax);
-    let readings = readings.into_iter().flatten().map(text).collect();
-    Err(BuildError::CoalesceAmbiguous { expr, readings })
+    let readings = readings.into_iter().flatten().map(|x| r_text(&x)).collect();
+    Err(BuildError::CoalesceSpelling { readings })
+}
+
+fn r_text(x: &Logic) -> String {
+    rtemis_r8::rules::text::text_in(x, &RSyntax)
 }
 
 /// `x`, arithmetic, whose first value takes `before` and whose last one takes `after` by
@@ -1710,6 +1727,97 @@ fn joined(x: SEXP, before: &[Logic], after: &[Logic], within: &mut Closures) -> 
     }
     let own = expression(x, within)?;
     Ok(build::or_else([before, &[own], after].concat()))
+}
+
+/// `x` as a constant that is not missing.
+fn present_constant(x: SEXP) -> Option<Logic> {
+    literal(x)?.ok().filter(|c| !build::is_missing_constant(c))
+}
+
+/// An expression whose last value alone takes a `%??%` that follows the whole:
+/// `crp > 8 %??% FALSE`.
+struct Misplaced {
+    /// The expression without `%??%` and its replacements, `crp > 8`.
+    before: Logic,
+    /// The replacements.
+    after: Vec<Logic>,
+    /// The last value, `8`.
+    value: Logic,
+    is_constant: bool,
+}
+
+/// `x` where its last value alone takes `%??%`, which binds more tightly than comparisons,
+/// arithmetic, and logical operators: a constant, which is never missing, or a value with
+/// the replacement `TRUE` or `FALSE` after `<`, `<=`, `>`, or `>=`, which compare no logical
+/// values. `None` for another expression, such as one whose last value has parentheses.
+fn misplaced(x: SEXP, within: &mut Closures) -> Built<Option<Misplaced>> {
+    let Some((f, a)) = called_name(x) else {
+        return Ok(None);
+    };
+    let Some(op) = r_operator(&f) else {
+        return Ok(None);
+    };
+    use Operator as O;
+    let is_order = matches!(op, O::Lt | O::Le | O::Gt | O::Ge);
+    let is_looser = is_order
+        || matches!(
+            op,
+            O::StrictEq | O::StrictNe | O::Add | O::Sub | O::Mul | O::Div | O::And | O::Or
+        );
+    let (first, last) = match a[..] {
+        [last] if op == O::Not => (None, last),
+        [first, last] if is_looser => (Some(first), last),
+        _ => return Ok(None),
+    };
+    let mut found = match or_else_operands(last) {
+        Some(operands) => {
+            let (value, others) = (operands[0], &operands[1..]);
+            let constant = present_constant(value);
+            let is_logical = |x: &SEXP| matches!(present_constant(*x), Some(Logic::Bool(_)));
+            if constant.is_none() && !(is_order && others.iter().all(is_logical)) {
+                return Ok(None);
+            }
+            let mut after = Vec::with_capacity(others.len());
+            for &x in others {
+                after.push(expression(x, within)?);
+            }
+            let value = expression(value, within)?;
+            Misplaced {
+                before: value.clone(),
+                after,
+                value,
+                is_constant: constant.is_some(),
+            }
+        }
+        None => match misplaced(last, within)? {
+            Some(found) => found,
+            None => return Ok(None),
+        },
+    };
+    let mut operands = Vec::with_capacity(2);
+    if let Some(first) = first {
+        operands.push(expression(first, within)?);
+    }
+    operands.push(found.before);
+    found.before = build::call(op, operands);
+    Ok(Some(found))
+}
+
+/// `a %??% b` of `operands`, from the right. A constant before `%??%` is refused, since it
+/// is never missing.
+fn or_else(operands: &[SEXP], within: &mut Closures) -> Built<Logic> {
+    let mut read = Vec::with_capacity(operands.len());
+    for &x in operands {
+        read.push(expression(x, within)?);
+    }
+    match present_constant(operands[0]) {
+        Some(constant) => Err(BuildError::CoalesceMisplaced {
+            value: r_text(&constant),
+            is_constant: true,
+            reading: r_text(&constant),
+        }),
+        None => Ok(build::or_else(read)),
+    }
 }
 
 /// The dialect expression of an R expression of a rule.
@@ -1762,6 +1870,14 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
     if sexptype(f) != SEXPTYPE::SYMSXP {
         return Err(BuildError::RuleCallee { expr: deparse(x) });
     }
+    if let Some(found) = misplaced(x, within)? {
+        let whole = build::or_else([vec![found.before], found.after].concat());
+        return Err(BuildError::CoalesceMisplaced {
+            value: r_text(&found.value),
+            is_constant: found.is_constant,
+            reading: r_text(&whole),
+        });
+    }
     let rule_function = symbol_name(f);
     let a = args(x);
     match rule_function.as_str() {
@@ -1809,8 +1925,13 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
             ),
             _ => Err(BuildError::VariantName),
         },
-        "?" => match or_else_operands(x) {
+        "%??%" if a.len() == 2 => match or_else_operands(x) {
             Some(operands) => or_else(&operands, within),
+            // `` R8::`%??%`(a, b) ``, whose function is no bare name.
+            None => or_else(&a, within),
+        },
+        "?" => match help_operands(x) {
+            Some(operands) => help_refused(&operands, within),
             None => Err(BuildError::RuleOperand { expr: deparse(x) }),
         },
         "[[" | "[" => Err(BuildError::RuleIndex { expr: deparse(x) }),

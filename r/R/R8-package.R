@@ -26,7 +26,8 @@
 #'   [r8read_rds()], [r8to_json()], [r8from_json()], [r8to_json_schema()].
 #' - Files and directories as values: [r8file()], [r8directory()].
 #' - Declare types: [new_struct()], [new_enum()], [new_table_type()],
-#'   [field()], [column()], [variant()], [rule()].
+#'   [field()], [column()], [variant()], [rule()],
+#'   \code{\link[=\%??\%]{\%??\%}}.
 #' - Types of fields and columns: [type_logical()], [type_integer()],
 #'   [type_double()], [type_character()], [type_date()], [type_posixct()],
 #'   [type_posixct_open()], [type_civil_datetime()], [type_factor()],

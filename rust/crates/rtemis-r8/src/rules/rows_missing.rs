@@ -7,8 +7,8 @@ use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::build::call;
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
-use crate::problem::{Syntax, listed_names, or_list, series};
-use crate::rules::text::{call_text_in, shown_in, text_in, text_with};
+use crate::problem::{Notation, Syntax, listed_names, or_list, series};
+use crate::rules::text::{call_text_in, operator_in, shown_in, text_in, text_with};
 
 /// The rows where a condition is missing: their number, and each column that is
 /// missing in one of them, with the number of those rows. The columns are those
@@ -224,8 +224,12 @@ impl Refusal for RowsUndecided {
         let decided = |by| {
             let other = Logic::Bool(by);
             if is_cut {
-                let end = format!("?? {}", shown_in(&other, s));
-                return format!("{} at the end of the condition", in_backticks(&end));
+                let operator = operator_in(Operator::Coalesce, s);
+                let end = in_backticks(&format!("{operator} {}", shown_in(&other, s)));
+                return match s.notation() {
+                    Notation::R => format!("{end} after the condition in parentheses"),
+                    Notation::R8 => format!("{end} at the end of the condition"),
+                };
             }
             let whole = call(Operator::Coalesce, vec![self.condition.clone(), other]);
             self.text(&whole, s)
@@ -289,8 +293,8 @@ mod tests {
             "The condition `crp > 8.5 && age > 65.5` is missing in 12 of 1,344 rows because `crp` \
              or `age` is missing in them, first in row 3. [condition_missing]\n  \
              `crp` is missing in 9 of them\n  `age` is missing in 5 of them\n  \
-             Suggestion: leave these rows out with `crp > 8.5 && age > 65.5 ?? FALSE`;\n              \
-             keep them with `crp > 8.5 && age > 65.5 ?? TRUE`"
+             Suggestion: leave these rows out with `(crp > 8.5 && age > 65.5) %??% FALSE`;\n              \
+             keep them with `(crp > 8.5 && age > 65.5) %??% TRUE`"
         );
         let every = RowsUndecided {
             rows: 12,
@@ -306,7 +310,7 @@ mod tests {
         r.written = Some("crp > val(cutoff)".to_string());
         let text = rendered(&r, &RSyntax);
         assert!(text.starts_with("The condition `crp > val(cutoff)` is missing"));
-        assert!(text.contains("`crp > val(cutoff) ?? FALSE`"), "{text}");
+        assert!(text.contains("`(crp > val(cutoff)) %??% FALSE`"), "{text}");
     }
 
     /// A missing calculation is the cause, and what its own missing values take comes first.

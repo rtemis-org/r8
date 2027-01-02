@@ -814,7 +814,7 @@
       },
       "expect": {
         "text": "variance(x) > quantile(x, 0.9, skip_missing = true) && is_finite(y) && n_distinct(g, skip_missing = true) < (z ?? 0.0)",
-        "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_distinct(g, na.rm = TRUE) < (z ?? 0)"
+        "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_distinct(g, na.rm = TRUE) < z %??% 0"
       }
     },
     {
@@ -838,7 +838,7 @@
       },
       "expect": {
         "text": "crp > 8.0 ?? false",
-        "r": "crp > 8 ?? FALSE"
+        "r": "(crp > 8) %??% FALSE"
       }
     },
     {
@@ -879,7 +879,7 @@
       },
       "expect": {
         "text": "(a ?? b) ?? c ?? d",
-        "r": "(a ?? b) ?? c ?? d"
+        "r": "(a %??% b) %??% c %??% d"
       }
     },
     {
@@ -929,7 +929,7 @@
       },
       "expect": {
         "text": "((a / b) ?? 0.0) + (c ?? -d)",
-        "r": "((a / b) ?? 0) + (c ?? -d)"
+        "r": "(a / b) %??% 0 + c %??% -d"
       }
     },
     {
@@ -963,7 +963,7 @@
       },
       "expect": {
         "text": "if a ?? true { b ?? 1.0 } else { 0.0 }",
-        "r": "if (a ?? TRUE) (b ?? 1) else 0"
+        "r": "if (a %??% TRUE) b %??% 1 else 0"
       }
     },
     {

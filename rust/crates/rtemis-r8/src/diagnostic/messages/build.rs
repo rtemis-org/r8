@@ -54,7 +54,8 @@ pub const KEYS: &[&str] = &[
     "unknown_rule_function",
     "rule_compares_na",
     "rule_compares_nan",
-    "rule_coalesce_ambiguous",
+    "rule_coalesce_spelling",
+    "rule_coalesce_misplaced",
     "rule_na_rm",
     "unknown_rule_argument",
     "default_not_value",
@@ -130,9 +131,13 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
         "rule_compares_nan" => BuildError::NanComparison {
             expr: text("expr")?,
         },
-        "rule_coalesce_ambiguous" => BuildError::CoalesceAmbiguous {
-            expr: text("expr")?,
+        "rule_coalesce_spelling" => BuildError::CoalesceSpelling {
             readings: Vec::<String>::read(src, "readings")?,
+        },
+        "rule_coalesce_misplaced" => BuildError::CoalesceMisplaced {
+            value: text("value")?,
+            is_constant: src.flag("is_constant")?,
+            reading: text("reading")?,
         },
         "rule_na_rm" => BuildError::NaRm {
             rule_function: text("rule_function")?,

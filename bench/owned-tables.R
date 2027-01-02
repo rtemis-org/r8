@@ -42,7 +42,7 @@ FILTER_TEXT <- scenario(
   "The rows whose s1 is the first text of s1",
   setup = function(D, S) {
     q <- D$d$s1[!is.na(D$d$s1)][[1L]]
-    S$rule <- eval(bquote(rule(s1 == .(q) ?? FALSE)))
+    S$rule <- eval(bquote(rule((s1 == .(q)) %??% FALSE)))
   },
   systems = list(R8 = sys(function(D, S) r8filter(D$v, S$rule)))
 )

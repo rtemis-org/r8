@@ -84,7 +84,7 @@ expect_impls <- function(ns, parts, calls) {
   invisible(entries)
 }
 
-# The rule `r` with false in place of a missing answer, as `rule(<condition> ?? FALSE)` holds it.
+# The rule `r` with false in place of a missing answer, as `r %??% FALSE` holds it.
 decided <- function(r) {
   parts <- unclass(r)
   parts[["invariant"]] <- list(`??` = list(parts[["invariant"]], FALSE))

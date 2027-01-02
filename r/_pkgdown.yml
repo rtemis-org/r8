@@ -90,6 +90,7 @@ reference:
   - column
   - variant
   - rule
+  - "`%??%`"
 - title: "Types of fields and columns"
   desc: "One value of each type; `type_vec()` and the maps hold several."
   contents:

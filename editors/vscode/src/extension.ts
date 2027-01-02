@@ -252,11 +252,11 @@ async function runStatement(editor: vscode.TextEditor): Promise<void> {
   }
 }
 
-/** Writes a section, a cell, or a pipe at the cursor, in place of the selection. */
+/** Writes a section, a cell, a pipe, or `??` at the cursor, in place of the selection. */
 async function insert(editor: vscode.TextEditor, what: Insert): Promise<void> {
   const { start } = editor.selection;
   const before = editor.document.lineAt(start.line).text.slice(0, start.character);
-  await editor.insertSnippet(new vscode.SnippetString(insertAt(what, before)));
+  await editor.insertSnippet(new vscode.SnippetString(insertAt(what, before, editor.document.languageId)));
 }
 
 /** Writes `statement` into the script after the statement at the cursor, or into a new

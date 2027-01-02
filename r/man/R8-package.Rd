@@ -29,7 +29,8 @@ with other host languages.
 \code{\link[=r8read_rds]{r8read_rds()}}, \code{\link[=r8to_json]{r8to_json()}}, \code{\link[=r8from_json]{r8from_json()}}, \code{\link[=r8to_json_schema]{r8to_json_schema()}}.
 \item Files and directories as values: \code{\link[=r8file]{r8file()}}, \code{\link[=r8directory]{r8directory()}}.
 \item Declare types: \code{\link[=new_struct]{new_struct()}}, \code{\link[=new_enum]{new_enum()}}, \code{\link[=new_table_type]{new_table_type()}},
-\code{\link[=field]{field()}}, \code{\link[=column]{column()}}, \code{\link[=variant]{variant()}}, \code{\link[=rule]{rule()}}.
+\code{\link[=field]{field()}}, \code{\link[=column]{column()}}, \code{\link[=variant]{variant()}}, \code{\link[=rule]{rule()}},
+\code{\link[=\%??\%]{\%??\%}}.
 \item Types of fields and columns: \code{\link[=type_logical]{type_logical()}}, \code{\link[=type_integer]{type_integer()}},
 \code{\link[=type_double]{type_double()}}, \code{\link[=type_character]{type_character()}}, \code{\link[=type_date]{type_date()}}, \code{\link[=type_posixct]{type_posixct()}},
 \code{\link[=type_posixct_open]{type_posixct_open()}}, \code{\link[=type_civil_datetime]{type_civil_datetime()}}, \code{\link[=type_factor]{type_factor()}},

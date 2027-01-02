@@ -130,6 +130,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8write = quote(r8write(1, tempfile())),
     r8write_rds = quote(r8write_rds(p, tempfile(), compression = TRUE)),
     Raven = quote(Raven(iris)),
+    `%??%` = quote(1 %??% 0),
     rule = quote(rule(a > 1, id = 1)),
     rust = quote(rust()),
     type_subtype = quote(type_subtype(1)),

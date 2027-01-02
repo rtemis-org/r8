@@ -57,6 +57,6 @@ index, \code{x[m] <- value}, are refused, as is a value of another length.
 r <- Raven(n = c(1L, 2L, 3L), w = c(60, 72, 81))
 r[2, "n"] <- 20L
 r[c(1, 3), c("n", "w")] <- NA
-r[rule(w > 70 ?? FALSE), "w"] <- 70
+r[rule((w > 70) \%??\% FALSE), "w"] <- 70
 r
 }

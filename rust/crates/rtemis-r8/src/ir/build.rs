@@ -297,12 +297,19 @@ pub enum BuildError {
         /// The comparison, as the host writes it.
         expr: String,
     },
-    /// Arithmetic without parentheses beside `??`.
-    CoalesceAmbiguous {
-        /// The arithmetic, as the host writes it.
-        expr: String,
+    /// `a ?? b` in R, whose `??` searches the help.
+    CoalesceSpelling {
         /// What the expression can mean, each as the host writes it, the likelier first.
         readings: Vec<String>,
+    },
+    /// `crp > 8 %??% FALSE`, which R reads as `crp > (8 %??% FALSE)`.
+    CoalesceMisplaced {
+        /// The value that stands before `%??%`, as the host writes it.
+        value: String,
+        /// Whether that value is a constant, which is never missing.
+        is_constant: bool,
+        /// What the expression means, as the host writes it.
+        reading: String,
     },
     /// An `na.rm` that R's reader of rules refuses (`rule_na_rm`).
     NaRm {
@@ -505,7 +512,7 @@ impl Message for BuildError {
                     .collect();
                 format!(
                     "`{name}()` is not a function of R8 rules{nearest}. Rules use comparisons, \
-                     arithmetic, logical operators, %in%, ??, if, {}, NA, val() for a constant from R, \
+                     arithmetic, logical operators, %in%, %??%, if, {}, NA, val() for a constant from R, \
                      and, in calc(), each().",
                     functions.join(", ")
                 )
@@ -547,16 +554,30 @@ impl Message for BuildError {
                     |test| format!("write `{test}`")
                 )
             ),
-            BuildError::CoalesceAmbiguous { expr, readings } => {
+            BuildError::CoalesceSpelling { readings } => {
                 let readings: Vec<String> = readings
                     .iter()
                     .map(|x| crate::message::in_backticks(x))
                     .collect();
                 format!(
-                    "`{expr}` beside `??` must have parentheses; write {}.",
+                    "`??` must be written `%??%` in R; write {}.",
                     readings.join(" or ")
                 )
             }
+            BuildError::CoalesceMisplaced {
+                value,
+                is_constant,
+                reading,
+            } => format!(
+                "`%??%` must follow {}, not {}{}; write {}.",
+                match is_constant {
+                    true => "a value that can be missing",
+                    false => "the whole condition in parentheses",
+                },
+                crate::message::in_backticks(value),
+                if *is_constant { "" } else { " alone" },
+                crate::message::in_backticks(reading)
+            ),
             BuildError::NaRm {
                 rule_function: f,
                 mistake: NaRmMistake::NotLogical,
@@ -688,7 +709,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 54] = [
+    pub const CODES: [&'static str; 55] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -730,7 +751,8 @@ impl BuildError {
         "elementwise_condition_missing",
         "rule_compares_na",
         "rule_compares_nan",
-        "rule_coalesce_ambiguous",
+        "rule_coalesce_spelling",
+        "rule_coalesce_misplaced",
         "rule_na_rm",
         "unknown_rule_argument",
         "default_not_value",
@@ -790,7 +812,8 @@ impl BuildError {
             BuildError::ElementwiseConditionMissing { .. } => "elementwise_condition_missing",
             BuildError::MissingComparison { .. } => "rule_compares_na",
             BuildError::NanComparison { .. } => "rule_compares_nan",
-            BuildError::CoalesceAmbiguous { .. } => "rule_coalesce_ambiguous",
+            BuildError::CoalesceSpelling { .. } => "rule_coalesce_spelling",
+            BuildError::CoalesceMisplaced { .. } => "rule_coalesce_misplaced",
             BuildError::NaRm { .. } => "rule_na_rm",
             BuildError::RuleArgument { .. } => "unknown_rule_argument",
             BuildError::DefaultNotValue => "default_not_value",
@@ -1816,9 +1839,13 @@ mod tests {
                 form: None,
             },
             BuildError::MissingComparison { expr: text() },
-            BuildError::CoalesceAmbiguous {
-                expr: text(),
+            BuildError::CoalesceSpelling {
                 readings: vec![text()],
+            },
+            BuildError::CoalesceMisplaced {
+                value: text(),
+                is_constant: true,
+                reading: text(),
             },
             BuildError::NanComparison { expr: text() },
             BuildError::NaRm {

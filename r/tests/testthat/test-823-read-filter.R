@@ -22,7 +22,7 @@ test_that("`filter` reads the rows of a condition, as r8filter() keeps them", {
   on.exit(unlink(parquet), add = TRUE)
   whole <- r8read_table(csv, verbosity = 0L)
   r8write_table(whole, parquet, verbosity = 0L)
-  above <- rule(age > 65??FALSE)
+  above <- rule((age > 65) %??% FALSE)
   kept <- r8filter(whole, above)
   for (file in c(csv, parquet)) {
     read <- function(...) r8read_table(file, ..., verbosity = 0L)
@@ -33,7 +33,7 @@ test_that("`filter` reads the rows of a condition, as r8filter() keeps them", {
       r8select(kept, "id", verbosity = 0L)
     )
     expect_identical(
-      nrow(as.data.frame(read(filter = rule(age > 99??FALSE)))),
+      nrow(as.data.frame(read(filter = rule((age > 99) %??% FALSE)))),
       0L
     )
     expect_identical(read(filter = rule(age > 1 || is.na(age))), whole)
@@ -172,9 +172,9 @@ test_that("`filter` over a sensitive column states none of its cells", {
   for (f in both(c("id,crp", "1,1.5", "2,", "3,731.25"))) {
     whole <- r8read_table(f, type = Marked, verbosity = 0L)
     said <- testthat::capture_messages(
-      x <- r8read_table(f, type = Marked, filter = rule(crp > 2??FALSE))
+      x <- r8read_table(f, type = Marked, filter = rule((crp > 2) %??% FALSE))
     )
-    expect_identical(x, r8filter(whole, rule(crp > 2??FALSE)))
+    expect_identical(x, r8filter(whole, rule((crp > 2) %??% FALSE)))
     e <- refuses_file(
       r8read_table(f, type = Marked, filter = rule(crp > 2)),
       "is missing in 1 of 3 rows",
@@ -216,12 +216,12 @@ test_that("`filter` reads the original texts of a column, and signals nothing at
     of <- function(...) {
       r8read_table(f, keep_text_in = "age", ..., verbosity = 0L)
     }
-    condition <- rule(age.text == "70"??FALSE)
+    condition <- rule((age.text == "70") %??% FALSE)
     expect_identical(
       of(filter = condition),
       r8filter(of(), condition, verbosity = 0L)
     )
-    expect_no_condition(of(filter = rule(age > 65??FALSE)))
+    expect_no_condition(of(filter = rule((age > 65) %??% FALSE)))
   }
 })
 

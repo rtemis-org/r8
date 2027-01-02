@@ -1444,7 +1444,7 @@ index_names <- function(e) {
 #' column. `x[rule, ]` and `x[rule, columns]` are the same.
 #'
 #' A rule is a value: one rule filters every table that has the columns it names.
-#' `!`, `&`, and `|` make a rule of others.
+#' `!`, `&`, `|`, and `%??%` make a rule of others.
 #'
 #' A bare name in a rule is a column, and `val()` is the value of an R expression
 #' ([val()]). The rule is checked against the columns and their types before a row is
@@ -1468,7 +1468,7 @@ index_names <- function(e) {
 #'
 #' @section Missing cells:
 #' A row is kept where the rule is true. Where a cell is missing or `NaN`, a comparison is
-#' missing, and the call stops, for the rule and for its negation: `age > 40 ?? FALSE`
+#' missing, and the call stops, for the rule and for its negation: `(age > 40) %??% FALSE`
 #' leaves such a row out. `is.na()` tests for such a cell. `FALSE && NA` is false and
 #' `TRUE || NA` true, as in R.
 #'
@@ -1479,7 +1479,7 @@ index_names <- function(e) {
 #'
 #' @section Errors:
 #' A calculation without a value, such as a division of 0 by 0 or `sqrt(-1)`, is `NaN`,
-#' and a comparison with it is missing, which `??` decides.
+#' and a comparison with it is missing, which `%??%` decides.
 #' A division of another number by 0 is
 #' infinite, and `log(0)` is `-Inf`, as in R. An integer divided by `0L` with `%/%`, and
 #' a result outside R's integers, are errors, unless another part decides the row:
@@ -1533,8 +1533,8 @@ index_names <- function(e) {
 #' `rule` must be true or false in every row. Where it is missing in a row, such as
 #' `age > 40` where `age` is `NA` or `NaN`, `r8filter()`, `x[rule, ]`, and a write by a
 #' rule, `x[rule, "high"] <- TRUE`, stop (`condition_missing`), and the error counts these
-#' rows and names the columns that are missing or `NaN` in them. `??` decides them:
-#' `age > 40 ?? FALSE` leaves them out, and `age > 40 ?? TRUE` keeps them.
+#' rows and names the columns that are missing or `NaN` in them. `%??%` decides them:
+#' `(age > 40) %??% FALSE` leaves them out, and `(age > 40) %??% TRUE` keeps them.
 #'
 #' @section A rule without a column:
 #' A rule that reads no column, such as the `TRUE` by which a program states that
@@ -1546,7 +1546,7 @@ index_names <- function(e) {
 #' An aggregate of `rule` without `na.rm = TRUE`, such as `mean(age)`, is
 #' missing where its column holds a missing cell, and a comparison with it is
 #' missing in every row, which stops the call; the error suggests the aggregate with
-#' `na.rm = TRUE`. Where `??` or another condition decides every row, `r8filter()` and
+#' `na.rm = TRUE`. Where `%??%` or another condition decides every row, `r8filter()` and
 #' `x[rule, ]` state each such aggregate outside `is.na()`, its columns, and the rows
 #' that the rule keeps in one message (`rule_aggregate_na`, of the condition class
 #' `r8_cost`).
@@ -1994,7 +1994,7 @@ generic_companion <- function(g, which) {
 #' r <- Raven(n = c(1L, 2L, 3L), w = c(60, 72, 81))
 #' r[2, "n"] <- 20L
 #' r[c(1, 3), c("n", "w")] <- NA
-#' r[rule(w > 70 ?? FALSE), "w"] <- 70
+#' r[rule((w > 70) %??% FALSE), "w"] <- 70
 #' r
 #' @rdname table_cells
 #' @aliases table_cells

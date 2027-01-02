@@ -47,7 +47,7 @@ column. \code{x[rule, ]} and \code{x[rule, columns]} are the same.
 }
 \details{
 A rule is a value: one rule filters every table that has the columns it names.
-\code{!}, \code{&}, and \code{|} make a rule of others.
+\code{!}, \code{&}, \code{|}, and \verb{\%??\%} make a rule of others.
 
 A bare name in a rule is a column, and \code{val()} is the value of an R expression
 (\code{\link[=val]{val()}}). The rule is checked against the columns and their types before a row is
@@ -72,7 +72,7 @@ A name written twice is refused, and \code{list()} gives no column. \code{c()} t
 \section{Missing cells}{
 
 A row is kept where the rule is true. Where a cell is missing or \code{NaN}, a comparison is
-missing, and the call stops, for the rule and for its negation: \code{age > 40 ?? FALSE}
+missing, and the call stops, for the rule and for its negation: \code{(age > 40) \%??\% FALSE}
 leaves such a row out. \code{is.na()} tests for such a cell. \code{FALSE && NA} is false and
 \code{TRUE || NA} true, as in R.
 
@@ -80,8 +80,8 @@ leaves such a row out. \code{is.na()} tests for such a cell. \code{FALSE && NA} 
 \code{rule} must be true or false in every row. Where it is missing in a row, such as
 \code{age > 40} where \code{age} is \code{NA} or \code{NaN}, \code{r8filter()}, \code{x[rule, ]}, and a write by a
 rule, \code{x[rule, "high"] <- TRUE}, stop (\code{condition_missing}), and the error counts these
-rows and names the columns that are missing or \code{NaN} in them. \verb{??} decides them:
-\code{age > 40 ?? FALSE} leaves them out, and \code{age > 40 ?? TRUE} keeps them.
+rows and names the columns that are missing or \code{NaN} in them. \verb{\%??\%} decides them:
+\code{(age > 40) \%??\% FALSE} leaves them out, and \code{(age > 40) \%??\% TRUE} keeps them.
 }
 
 \section{Whole columns}{
@@ -94,7 +94,7 @@ the greatest cell of the row.
 \section{Errors}{
 
 A calculation without a value, such as a division of 0 by 0 or \code{sqrt(-1)}, is \code{NaN},
-and a comparison with it is missing, which \verb{??} decides.
+and a comparison with it is missing, which \verb{\%??\%} decides.
 A division of another number by 0 is
 infinite, and \code{log(0)} is \code{-Inf}, as in R. An integer divided by \code{0L} with \code{\%/\%}, and
 a result outside R's integers, are errors, unless another part decides the row:
@@ -138,7 +138,7 @@ leaves it out.
 An aggregate of \code{rule} without \code{na.rm = TRUE}, such as \code{mean(age)}, is
 missing where its column holds a missing cell, and a comparison with it is
 missing in every row, which stops the call; the error suggests the aggregate with
-\code{na.rm = TRUE}. Where \verb{??} or another condition decides every row, \code{r8filter()} and
+\code{na.rm = TRUE}. Where \verb{\%??\%} or another condition decides every row, \code{r8filter()} and
 \code{x[rule, ]} state each such aggregate outside \code{is.na()}, its columns, and the rows
 that the rule keeps in one message (\code{rule_aggregate_na}, of the condition class
 \code{r8_cost}).

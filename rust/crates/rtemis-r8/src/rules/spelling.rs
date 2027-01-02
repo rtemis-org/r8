@@ -53,7 +53,7 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::And, "&", Alias),
     s(Operator::Or, "||", Infix),
     s(Operator::Or, "|", Alias),
-    s(Operator::Coalesce, "??", Infix),
+    s(Operator::Coalesce, "%??%", Infix),
     s(Operator::Not, "!", Prefix),
     s(Operator::In, "%in%", Infix),
     s(Operator::IsNa, "is.na", Function),

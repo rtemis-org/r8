@@ -69,6 +69,7 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Insert Section | Cmd+Option+2, Ctrl+Alt+2 | writes `# ----` with the cursor before the line |
 | Insert Cell | Cmd+Option+3, Ctrl+Alt+3 | writes `# %%` for a new cell |
 | Insert Pipe | Cmd+Option+M, Ctrl+Alt+M | writes `\|>` |
+| Insert Missing-Value Operator | Cmd+Option+Shift+/, Ctrl+Alt+Shift+/ | writes `??`, and `%??%` in an R file, which takes the value after it where the one before is missing |
 | Start REPL | | opens r8's terminal, or shows the one that is open |
 | Start Language Server, Restart Language Server, Stop Language Server | the buttons of the view | starts or ends the server of this window |
 | Show Language Server Log | the log button of the view | opens what the server and the extension wrote |

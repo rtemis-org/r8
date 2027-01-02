@@ -47,13 +47,15 @@ export function runnable(text: string): string | { fault?: string } {
 }
 
 /** What a key writes at the cursor. */
-export type Insert = "Section" | "Cell" | "Pipe";
-export const INSERTS: readonly Insert[] = ["Section", "Cell", "Pipe"];
+export type Insert = "Section" | "Cell" | "Pipe" | "MissingOperator";
+export const INSERTS: readonly Insert[] = ["Section", "Cell", "Pipe", "MissingOperator"];
 
-/** The text of `what` after the text `before` of its line, with `$0` where the cursor goes: a
- * second space is left out. */
-export function insertAt(what: Insert, before: string): string {
-  const text = { Section: "# $0 ----", Cell: "# %% $0", Pipe: " |> $0" }[what];
+/** The text of `what` after the text `before` of its line in a file of `language`, with `$0`
+ * where the cursor goes: a second space is left out. The operator that replaces a missing value
+ * is `??` in r8 and `%??%` in R. */
+export function insertAt(what: Insert, before: string, language = "r8"): string {
+  const operator = language === "r8" ? "??" : "%??%";
+  const text = { Section: "# $0 ----", Cell: "# %% $0", Pipe: " |> $0", MissingOperator: ` ${operator} $0` }[what];
   return /(^|\s)$/.test(before) ? text.trimStart() : text;
 }
 

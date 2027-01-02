@@ -86,7 +86,7 @@ test_that("r8check() counts what each rule is in each row, and refuses nothing",
   expect_identical(x, visits())
   # The tables of a report are tables.
   expect_identical(
-    r8filter(r$problems, rule(row == 2??FALSE))$rule,
+    r8filter(r$problems, rule((row == 2) %??% FALSE))$rule,
     c("pressures", "ratio")
   )
   expect_true(r8equal(r8from_json(type_report, r8to_json(r)), r))

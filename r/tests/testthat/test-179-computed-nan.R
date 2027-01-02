@@ -266,7 +266,7 @@ test_that("an expression over a table takes a NaN as missing where R does", {
   }
   expect_identical(r8filter(x, rule(is.na(crp)))$row, 2:3)
   expect_identical(r8filter(x, rule(!is.na(crp)))$row, 1L)
-  expect_identical(x[rule(crp != 1??FALSE), ]$row, integer())
+  expect_identical(x[rule((crp != 1) %??% FALSE), ]$row, integer())
   # Of a file, the same rows.
   file <- tempfile(fileext = ".csv")
   on.exit(unlink(file), add = TRUE)

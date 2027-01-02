@@ -441,6 +441,10 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
             operator: f.text("operator")?,
             received: received()?,
         },
+        "coalesce_outside_rule" => Relation::CoalesceOutsideRule {
+            is_replacement: f.flag("is_replacement")?,
+            received: received()?,
+        },
         "package_not_installed" => Relation::PackageNotInstalled {
             package: f.text("package")?,
             received: received()?,

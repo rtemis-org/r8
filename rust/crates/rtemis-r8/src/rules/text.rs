@@ -248,7 +248,7 @@ fn precedence(op: Operator, unary: bool) -> Option<u8> {
     Some(match op {
         Operator::Pow => 10,
         Operator::Sub if unary => 9,
-        Operator::In => 8,
+        Operator::In | Operator::Coalesce => 8,
         Operator::FloorMod | Operator::FloorDiv => 8,
         Operator::Mul | Operator::Div => 7,
         Operator::Add | Operator::Sub => 6,
@@ -261,7 +261,6 @@ fn precedence(op: Operator, unary: bool) -> Option<u8> {
         Operator::Not => 4,
         Operator::And => 3,
         Operator::Or => 2,
-        Operator::Coalesce => 1,
         _ => return None,
     })
 }
@@ -270,8 +269,10 @@ fn precedence(op: Operator, unary: bool) -> Option<u8> {
 /// `unary`, in parentheses as an operand of `outer`, of the form `form`, on
 /// the right where `right`. The base of `^` takes a precedence above `^`'s
 /// own and its exponent `^`'s own, since `^` groups from the right; the
-/// operand of a prefix operator stands on no side. `??` groups from the right, and
-/// arithmetic beside it takes parentheses, as in r8's text.
+/// operand of a prefix operator stands on no side. R's operators between `%`
+/// bind alike and more tightly than arithmetic, which no name of them shows, so an
+/// operation of two operands beside `%??%` takes parentheses. R's reader takes the
+/// values of `a %??% b %??% c` in one chain, which groups from the right.
 fn is_r_parentheses_required(
     outer: Operator,
     form: Form,
@@ -279,14 +280,17 @@ fn is_r_parentheses_required(
     unary: bool,
     right: bool,
 ) -> bool {
-    if outer == Operator::Coalesce && !unary && rtemis_r8_parser::is_arithmetic(inner) {
-        return true;
+    match (outer, inner) {
+        (Operator::Coalesce, Operator::Coalesce) => return !right,
+        (Operator::Coalesce, _) if !unary => return precedence(inner, false).is_some(),
+        (Operator::In | Operator::FloorMod | Operator::FloorDiv, Operator::Coalesce) => {
+            return true;
+        }
+        _ => {}
     }
     let (outer, right) = match (outer, form, right) {
         (Operator::Pow, _, false) => (11, false),
         (Operator::Pow, _, true) => (10, false),
-        (Operator::Coalesce, _, false) => (2, false),
-        (Operator::Coalesce, _, true) => (1, false),
         (Operator::Not, _, _) => (NOT_OPERAND, false),
         (op, Form::Prefix, _) => (precedence(op, true).unwrap_or(0), false),
         (op, _, right) => (precedence(op, false).unwrap_or(0), right),
@@ -519,10 +523,7 @@ impl Writer<'_> {
             Notation::R => format!("\\({}) ", self.name(&name)),
         };
         self.elements.borrow_mut().push(name);
-        let body = match self.notation {
-            Notation::R if !named.is_empty() => self.grouped(c.body(), false),
-            _ => self.write(c.body()),
-        };
+        let body = self.write(c.body());
         self.elements.borrow_mut().pop();
         named + &body
     }
@@ -574,20 +575,13 @@ impl Writer<'_> {
     /// of an `if`, which r8's parser reads only so, and in R a value of an
     /// `if`, which R would read as the next `else if`.
     fn grouped_if(&self, e: &Logic) -> String {
-        self.grouped(e, true)
-    }
-
-    /// The text of `e` in parentheses where it is an `if`, where `is_if_grouped`, and in
-    /// R where it is a `??`: R reads `\\(x) x ?? 0` and `if (a) 1 else b ?? 0` with `??`
-    /// around the whole.
-    fn grouped(&self, e: &Logic, is_if_grouped: bool) -> String {
-        let is_grouped = match e {
-            Logic::Call { op, .. } if *op == Operator::If => is_if_grouped,
-            Logic::Call { op, .. } if *op == Operator::Coalesce => self.notation == Notation::R,
-            _ => false,
-        };
         let t = self.write(e);
-        if is_grouped { format!("({t})") } else { t }
+        match e {
+            Logic::Call {
+                op: Operator::If, ..
+            } => format!("({t})"),
+            _ => t,
+        }
     }
 
     /// Each condition and value of an `if`, `else if` between them, then the

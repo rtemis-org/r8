@@ -177,7 +177,7 @@ file lacks is, and the other arguments name columns of \code{columns}.
 With \code{filter}, a \code{\link[=rule]{rule()}} over the columns of the file, a read gives the rows where it is
 true, as \code{\link[=r8filter]{r8filter()}} gives them of the whole table: \code{filter = rule(age > 65)}. The rule
 may read a column that \code{columns} leaves out. Every column has the type that all its cells
-give it. A rule that is missing in a row is refused: \code{rule(age > 65 ?? FALSE)} leaves
+give it. A rule that is missing in a row is refused: \code{rule((age > 65) \%??\% FALSE)} leaves
 these rows out.
 
 A cell of a row left out is not checked, unless the rule reads it: a cell there that does
@@ -266,7 +266,7 @@ each cell that did not read as written: a text of \code{recode_in}, a missing co
 other than the empty cell, a limit, and a text that \code{"smart"} makes missing. It is
 missing where the cell read as written. \code{\link[=r8columns]{r8columns()}} states that \code{crp.text}
 is \code{of} \code{crp}, and \code{\link[=r8filter]{r8filter()}} finds the cells by their texts:
-\code{r8filter(x, rule(crp.text == "<0.3" ?? FALSE))}. A column \code{crp.text} of the file is an
+\code{r8filter(x, rule((crp.text == "<0.3") \%??\% FALSE))}. A column \code{crp.text} of the file is an
 error, as is a closed type, which holds no column that it does not declare.
 \code{crp.text} is no column of the type. It is sensitive where the type marks \code{crp}
 \code{sensitive}, so that a print withholds the original texts too.

@@ -49,6 +49,8 @@ test("a file has the path that a script in the folder writes", () => {
 test("a pipe has one space before it, and a section has the cursor before its line", () => {
   assert.equal(insertAt("Pipe", "labs"), " |> $0");
   assert.equal(insertAt("Pipe", "labs "), "|> $0");
+  assert.equal(insertAt("MissingOperator", "crp"), " ?? $0");
+  assert.equal(insertAt("MissingOperator", "crp ", "r"), "%??% $0");
   assert.equal(insertAt("Section", ""), "# $0 ----");
   assert.equal(insertAt("Cell", ""), "# %% $0");
 });

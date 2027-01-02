@@ -25,7 +25,7 @@
 #' With `filter`, a [rule()] over the columns of the file, a read gives the rows where it is
 #' true, as [r8filter()] gives them of the whole table: `filter = rule(age > 65)`. The rule
 #' may read a column that `columns` leaves out. Every column has the type that all its cells
-#' give it. A rule that is missing in a row is refused: `rule(age > 65 ?? FALSE)` leaves
+#' give it. A rule that is missing in a row is refused: `rule((age > 65) %??% FALSE)` leaves
 #' these rows out.
 #'
 #' A cell of a row left out is not checked, unless the rule reads it: a cell there that does
@@ -106,7 +106,7 @@
 #' other than the empty cell, a limit, and a text that `"smart"` makes missing. It is
 #' missing where the cell read as written. [r8columns()] states that `crp.text`
 #' is `of` `crp`, and [r8filter()] finds the cells by their texts:
-#' `r8filter(x, rule(crp.text == "<0.3" ?? FALSE))`. A column `crp.text` of the file is an
+#' `r8filter(x, rule((crp.text == "<0.3") %??% FALSE))`. A column `crp.text` of the file is an
 #' error, as is a closed type, which holds no column that it does not declare.
 #' `crp.text` is no column of the type. It is sensitive where the type marks `crp`
 #' `sensitive`, so that a print withholds the original texts too.

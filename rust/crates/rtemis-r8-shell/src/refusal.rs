@@ -1104,7 +1104,7 @@ pub(crate) fn name_without_backticks(
     );
     let line = correction.map_or_else(|| bare(name), |c| c.line.clone());
     // The line alone is the suggestion, and the backticks of its name are all its marks.
-    hinted(refusal, phrase([Part::Cause(line.into())]))
+    hinted(refusal, phrase([Part::Cause(line)]))
 }
 
 /// `refusal` with `found`, the text of the value given, where it has one.

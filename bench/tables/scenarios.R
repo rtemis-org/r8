@@ -65,7 +65,7 @@ filter_rule <- function(p) {
     sprintf("Filter by a rule, %s%% of rows", 100 * p),
     setup = function(D, S) {
       S$q <- stats::qnorm(p)
-      S$rule <- eval(bquote(R8::rule(d1 < .(S$q) ?? FALSE)))
+      S$rule <- eval(bquote(R8::rule((d1 < .(S$q)) %??% FALSE)))
     },
     systems = list(
       R8 = sys(function(D, S) R8::r8filter(D$v, S$rule)),

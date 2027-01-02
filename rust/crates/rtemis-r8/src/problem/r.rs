@@ -75,7 +75,7 @@ pub(super) const FILE_VALUES: [&str; 2] = ["File", "Directory"];
 
 /// The functions of R8 that declare, whose R name is the name itself;
 /// every other function of theirs in lower case is `r8` and the name in R.
-pub const DECLARING: [&str; 23] = [
+pub const DECLARING: [&str; 24] = [
     "arg",
     "calc",
     "calcs",
@@ -88,6 +88,7 @@ pub const DECLARING: [&str; 23] = [
     "impl_method",
     "implement",
     "implement<-",
+    "%??%",
     "limits",
     "output_directory",
     "output_file",
@@ -2148,6 +2149,7 @@ mod tests {
             ("R8", "calcs", "R8::calcs"),
             ("R8", "trait_method", "R8::trait_method"),
             ("R8", "implement<-", "R8::implement<-"),
+            ("R8", "%??%", "R8::%??%"),
             ("R8", "type_r_double", "R8::r_double"),
         ] {
             assert_eq!(qualified_name(ns, r), q, "{r}");

@@ -128,7 +128,7 @@ error that names \code{is.nan()}.
 
 Comparisons (\code{==}, \code{!=}, \code{<}, \code{<=}, \code{>}, \code{>=}), arithmetic (\code{+}, \code{-},
 \code{*}, \code{/}, \code{\%/\%}, \code{\%\%}, \code{^}), logical operators (\code{&&}, \code{||}, \code{!}; \code{&} and \code{|} are the
-same as \code{&&} and \code{||}), \code{\%in\%}, \verb{??}, \code{if}, \code{is.na()}, \code{is.nan()}, \code{is.null()},
+same as \code{&&} and \code{||}), \code{\%in\%}, \verb{\%??\%}, \code{if}, \code{is.na()}, \code{is.nan()}, \code{is.null()},
 \code{is_variant()}, \code{is.finite()}, \code{length()}, \code{nchar()} or \code{n_chars()},
 \code{contains()}, \code{starts_with()}, \code{ends_with()}, \code{matches()},
 \code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{replace()}, \code{replace_matches()},
@@ -253,7 +253,7 @@ the option when it loads and when a function of tables or a check runs.
 
 \section{Rules of rules}{
 
-A rule is a value. \code{!}, \code{&}, and \code{|} make a rule of others, \code{!adult & woman},
+A rule is a value. \code{!}, \code{&}, \code{|}, and \verb{\%??\%} make a rule of others, \code{!adult & woman},
 without an ID and a description.
 }
 
@@ -279,7 +279,7 @@ the R functions of the same name, or exist in rules only:\tabular{ll}{
    \code{disjoint(x, y)} \tab No element of the vector \code{x} is an element of \code{y}, a vector of the same element type. \cr
    \code{in_bounds(p, n)} \tab Each position of \code{p}, a \code{\link[=type_position]{type_position()}} or a vector of them, names one of \code{n} elements: from 1 to \code{n} in R. \cr
    \code{non_decreasing(x)}, \code{non_increasing(x)} \tab The vector \code{x} is in order. \cr
-   \code{x ?? y} \tab \code{x}, and \code{y} where \code{x} is missing: \code{crp > 8 ?? FALSE}. It takes all that stands on each side, and arithmetic beside it takes parentheses, \code{(dose ?? 0) + 1}. \code{NaN} is not missing. \cr
+   \code{x \%??\% y} \tab \code{x}, and \code{y} where \code{x} is missing: \code{(crp > 8) \%??\% FALSE}. R reads it before arithmetic and comparisons, so a condition takes parentheses. \code{NaN} is not missing. \cr
    \code{&}, \verb{\|} \tab The same as \code{&&} and \verb{\|\|}. \cr
    \code{==} \tab Strict equality: values of different types are never equal. \cr
    \code{{ expr }} \tab The same as \code{expr}: braces hold one expression, and \code{{}} or braces of two or more expressions are refused. \cr

@@ -95,7 +95,7 @@
 #' @section Operators and functions:
 #' Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`,
 #' `*`, `/`, `%/%`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
-#' same as `&&` and `||`), `%in%`, `??`, `if`, `is.na()`, `is.nan()`, `is.null()`,
+#' same as `&&` and `||`), `%in%`, `%??%`, `if`, `is.na()`, `is.nan()`, `is.null()`,
 #' `is_variant()`, `is.finite()`, `length()`, `nchar()` or `n_chars()`,
 #' `contains()`, `starts_with()`, `ends_with()`, `matches()`,
 #' `trim()`, `to_lowercase()`, `to_uppercase()`, `replace()`, `replace_matches()`,
@@ -218,7 +218,7 @@
 #' the option when it loads and when a function of tables or a check runs.
 #'
 #' @section Rules of rules:
-#' A rule is a value. `!`, `&`, and `|` make a rule of others, `!adult & woman`,
+#' A rule is a value. `!`, `&`, `|`, and `%??%` make a rule of others, `!adult & woman`,
 #' without an ID and a description.
 #'
 #' @section Package code:
@@ -242,7 +242,7 @@
 #' | `disjoint(x, y)` | No element of the vector `x` is an element of `y`, a vector of the same element type. |
 #' | `in_bounds(p, n)` | Each position of `p`, a [type_position()] or a vector of them, names one of `n` elements: from 1 to `n` in R. |
 #' | `non_decreasing(x)`, `non_increasing(x)` | The vector `x` is in order. |
-#' | `x ?? y` | `x`, and `y` where `x` is missing: `crp > 8 ?? FALSE`. It takes all that stands on each side, and arithmetic beside it takes parentheses, `(dose ?? 0) + 1`. `NaN` is not missing. |
+#' | `x %??% y` | `x`, and `y` where `x` is missing: `(crp > 8) %??% FALSE`. R reads it before arithmetic and comparisons, so a condition takes parentheses. `NaN` is not missing. |
 #' | `&`, `\|` | The same as `&&` and `\|\|`. |
 #' | `==` | Strict equality: values of different types are never equal. |
 #' | `{ expr }` | The same as `expr`: braces hold one expression, and `{}` or braces of two or more expressions are refused. |
@@ -370,6 +370,63 @@ Ops.r8_rule <- function(e1, e2) {
     class = "r8_rule"
   )
 } # /R8::Ops.r8_rule
+
+
+# %% %??% ----
+#' Replace a missing value
+#'
+#' In [rule()] and [calc()], `x %??% y` is `x`, and `y` where `x` is missing:
+#' `calc(crp %??% 0)`. `NaN` is not missing and stays, and [r8nan_to_missing()] and
+#' `nan_to_missing(x)` make it so. A comparison with `NaN` is missing, as in R, so that
+#' `(crp > 8) %??% FALSE` is `FALSE` for it.
+#'
+#' Between rules, it gives a rule: `adult %??% FALSE` is the rule `adult` with the answer
+#' `FALSE` where `adult` is missing, without an ID and a description. [r8filter()],
+#' `x[rule, ]`, and the argument `filter` of [r8read_table()] take it, as they take every rule.
+#'
+#' @section Parentheses:
+#' R reads `%??%`, as every operator between `%`, before arithmetic, comparisons, and logical
+#' operators. `dose %??% 0 + 1` is `(dose %??% 0) + 1`, and a condition takes parentheses:
+#' `(crp > 8) %??% FALSE`. `crp > 8 %??% FALSE` is `crp > (8 %??% FALSE)` in R, and it is
+#' refused, since `8` is never missing.
+#'
+#' @param x A rule without `when`, or, in an expression of a rule or a
+#'   calculation, the value that can be missing.
+#' @param y `TRUE`, `FALSE`, or a rule without `when`, or, in an expression, a value of
+#'   the type of `x`.
+#'
+#' @return An `r8_rule`.
+#'
+#' @examples
+#' x <- Raven(age = c(30, NA, 12), crp = c(9, 2, NA))
+#' r8filter(x, rule((crp > 8) %??% FALSE))
+#' adult <- rule(age >= 18)
+#' r8filter(x, adult %??% FALSE)
+#' x[adult %??% TRUE, ]
+#' r8set(x, list(crp = calc(crp %??% 0)))
+#'
+#' @export
+`%??%` <- function(x, y) {
+  if (!inherits(x, "r8_rule")) {
+    r8_fail("coalesce_outside_rule", is_replacement = FALSE, received = x)
+  }
+  if (!inherits(y, "r8_rule") && !isTRUE(y) && !isFALSE(y)) {
+    r8_fail("coalesce_outside_rule", is_replacement = TRUE, received = y)
+  }
+  condition <- function(r) {
+    if (is.logical(r)) {
+      return(r)
+    }
+    if (!is.null(r[["when"]])) {
+      r8_fail("rule_with_when", operator = "%??%", received = r)
+    }
+    r[["invariant"]]
+  }
+  structure(
+    list(invariant = list(`??` = list(condition(x), condition(y)))),
+    class = "r8_rule"
+  )
+} # /R8::%??%
 
 
 # %% val ----
@@ -992,7 +1049,7 @@ each_call <- function(s) {
 #' * Integer: an integer column, an integer constant (`1L`), `n()`, `count()`,
 #'   `n_distinct()`, `na_count()`, `nchar()`, and `as_integer()`; and, of integers,
 #'   `+`, `-`, `*`, `%%`, `abs()`, `sum()`, and a choice (`min()`, `max()`, `first()`,
-#'   `last()`, `pmin()`, `pmax()`, `if`, and `??`).
+#'   `last()`, `pmin()`, `pmax()`, `if`, and `%??%`).
 #' * Double: a double operand, a double constant (`1`), `/`, `^`, a root, a
 #'   logarithm, `exp()`, the roundings, `mean()`, `median()`, `quantile()`,
 #'   `sd()`, `var()`, `cor()`, `rank()`, `as_double()`, and `parse_double()`.
@@ -1018,7 +1075,7 @@ each_call <- function(s) {
 #' * The common unit of the operands: `sum()`, `mean()`, `median()`,
 #'   `quantile()`, `sd()`, `min()`, `max()`, `first()`, `last()`, `+`, `-`,
 #'   `abs()`, `floor()`, `ceiling()`, `trunc()`, `round()`, `pmin()`, `pmax()`,
-#'   `if`, and `??`.
+#'   `if`, and `%??%`.
 #' * No unit: `*`, `/`, `^`, `sqrt()`, the logarithms, `exp()`, `sign()`,
 #'   `var()`, `cor()`, `rank()`, `row_number()`, and the counts.
 #'

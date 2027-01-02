@@ -689,6 +689,13 @@ pub enum Relation {
         /// The rule, as the host describes it.
         received: Received,
     },
+    /// An operand of R's `%??%` outside `calc()` and `rule()` that it does not take.
+    CoalesceOutsideRule {
+        /// Whether the operand is the replacement, after the operator.
+        is_replacement: bool,
+        /// The operand, as the host describes it.
+        received: Received,
+    },
     /// A package of `load` that is not installed.
     PackageNotInstalled {
         /// The package.
@@ -1141,6 +1148,7 @@ impl Refusal for Relation {
             Relation::RuleNameInvalid { .. } => "rule_name_invalid",
             Relation::RuleNamedWithId { .. } => "rule_named_with_id",
             Relation::RuleWithWhen { .. } => "rule_with_when",
+            Relation::CoalesceOutsideRule { .. } => "coalesce_outside_rule",
             Relation::PackageNotInstalled { .. } => "package_not_installed",
             Relation::JsonNotUtf8 { .. } => "json_not_utf8",
             Relation::NotAncestor { .. } => "not_ancestor",
@@ -1191,6 +1199,7 @@ impl Refusal for Relation {
             | Relation::TypeObjectNotLoaded { .. }
             | Relation::ValueWithoutIdentity { .. }
             | Relation::RuleWithWhen { .. }
+            | Relation::CoalesceOutsideRule { .. }
             | Relation::JsonNotUtf8 { .. }
             | Relation::PackageNotInstalled { .. }
             | Relation::FunctionNotDocumented { .. } => PairKind::Type,
@@ -1341,6 +1350,11 @@ impl Refusal for Relation {
             Relation::RuleWithWhen { operator, .. } => {
                 format!("`{operator}` combines a rule that has `when`.")
             }
+            Relation::CoalesceOutsideRule { is_replacement, .. } => match is_replacement {
+                true => "`%??%` after a rule must be followed by TRUE, FALSE, or a rule.",
+                false => "`%??%` must follow a rule, where it stands outside `calc()` and `rule()`.",
+            }
+            .to_string(),
             Relation::PackageNotInstalled { package, .. } => {
                 format!("The package {} is not installed.", s.name(package))
             }
@@ -1450,7 +1464,8 @@ impl Refusal for Relation {
             Relation::ConditionMissing {
                 rows, condition, ..
             } => format!(
-                "The condition `{condition}` is missing in {}.",
+                "The condition {} is missing in {}.",
+                crate::message::in_backticks(condition),
                 crate::message::pluralize(*rows, "row", "rows")
             ),
             Relation::ContextUnknown {
@@ -1675,6 +1690,11 @@ impl Refusal for Relation {
                 "the name in the list or the `id` of rule(), one of the two".to_string()
             }
             Relation::RuleWithWhen { .. } => "rules without `when`, each one condition".to_string(),
+            Relation::CoalesceOutsideRule { is_replacement, .. } => match is_replacement {
+                true => "TRUE, FALSE, or a rule",
+                false => "a rule, such as rule(age >= 18)",
+            }
+            .to_string(),
             Relation::PackageNotInstalled { .. } => "an installed package".to_string(),
             Relation::JsonNotUtf8 { .. } => "text in UTF-8".to_string(),
             Relation::NotAncestor { ancestors, .. } => {
@@ -1907,6 +1927,7 @@ impl Refusal for Relation {
             | Relation::RuleNameInvalid { received, .. }
             | Relation::RuleNamedWithId { received, .. }
             | Relation::RuleWithWhen { received, .. }
+            | Relation::CoalesceOutsideRule { received, .. }
             | Relation::PackageNotInstalled { received, .. }
             | Relation::JsonNotUtf8 { received }
             | Relation::NotAncestor { received, .. }
@@ -1980,6 +2001,13 @@ impl Refusal for Relation {
                 argument.name(),
                 s.call(&argument.example())
             ))],
+            Relation::CoalesceOutsideRule {
+                is_replacement: false,
+                ..
+            } => vec![Suggestion::words(
+                "to replace the missing values of a column, write `%??%` within `calc()`, as in \
+                 `r8set(x, list(crp = calc(crp %??% 0)))`",
+            )],
             Relation::ConditionMissing { condition, .. } => vec![Suggestion::words(format!(
                 "index by which({condition}), which leaves out the rows where it is missing"
             ))],
@@ -2633,7 +2661,7 @@ impl Condition for OperationRefused {
                     .to_string()
             }
             Operation::OperatorOfRule => {
-                format!("`{what}` makes no rule; `!`, `&`, and `|` combine rules.")
+                format!("`{what}` makes no rule; `!`, `&`, `|`, and `%??%` combine rules.")
             }
             Operation::OperatorOfCivil => format!(
                 "Civil date-times take the comparisons `==`, `!=`, `<`, `<=`, `>`, and `>=`, and `{what}` is none of them."
