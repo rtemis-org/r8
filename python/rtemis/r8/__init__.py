@@ -11,6 +11,7 @@ operations of the core over Python's objects.
 from rtemis.r8._core import (
     Categorical,
     Directory,
+    Expr,
     FieldType,
     File,
     FileContents,
@@ -26,6 +27,7 @@ from rtemis.r8._errors import (
     Error,
     ValidationError,
 )
+from rtemis.r8._expr import col
 from rtemis.r8._files import read, read_table, write, write_table
 from rtemis.r8._json import from_json, to_json, to_json_schema
 from rtemis.r8._level import Level
@@ -68,6 +70,7 @@ __all__ = [
     "DocumentError",
     "Enum",
     "Error",
+    "Expr",
     "FieldType",
     "File",
     "FileContents",
@@ -81,6 +84,7 @@ __all__ = [
     "Variant",
     "Vec",
     "bind",
+    "col",
     "column",
     "convert",
     "expose",

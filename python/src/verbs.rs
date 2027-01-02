@@ -20,6 +20,7 @@ use rtemis_r8::diagnostic::messages::class_statement::{
     ColumnsNotDict, FunctionNotText, RenamePairs, ReturnTypeMissing, ReturnTypeOfText,
     TablesNotList, VecMapItems, called_for, named,
 };
+use rtemis_r8::diagnostic::messages::expression::ExpressionMapped;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::relations::{NamedArgument, arguments_unmatched};
 use rtemis_r8::ir::{Closure, FieldPath, FieldType, Logic, Operator, build};
@@ -44,12 +45,13 @@ use rtemis_r8::value::Cell;
 
 use crate::capture::{Refused, as_registered};
 use crate::declare::registry;
+use crate::expr::Expr;
 use crate::files;
 use crate::missing::is_missing;
 use crate::operations::{cells, distance, texts};
 use crate::table::{Column, Items};
 use crate::tables::{TableValue, cells_of, not_found, table_declaration_of, table_instance};
-use crate::template::{GivenText, is_template};
+use crate::template::{GivenText, constant_given, is_expression};
 use crate::types::{declared_type, received_of};
 use crate::value::{self, invalid, raised};
 use crate::{argument_problem, exception};
@@ -304,9 +306,12 @@ impl<'py> Arguments<'_, 'py> {
     }
 }
 
-/// The text `x`, given for `name`: a `str` or a template string.
+/// The text `x`, given for `name`: a `str`, a template string, or an `Expr`.
 pub(crate) fn text_given(name: &str, x: &Bound<'_, PyAny>) -> PyResult<GivenText> {
-    match is_template(x)? {
+    if let Some(m) = constant_given(name, x) {
+        return Err(raised::<PyTypeError>(x.py(), &m));
+    }
+    match is_expression(x)? {
         true => GivenText::of(x),
         false => GivenText::of(checked(name, "string", x)?),
     }
@@ -347,6 +352,10 @@ fn not_text(f: &Bound<'_, PyAny>) -> FunctionNotText {
 /// The function that the text `f` gives `map()`, read as `place` reads it.
 fn function(f: &Bound<'_, PyAny>, place: ExprPlace) -> PyResult<Closure> {
     let py = f.py();
+    if let Ok(e) = f.cast::<Expr>() {
+        let given = e.get().text();
+        return Err(raised::<PyTypeError>(py, &ExpressionMapped { given }));
+    }
     text_given("f", f)?.function(py, "f", place, |py, d| refusal(py, d, &[]))
 }
 
@@ -446,7 +455,7 @@ pub fn map_items(
 ) -> PyResult<Column> {
     let py = f.py();
     let verbosity = verbosity_of(verbosity)?;
-    if f.is_callable() {
+    if f.is_callable() && !f.is_instance_of::<Expr>() {
         return Err(raised::<PyTypeError>(py, &not_text(f)));
     }
     let f = function(f, ExprPlace::Arrays)?;
@@ -799,7 +808,10 @@ pub fn table_verb<'py>(
             for (name, value) in a.by_column("values", r#"x.set({"ratio": "a / b"})"#, given)? {
                 let at = types.iter().position(|(column, _)| *column == name);
                 let ty = at.map(|i| types.remove(i).1);
-                let is_text = value.is_instance_of::<PyString>() || is_template(&value)?;
+                if let Some(m) = constant_given(&name, &value) {
+                    return Err(raised::<PyTypeError>(py, &m));
+                }
+                let is_text = value.is_instance_of::<PyString>() || is_expression(&value)?;
                 let given = if is_text {
                     let place = ExprPlace::Calculation;
                     Given::Expr(expression(py, &name, GivenText::of(&value)?, place)?)
@@ -839,7 +851,7 @@ pub fn table_verb<'py>(
         }
         "map" => {
             let (f, returns) = (a.given("f")?, a.given("return_type")?);
-            if f.is_callable() {
+            if f.is_callable() && !f.is_instance_of::<Expr>() {
                 if !returns.is_none() {
                     let done = map_function(held, x, &f, &returns, settings)?;
                     return finished(py, x, done, settings);

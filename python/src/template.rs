@@ -4,9 +4,10 @@
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedStr;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyList, PyString, PyType};
+use pyo3::types::{PyBool, PyList, PyString, PyType};
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::messages::expression::ExpressionConstant;
 use rtemis_r8::ir::{Closure, Double, Logic};
 use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::rules::template::{Interpolation, TextGiven};
@@ -14,27 +15,55 @@ use rtemis_r8::rules::{ExprPlace, INTEGER_MIN, ParseFault, SessionValue};
 
 use crate::capture::{Node, Refused, capture};
 use crate::declare::Rule;
+use crate::expr::Expr;
 use crate::table::Column;
 use crate::types::received_of;
 
+/// Whether `x` is an expression of r8 by its class: an [`Expr`] or a template string.
+pub(crate) fn is_expression(x: &Bound<'_, PyAny>) -> PyResult<bool> {
+    Ok(x.is_instance_of::<Expr>() || is_template(x)?)
+}
+
+/// The refusal of `True` or `False` given for `name`, where an expression stands; `None`
+/// for another object.
+pub(crate) fn constant_given(name: &str, x: &Bound<'_, PyAny>) -> Option<ExpressionConstant> {
+    let given = x.cast::<PyBool>().ok()?.is_true();
+    let argument = name.to_string();
+    Some(ExpressionConstant { argument, given })
+}
+
 /// Whether `x` is a template string.
-pub(crate) fn is_template(x: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn is_template(x: &Bound<'_, PyAny>) -> PyResult<bool> {
     static CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
     x.is_instance(CLASS.import(x.py(), "string.templatelib", "Template")?)
 }
 
-/// The text of a call: its parts, one more than its values. A `str` has one part.
+/// The text of a call: its parts, one more than its values. A `str` has one part, and an
+/// [`Expr`] is the one value of a text without words.
 pub(crate) struct GivenText {
     literals: Vec<PyBackedStr>,
     values: Vec<Interpolation>,
 }
 
 impl GivenText {
-    /// `x -> text`, where `x` is a `str` or a template string.
+    /// `x -> text`, where `x` is a `str`, a template string, or an [`Expr`].
     pub(crate) fn of(x: &Bound<'_, PyAny>) -> PyResult<GivenText> {
         if let Ok(text) = x.cast::<PyString>() {
             let (literals, values) = (vec![text.clone().try_into()?], Vec::new());
             return Ok(GivenText { literals, values });
+        }
+        if let Ok(e) = x.cast::<Expr>() {
+            let empty: PyBackedStr = PyString::new(x.py(), "").try_into()?;
+            let held = Interpolation {
+                source: e.get().text(),
+                conversion: None,
+                format: String::new(),
+                value: value(x)?,
+            };
+            return Ok(GivenText {
+                literals: vec![empty.clone_ref(x.py()), empty],
+                values: vec![held],
+            });
         }
         let values = x.getattr("interpolations")?.try_iter()?;
         Ok(GivenText {
@@ -45,7 +74,7 @@ impl GivenText {
         })
     }
 
-    /// The text of a `str`; `None` for a template string.
+    /// The text of a `str`; `None` for a template string and an [`Expr`].
     pub(crate) fn plain(&self) -> Option<String> {
         match &self.literals[..] {
             [text] => Some(text.to_string()),
@@ -102,10 +131,13 @@ fn interpolation(x: &Bound<'_, PyAny>) -> PyResult<Interpolation> {
     })
 }
 
-/// The value `x` as an expression reads it: a rule, one constant, or a list of
+/// The value `x` as an expression reads it: an expression, a rule, one constant, or a list of
 /// constants, such as a `tuple`, an array of one dimension, or an `r8.Vec`. A whole number
 /// among doubles in a list is a double, as in r8's text.
-fn value(x: &Bound<'_, PyAny>) -> PyResult<SessionValue> {
+pub(crate) fn value(x: &Bound<'_, PyAny>) -> PyResult<SessionValue> {
+    if let Ok(e) = x.cast::<Expr>() {
+        return Ok(SessionValue::Expr(Box::new(e.get().0.clone())));
+    }
     if let Ok(rule) = x.cast::<Rule>() {
         return Ok(SessionValue::Rule(Box::new(rule.get().0.clone())));
     }

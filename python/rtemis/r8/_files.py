@@ -7,6 +7,7 @@ from string.templatelib import Template
 from typing import Any, Literal, overload
 
 from rtemis.r8 import _core
+from rtemis.r8._core import Expr
 from rtemis.r8._enum import Variant
 from rtemis.r8._struct import Struct
 from rtemis.r8._table import Table, refusing
@@ -64,7 +65,7 @@ def read_table(
     type: None = None,
     *,
     columns: str | Sequence[str] | None = None,
-    filter: str | Template | None = None,
+    filter: str | Template | Expr | None = None,
     infer_types: InferTypes | None = None,
     missing_strings: str | Sequence[str] | None = None,
     missing_strings_in: Mapping[str, str | Sequence[str]] | None = None,
@@ -84,7 +85,7 @@ def read_table[T: Table](
     type: type[T],
     *,
     columns: str | Sequence[str] | None = None,
-    filter: str | Template | None = None,
+    filter: str | Template | Expr | None = None,
     infer_types: InferTypes | None = None,
     missing_strings: str | Sequence[str] | None = None,
     missing_strings_in: Mapping[str, str | Sequence[str]] | None = None,
@@ -104,7 +105,7 @@ def read_table(
     type: Any = None,
     *,
     columns: str | Sequence[str] | None = None,
-    filter: str | Template | None = None,
+    filter: str | Template | Expr | None = None,
     infer_types: InferTypes | None = None,
     missing_strings: str | Sequence[str] | None = None,
     missing_strings_in: Mapping[str, str | Sequence[str]] | None = None,

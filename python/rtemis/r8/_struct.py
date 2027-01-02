@@ -25,7 +25,7 @@ from typing import (
 )
 
 from rtemis.r8 import _core, _types
-from rtemis.r8._core import Categorical, Directory, File, Ordinal, Rule, Vec
+from rtemis.r8._core import Categorical, Directory, Expr, File, Ordinal, Rule, Vec
 from rtemis.r8._missing import Missing
 
 _NAMES = {
@@ -41,16 +41,17 @@ _NAMES = {
 
 
 def rule(
-    invariant: str | Template,
+    invariant: str | Template | Expr,
     *,
-    when: str | Template | None = None,
+    when: str | Template | Expr | None = None,
     description: str | None = None,
     id: str | None = None,
 ) -> Rule:
     """A condition that each value of a type satisfies, for `rules=` of its class.
 
     `invariant` is an expression of r8 over the names of the fields, such as
-    `"learning_rate <= 0.5"`, and `when` the condition under which the rule applies.
+    `col.learning_rate <= 0.5`, or its text, `"learning_rate <= 0.5"`, and
+    `when` the condition under which the rule applies. `col` of `rtemis.r8` names a field.
     A template string takes a value of the program, `t"learning_rate <= {limit}"`: a
     constant, a list of constants, or another rule. A brace of r8's `if` is then
     doubled.

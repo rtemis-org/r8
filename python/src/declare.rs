@@ -44,7 +44,7 @@ use rtemis_r8::value::{Cell, ValueType};
 use crate::capture::{Node, Refused, capture_held};
 use crate::given::Arg;
 use crate::tables::{TableDeclaration, table_declaration_of};
-use crate::template::{GivenText, is_template};
+use crate::template::{GivenText, constant_given, is_expression};
 use crate::types::{Given, Read, arguments_of, declared_type, declined, received_of};
 use crate::unbuilt;
 use crate::value::{is_optional, object, raised, undeclared};
@@ -141,12 +141,16 @@ pub(crate) fn first_bytes(d: &Digest) -> u64 {
 /// a text that is no expression of r8.
 #[pyfunction]
 pub fn rule(py: Python<'_>, arguments: &Bound<'_, PyDict>) -> PyResult<Rule> {
-    // The declared type of an expression is a string, for which a template string stands.
+    // The declared type of an expression is a string, for which a template string or an `Expr` stands.
     let declared = arguments.copy()?;
     for name in ["invariant", "when"] {
-        if let Some(x) = arguments.get_item(name)?
-            && is_template(&x)?
-        {
+        let Some(x) = arguments.get_item(name)? else {
+            continue;
+        };
+        if let Some(m) = constant_given(name, &x) {
+            return Err(declined_message(py, &m));
+        }
+        if is_expression(&x)? {
             declared.set_item(name, "true")?;
         }
     }

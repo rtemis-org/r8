@@ -38,6 +38,7 @@ mod capture;
 mod categorical;
 mod declare;
 mod documents;
+mod expr;
 mod file_value;
 mod files;
 mod given;
@@ -616,13 +617,13 @@ mod _core {
         declare::declare_struct, declare::declare_table, declare::field, declare::refuse_enum_call,
         declare::refuse_extension, declare::refuse_subclass, declare::refuse_variant,
         declare::rule, documents::read_document, documents::type_schema, documents::write_document,
-        file_value::Directory, file_value::File, file_value::FileContents, files::content_hash,
-        files::declaration_hash, files::read, files::write, ir_same, math_library,
-        messages_without_suggestion, missing::refuse_missing, missing::refuse_missing_items,
-        read_r8d, suggestions_given, table_files::read_table, table_files::write_table,
-        tables::ColumnKey, tables::TableDeclaration, tables::TableValue, types::FieldType,
-        types::field_type, value::Member, value::Value, value::expose, value::hold_class,
-        value::members, verbs::bind_tables, verbs::refuse_arguments, verbs::table_verb,
-        viewer::Viewers, viewer::refuse_view, viewer::table_not_held,
+        expr::Columns, expr::Expr, expr::columns, file_value::Directory, file_value::File,
+        file_value::FileContents, files::content_hash, files::declaration_hash, files::read,
+        files::write, ir_same, math_library, messages_without_suggestion, missing::refuse_missing,
+        missing::refuse_missing_items, read_r8d, suggestions_given, table_files::read_table,
+        table_files::write_table, tables::ColumnKey, tables::TableDeclaration, tables::TableValue,
+        types::FieldType, types::field_type, value::Member, value::Value, value::expose,
+        value::hold_class, value::members, verbs::bind_tables, verbs::refuse_arguments,
+        verbs::table_verb, viewer::Viewers, viewer::refuse_view, viewer::table_not_held,
     };
 }

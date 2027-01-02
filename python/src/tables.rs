@@ -4,10 +4,12 @@
 //! A table holds the core's own ([`Table`]), and never changes. A call captures its
 //! columns once, and no code of Python runs while the core checks them.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
+use pyo3::pyclass::CompareOp;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyString, PyTuple, PyType};
 use rtemis_r8::compiled::Snapshot;
@@ -16,6 +18,7 @@ use rtemis_r8::diagnostic::given::GivenContext;
 use rtemis_r8::diagnostic::messages::class_statement::{
     ColumnAttribute, Declares, FieldsUnnamed, class_changed,
 };
+use rtemis_r8::diagnostic::messages::expression::ColumnKeyCompared;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::build::with_missing;
@@ -162,6 +165,14 @@ pub struct ColumnKey {
     name: Py<PyString>,
 }
 
+impl ColumnKey {
+    /// The refusal of the key as an operand of an expression.
+    pub(crate) fn compared(&self, py: Python<'_>) -> PyErr {
+        let (given, column) = (self.label.clone(), self.name.to_string());
+        raised::<PyTypeError>(py, &ColumnKeyCompared { given, column })
+    }
+}
+
 #[pymethods]
 impl ColumnKey {
     /// The key itself, as an attribute of the class. A table has no such attribute, and
@@ -180,6 +191,17 @@ impl ColumnKey {
 
     fn __repr__(&self) -> &str {
         &self.label
+    }
+
+    /// Refuses a comparison, which `col` makes: Python's own `==` would give `False`.
+    fn __richcmp__(&self, other: &Bound<'_, PyAny>, _op: CompareOp) -> PyResult<bool> {
+        Err(self.compared(other.py()))
+    }
+
+    fn __hash__(&self) -> u64 {
+        let mut state = DefaultHasher::new();
+        self.label.hash(&mut state);
+        state.finish()
     }
 }
 

@@ -13,7 +13,7 @@ from string.templatelib import Template
 from typing import Any, Literal, Self, cast, dataclass_transform
 
 from rtemis.r8 import _core, _struct, _types, _viewer
-from rtemis.r8._core import Rule
+from rtemis.r8._core import Expr, Rule
 
 type How = Literal["left", "inner", "right", "full", "semi", "anti"]
 type Relationship = Literal["many_to_one", "one_to_one", "one_to_many", "many_to_many"]
@@ -158,8 +158,8 @@ class Table(_core.TableValue, metaclass=TableMeta):
         n_rows: r8.Vec[int] = r8.column(r8.type_integer(), name="rows")
 
     A method such as `filter()` makes a table of another and leaves its own as it is.
-    An expression, such as the condition of `filter()`, is a text of r8, which names the
-    columns.
+    An expression, such as the condition of `filter()`, names the columns by `col`,
+    `col.age > 65`, or is a text of r8, `t"age > 65"`.
 
     A call that gives a table outside the declaration raises `ValidationError`, which
     names each problem.
@@ -170,12 +170,19 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     @refusing
     def filter(
-        self, rule: str | Template, *, n_threads: int | None = None, verbosity: int = 1
+        self,
+        rule: str | Template | Expr,
+        *,
+        n_threads: int | None = None,
+        verbosity: int = 1,
     ) -> Self:
         """The rows where the condition `rule` is true::
 
+            visits.filter((col.end - col.start > 2) & (col.patient != "b"))
             visits.filter('end - start > 2 && patient != "b"')
 
+        `col` of `rtemis.r8` names the columns, and each comparison beside `&` or `|` stands
+        in parentheses. Python's variables and values enter as constants.
         A template string takes a value of the program, ``t"end - start > {limit}"``: one
         constant, a list of constants, or an `r8.rule()`. A brace of r8's `if` is then
         doubled, ``t"if start > {limit} {{ end > 2 }} else {{ true }}"``.
@@ -199,7 +206,8 @@ class Table(_core.TableValue, metaclass=TableMeta):
     @refusing
     def set(
         self,
-        values: Mapping[str, str | Template | Sequence[Any] | Buffer] | None = None,
+        values: Mapping[str, str | Template | Expr | Sequence[Any] | Buffer]
+        | None = None,
         *,
         by: str | Sequence[str] | None = None,
         types: Mapping[str, Any] | None = None,
@@ -214,10 +222,12 @@ class Table(_core.TableValue, metaclass=TableMeta):
         memory_limit: float | None = None,
         verbosity: int = 1,
     ) -> Table:
-        """The table with columns added or replaced, each by its name: a string is a
-        calculation over the rows, and a sequence or an array holds the cells::
+        """The table with columns added or replaced, each by its name: an expression of
+        `col` or a string is a calculation over the rows, and a sequence or an array holds
+        the cells::
 
-            visits.set({"days": "end - start", "site": ["north", "south"]})
+            visits.set({"days": col.end - col.start, "site": ["north", "south"]})
+            visits.set({"days": "end - start"})
 
         Each calculation reads the columns of the table that the method is called on. An
         aggregate in it, such as `mean(end)`, is over all rows, or over the rows of each
@@ -270,7 +280,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
     @refusing
     def summarize(
         self,
-        aggregates: Mapping[str, str | Template],
+        aggregates: Mapping[str, str | Template | Expr],
         *,
         by: str | Sequence[str] | None = None,
         n_threads: int | None = None,
@@ -349,7 +359,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         names_from: str,
         *,
         values_from: str | Sequence[str] | None = None,
-        aggregates: Mapping[str, str | Template] | None = None,
+        aggregates: Mapping[str, str | Template | Expr] | None = None,
         by: str | Sequence[str] | None = None,
         fill: object = None,
         separator: str = "_",
