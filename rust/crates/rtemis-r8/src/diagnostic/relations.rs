@@ -2013,7 +2013,8 @@ impl Refusal for Relation {
             ))],
             Relation::RuleWithWhen { .. } => vec![Suggestion::words(
                 "write the condition of `when` in the rule itself, as in \
-                 `rule(!(sex == \"f\") || age >= 18)` for `rule(age >= 18, when = sex == \"f\")`",
+                 `rule(!(sex == \"f\") || age >= 18)`, which requires `age >= 18` where \
+                 `sex == \"f\"`",
             )],
             Relation::CoalesceOutsideRule {
                 is_replacement: false,

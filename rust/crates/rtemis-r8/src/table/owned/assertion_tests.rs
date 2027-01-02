@@ -317,6 +317,34 @@ fn a_rule_keeps_its_when() {
     assert!(found.contains("filter(age > 60 && !(crp < 5))"), "{found}");
 }
 
+/// `!w || c` fails in the rows where `c` with `when = w` does, in each of the nine cases of
+/// true, false, and missing. Where `w` is missing and `c` is true, it is true, and the rule
+/// with `when` is missing.
+#[test]
+fn a_when_in_the_condition_fails_in_the_same_rows() {
+    let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+    let w = [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, na, na, na];
+    let c = [1.0, 0.0, na, 1.0, 0.0, na, 1.0, 0.0, na];
+    let columns = [w, c].map(|x| OwnedColumn::Double(x.to_vec().into()));
+    let mut metadata = TableMetadata::builder(columns.len());
+    for x in &columns {
+        metadata.push(x.stored_type(), ColumnFacts::default());
+    }
+    let names = Arc::new(ColumnNames::from_iter(["w", "c"]));
+    let x = Table::new(9, names, columns.into(), Arc::new(metadata.finish())).unwrap();
+    let mut with_when = condition("c > 0");
+    with_when.rule.when = Some(expr("w > 0"));
+    let found = tested(&x, &[with_when, condition("!(w > 0) || c > 0")]);
+    let rows = |t: &Tally| t.found.iter().map(|(at, ..)| *at).collect::<Vec<_>>();
+    let [a, b] = &found.tallies[..] else {
+        panic!("two tallies")
+    };
+    assert_eq!((rows(a), a.errors), (vec![Some(1)], 0));
+    assert_eq!((rows(b), b.errors), (vec![Some(1)], 0));
+    assert_eq!(a.missing_rows, [2, 6, 7, 8]);
+    assert_eq!(b.missing_rows, [2, 7, 8]);
+}
+
 /// A condition that names a value is shown as its user wrote it, and not with the value.
 #[test]
 fn a_condition_is_shown_as_it_was_written() {

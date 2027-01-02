@@ -630,6 +630,29 @@ test_that("a rule is a value: it is saved, combined, and applied to other tables
   with_when(adult | some, "after `|`")
   with_when(some %??% FALSE, "before `%??%`")
   with_when(adult %??% some, "after `%??%`")
+  # A type with the rule that the suggestion writes accepts the same values.
+  of_type <- function(name, r) {
+    fields <- list(
+      sex = type_character(allow_missing = TRUE),
+      age = type_double(allow_missing = TRUE)
+    )
+    declared(name, fields, rules = list(r))
+  }
+  a <- of_type("WithWhen", rule(age >= 18, when = sex == "f"))
+  b <- of_type("WithinRule", rule(!(sex == "f") || age >= 18))
+  accepts <- function(type, sex, age) {
+    tryCatch(
+      is.object(type(sex = sex, age = age)),
+      r8_error_value_problems = function(e) FALSE
+    )
+  }
+  for (sex in c("f", "m", NA)) {
+    for (age in c(30, 3, NA)) {
+      holds <- !identical(list(sex, age), list("f", 3))
+      expect_identical(accepts(a, sex, age), holds)
+      expect_identical(accepts(b, sex, age), holds)
+    }
+  }
   expect_error(adult & TRUE, class = "r8_error_not_rule")
   expect_error(
     adult == woman,
