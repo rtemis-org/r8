@@ -83,6 +83,7 @@ jobs:
           cat > check.py <<'PY'
           import sys
           from rtemis import r8
+          from rtemis.r8 import col
 
           class Patient(r8.Struct, namespace="pyodide"):
               age: int = r8.field(r8.type_integer(min=0))
@@ -96,7 +97,7 @@ jobs:
               raise AssertionError("a negative age was taken")
           for codec in ("snappy", "gzip", "zstd"):
               x = r8.read_table(f"{files}/arrow_{codec}.parquet", verbosity=0)
-              kept = x.filter("i > 1", verbosity=0)
+              kept = x.filter(r8.fill_missing(col.i > 1, False), verbosity=0)
               assert list(kept["i"]) == [3]
               r8.write_table(kept, "kept.parquet", overwrite=True, verbosity=0)
               assert list(r8.read_table("kept.parquet", verbosity=0)["i"]) == [3]
