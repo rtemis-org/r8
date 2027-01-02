@@ -1,9 +1,10 @@
 import os
 from collections.abc import Buffer, Callable, Iterator, Mapping, Sequence
-from datetime import date, timedelta
+from datetime import timedelta
 from string.templatelib import Template
 from typing import Any, ClassVar, Literal, Never, Self, SupportsIndex, final, overload
 
+from rtemis.r8._expr import Constant, Operand
 from rtemis.r8._level import Level
 from rtemis.r8._missing import Missing
 
@@ -19,10 +20,6 @@ type How = Literal["left", "inner", "right", "full", "semi", "anti"]
 type Relationship = Literal["many_to_one", "one_to_one", "one_to_many", "many_to_many"]
 # The table of an operation, and its messages, each its `code` and its `message`.
 type Made = tuple[Table, list[dict[str, str]]]
-
-# A constant of an expression, and an operand of its operators.
-type Constant = bool | float | str | date | SupportsIndex | Buffer | Sequence[Constant]
-type Operand = Expr | Constant
 
 @final
 class FieldType:
@@ -62,6 +59,7 @@ class Expr:
     `&` and `|` refuse a constant: Python reads `a > 1 & b` as `a > (1 & b)`. `==` makes an
     expression, and an expression has no hash. `repr()` gives r8's text, which a template
     string takes too, as it takes an expression: ``t"{col.age > 65} || is_missing(age)"``.
+    The functions of r8 are those of the module, `r8.mean(col.age)`.
 
     A constant on the left of a comparison is recorded on the right, `4 < col.x` as
     `x > 4`, since Python does not tell the two apart."""
@@ -110,6 +108,11 @@ class Columns:
     def __getitem__(self, name: str, /) -> Expr: ...
 
 def columns() -> Columns: ...
+
+# The expression of a call of r8's function `name`, and the functions: each its name, the
+# names of its operands, and those of the arguments that a call gives by name alone.
+def call_function(name: str, /, *operands: Operand | Rule, **named: object) -> Expr: ...
+def functions() -> list[tuple[str, list[str], list[str]]]: ...
 
 @final
 class Field:

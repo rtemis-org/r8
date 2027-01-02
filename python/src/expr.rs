@@ -5,15 +5,15 @@
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::pyclass::CompareOp;
-use pyo3::types::PyTuple;
+use pyo3::types::{PyDict, PyTuple};
 use rtemis_r8::diagnostic::messages::expression::{
-    ExpressionAttribute, ExpressionCalled, ExpressionCondition, ExpressionItems, ExpressionMember,
-    ExpressionName, ExpressionPower,
+    ExpressionAttribute, ExpressionBuiltin, ExpressionCalled, ExpressionCondition, ExpressionItems,
+    ExpressionMember, ExpressionName, ExpressionPower,
 };
 use rtemis_r8::ir::{FieldPath, Logic, Operator};
 use rtemis_r8::problem::{PythonSyntax, Syntax};
 use rtemis_r8::rules::SessionValue;
-use rtemis_r8::rules::operation::Operation;
+use rtemis_r8::rules::operation::{FunctionCall, HostFunction, Operation, host_functions};
 use rtemis_r8::rules::text::text_in;
 
 use crate::exception;
@@ -105,6 +105,16 @@ impl Expr {
         operation(other.py(), op, symbol, operands)
     }
 
+    /// The refusal of Python's `function`, which r8's `name` does for the expression.
+    fn builtin(&self, py: Python<'_>, function: &str, name: &str) -> PyErr {
+        let m = ExpressionBuiltin {
+            function: function.to_string(),
+            name: name.to_string(),
+            given: self.text(),
+        };
+        raised::<PyTypeError>(py, &m)
+    }
+
     fn items_refused(&self, py: Python<'_>) -> PyErr {
         raised::<PyTypeError>(py, &ExpressionItems { given: self.text() })
     }
@@ -185,6 +195,23 @@ impl Expr {
     }
     fn __invert__(&self, py: Python<'_>) -> PyResult<Expr> {
         operation(py, Operator::Not, "~", vec![self.held()])
+    }
+
+    fn __abs__(&self, py: Python<'_>) -> PyResult<Expr> {
+        Err(self.builtin(py, "abs", "abs"))
+    }
+    #[pyo3(signature = (_digits = None))]
+    fn __round__(&self, py: Python<'_>, _digits: Option<&Bound<'_, PyAny>>) -> PyResult<Expr> {
+        Err(self.builtin(py, "round", "round"))
+    }
+    fn __floor__(&self, py: Python<'_>) -> PyResult<Expr> {
+        Err(self.builtin(py, "math.floor", "floor"))
+    }
+    fn __ceil__(&self, py: Python<'_>) -> PyResult<Expr> {
+        Err(self.builtin(py, "math.ceil", "ceiling"))
+    }
+    fn __trunc__(&self, py: Python<'_>) -> PyResult<Expr> {
+        Err(self.builtin(py, "math.trunc", "trunc"))
     }
 
     fn __richcmp__(&self, other: &Bound<'_, PyAny>, op: CompareOp) -> PyResult<Expr> {
@@ -270,7 +297,7 @@ impl Expr {
     fn __call__(
         &self,
         arguments: &Bound<'_, PyTuple>,
-        _named: Option<&Bound<'_, pyo3::types::PyDict>>,
+        _named: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Py<PyAny>> {
         let names = self.names().unwrap_or_default();
         let names: Vec<_> = names.iter().map(|n| n.to_string()).collect();
@@ -311,7 +338,7 @@ impl Columns {
     fn __call__(
         &self,
         arguments: &Bound<'_, PyTuple>,
-        _named: Option<&Bound<'_, pyo3::types::PyDict>>,
+        _named: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Py<PyAny>> {
         let given = arguments.get_item(0).ok().and_then(|x| x.extract().ok());
         let m = ExpressionCalled {
@@ -326,4 +353,56 @@ impl Columns {
 #[pyfunction]
 pub fn columns() -> Columns {
     Columns
+}
+
+/// The value of an argument of a function, where an attribute of a table's class is refused
+/// as it is beside an operator.
+fn operand(x: &Bound<'_, PyAny>) -> PyResult<SessionValue> {
+    match x.cast::<ColumnKey>() {
+        Ok(key) => Err(key.get().compared(x.py())),
+        Err(_) => value(x),
+    }
+}
+
+/// The expression of r8's function `name` over `operands`. An argument of `named` that is
+/// `None` is left out. `_functions.py` alone calls it, with the names of [`functions`].
+#[pyfunction]
+#[pyo3(signature = (name, *operands, **named))]
+pub fn call_function(
+    py: Python<'_>,
+    name: &str,
+    operands: &Bound<'_, PyTuple>,
+    named: Option<&Bound<'_, PyDict>>,
+) -> PyResult<Expr> {
+    let function = HostFunction::of(name).expect("function");
+    let operands = operands.iter().map(|x| operand(&x));
+    let mut given = Vec::new();
+    for name in function.operands.iter().chain(function.named) {
+        if let Some(named) = named
+            && let Some(x) = named.get_item(name)?
+            && !x.is_none()
+        {
+            given.push((*name, operand(&x)?));
+        }
+    }
+    let call = FunctionCall {
+        function,
+        operands: operands.collect::<PyResult<_>>()?,
+        named: given,
+    };
+    let made = call.read(&PythonSyntax);
+    made.map(Expr)
+        .map_err(|d| exception::<PyTypeError>(py, &d.code, d.render(&PythonSyntax)))
+}
+
+/// The name of each function of r8 that [`call_function`] calls, the names of its operands,
+/// and those of the arguments that a call gives by name alone.
+#[pyfunction]
+pub fn functions() -> Vec<(
+    &'static str,
+    &'static [&'static str],
+    &'static [&'static str],
+)> {
+    let all = host_functions().into_iter();
+    all.map(|f| (f.name, f.operands, f.named)).collect()
 }
