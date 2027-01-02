@@ -98,6 +98,8 @@ test_that("each exported function's refusal names its function and the user's ca
     r8next_impl = quote(r8next_impl(1)),
     r8pairwise_cor = quote(r8pairwise_cor(1, "a")),
     r8nan_to_missing = quote(r8nan_to_missing("a")),
+    r8omit_missing = quote(r8omit_missing("a")),
+    r8require_nonmissing = quote(r8require_nonmissing("a")),
     r8partial_cmp = quote(r8partial_cmp(1, 2)),
     r8pivot = quote(r8pivot(1, "a", values_from = "b")),
     r8dry_run = quote(r8dry_run(1)),

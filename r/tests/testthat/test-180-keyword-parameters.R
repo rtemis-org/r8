@@ -66,10 +66,17 @@ test_that("every export of R8 takes its optional parameters after an empty `...`
   # `values` of r8set(), the new values by position, is omitted from a call that
   # states units and descriptions alone. A call of r8set_levels() without
   # `levels` is refused with the levels of the column, in the call to write.
-  # r8nan_to_missing() without `columns` takes every column of doubles.
+  # r8nan_to_missing() without `columns` takes every column of doubles, and
+  # r8omit_missing() and r8require_nonmissing() every column.
   expect_identical(
     positional_options("R8"),
-    c("r8nan_to_missing", "r8set", "r8set_levels")
+    c(
+      "r8nan_to_missing",
+      "r8omit_missing",
+      "r8require_nonmissing",
+      "r8set",
+      "r8set_levels"
+    )
   )
   expect_identical(names(formals(r8set))[1:3], c("x", "values", "..."))
   expect_true(all(ENTRIES %in% getNamespaceExports("R8")))

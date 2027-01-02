@@ -295,8 +295,9 @@ written_call <- function(call) {
 #' mark `sensitive` extends to (`texts_sensitive`, of the same class), and the costs and risks that the call meets, of the class
 #' `r8_cost`: the calls of typed functions whose body is R code
 #' (`calls_in_host`), the memory of a call whose need is above half its limit
-#' (`memory_share`), the columns whose calculation is `NaN` (`calculation_nan`), and the rows of an interval of a missing endpoint, which
-#' match no row (`join_endpoints_missing`).
+#' (`memory_share`), the columns whose calculation is `NaN` (`calculation_nan`), the rows
+#' that a call leaves out because a value is missing (`rows_omitted`), and the rows of an
+#' interval of a missing endpoint, which match no row (`join_endpoints_missing`).
 #' One that no handler muffles prints at the first call of its function in
 #' the command, for its kind, and for the kind `cost` its code, and is counted
 #' at the others (`r8_notes_throttle()`). The further messages of one kind of a call,

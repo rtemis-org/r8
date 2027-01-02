@@ -182,6 +182,8 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "set_levels",
       "rename_levels",
       "nan_to_missing",
+      "omit_missing",
+      "require_nonmissing",
       "bind",
       "convert",
       "declared_again"
@@ -202,6 +204,8 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "index.json",
       "levels.json",
       "nan-to-missing.json",
+      "omit-missing.json",
+      "require-nonmissing.json",
       "pairwise-cor.json",
       "rename.json",
       "rows-at-extremes.json",
@@ -370,6 +374,19 @@ test_that("R's functions give the tables and the refusals of the corpus", {
             as.character(unlist(o[["columns"]]))
           }
           function() r8nan_to_missing(x, columns)
+        },
+        omit_missing = ,
+        require_nonmissing = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          columns <- if (!is.null(o[["columns"]])) {
+            as.character(unlist(o[["columns"]]))
+          }
+          f <- if (case[["op"]] == "omit_missing") {
+            r8omit_missing
+          } else {
+            r8require_nonmissing
+          }
+          function() f(x, columns)
         },
         bind = {
           tables <- lapply(case[["input"]], function(t) {

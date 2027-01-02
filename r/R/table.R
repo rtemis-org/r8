@@ -1625,6 +1625,8 @@ OWN_FUNCTIONS <- c(
   clean_names = "r8clean_names",
   set_levels = "r8set_levels",
   nan_to_missing = "r8nan_to_missing",
+  omit_missing = "r8omit_missing",
+  require_nonmissing = "r8require_nonmissing",
   rename_levels = "r8rename_levels",
   unpivot = "r8unpivot",
   pivot = "r8pivot",
@@ -3845,6 +3847,102 @@ r8nan_to_missing <- function(
   }
   rust()
 } # /R8::r8nan_to_missing
+
+
+# %% r8omit_missing ----
+#' Keep the rows without a missing value
+#'
+#' `r8omit_missing(x, columns)` gives a new table: the rows of `x`, in order, that have a
+#' value in each of the columns `columns`, or in every column where the call names none. `x`
+#' is unchanged.
+#'
+#' A message (`rows_omitted`) states the number of the rows that are left out, and the
+#' number of them in which each column is missing. `NaN` is a number and stays;
+#' [r8nan_to_missing()] first makes it missing.
+#'
+#' The type of each of these columns admits no missing value in the result, also of a column
+#' that has none in `x`, so that a later write of `NA` is refused. The column keeps its
+#' bounds, its levels, its description, its unit, and its marks, and the table its rules.
+#'
+#' In an expression over a table, `omit_missing(crp)` leaves the missing values out of one
+#' calculation: `r8summarize(x, calcs(mean_crp = mean(omit_missing(crp))))`.
+#'
+#' @section Tables of a declared type:
+#' The result has the type of `x`, and a column that the type declares keeps its declared
+#' type, which admits missing values where the declaration does.
+#'
+#' @inheritSection r8filter Names of columns
+#'
+#' @param x An R8 table.
+#' @param columns Optional character: The columns, each named once; `NULL` takes every
+#'   column.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param verbosity Integer [0, Inf): 0 writes no message. 1 and above write the number of
+#'   the rows left out.
+#'
+#' @return A table of the type of `x`.
+#'
+#' @seealso [r8require_nonmissing()], which refuses a missing value, and [r8filter()], which
+#'   keeps the rows where a condition is true.
+#'
+#' @examples
+#' labs <- Raven(id = 1:3, crp = c(4.2, NA, 18.5), age = c(41L, 63L, NA))
+#' r8omit_missing(labs, "crp")
+#' r8omit_missing(labs)
+#'
+#' @export
+r8omit_missing <- function(
+  x,
+  columns = NULL,
+  ...,
+  verbosity = 1L
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  rust()
+} # /R8::r8omit_missing
+
+
+# %% r8require_nonmissing ----
+#' Require a value in every row
+#'
+#' `r8require_nonmissing(x, columns)` gives `x`, whose columns `columns`, or every column
+#' where the call names none, must have a value in every row. A missing value is refused
+#' (`cells_missing`): the message names each column that has one, with the number of its
+#' missing values and the first row of one. `NaN` is a number, and is no missing value.
+#'
+#' The type of each of these columns admits no missing value in the result, so that a later
+#' write of `NA` is refused. The result shares its columns with `x`.
+#'
+#' In an expression over a table, `require_nonmissing(crp)` gives each value of `crp`, and a
+#' missing one is refused with its row.
+#'
+#' @section Tables of a declared type:
+#' The result has the type of `x`, and a column that the type declares keeps its declared
+#' type, which admits missing values where the declaration does.
+#'
+#' @inheritSection r8filter Names of columns
+#'
+#' @param x An R8 table.
+#' @param columns Optional character: The columns, each named once; `NULL` takes every
+#'   column.
+#'
+#' @return A table of the type of `x`.
+#'
+#' @seealso [r8omit_missing()], which leaves out the rows with a missing value.
+#'
+#' @examples
+#' labs <- Raven(id = 1:3, crp = c(4.2, NA, 18.5))
+#' r8require_nonmissing(labs, "id")
+#' try(r8require_nonmissing(labs, "crp"))
+#'
+#' @export
+r8require_nonmissing <- function(x, columns = NULL) {
+  rust()
+} # /R8::r8require_nonmissing
 
 
 # %% r8set_levels ----

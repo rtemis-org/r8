@@ -114,7 +114,8 @@ dry_run_stop_from <- function(description, x) {
 #' to it: `rows_after` is `NA`, printed `unknown`. For [r8filter()], the columns
 #' are those of the table, and the rule is evaluated over the rows, which are not
 #' gathered: the rows after are those where it is true, and a rule that is missing in
-#' a row is refused as the call refuses it. The dry run of `r8set()` checks each
+#' a row is refused as the call refuses it. [r8omit_missing()] likewise gives the exact
+#' rows after and the types of its columns. The dry run of `r8set()` checks each
 #' vector that the call takes as the call checks it, against the table's rows, the
 #' type of a declared column, and the rules that read it, those that read a
 #' computed column left to the call, and writes no message. `facts` lists the
@@ -155,7 +156,7 @@ dry_run_stop_from <- function(description, x) {
 #' every column.
 #'
 #' @param call Call: A call of `r8rename()`, `r8clean_names()`, `r8select()`,
-#'   `r8drop()`, `r8set()`, `r8map()`, `r8summarize()`, `r8filter()`,
+#'   `r8drop()`, `r8set()`, `r8map()`, `r8summarize()`, `r8filter()`, `r8omit_missing()`,
 #'   `r8join()`, `r8unpivot()`, or `r8pivot()`.
 #'
 #' @return A value of `R8::Changes`: `call`, the call's text; `rows`, the table's

@@ -15,7 +15,7 @@
 #'   [r8columns()], [r8clean_names()], [r8check()].
 #' - Work on tables: [r8filter()], [r8select()], [r8drop()], [r8rename()],
 #'   [r8set()], [r8set_levels()], [r8rename_levels()], [r8nan_to_missing()],
-#'   [cells of a table][table_cells], [r8sort()], [r8deduplicate()],
+#'   [r8omit_missing()], [r8require_nonmissing()], [cells of a table][table_cells], [r8sort()], [r8deduplicate()],
 #'   [r8summarize()], [r8pairwise_cor()], [r8map()], [r8pivot()],
 #'   [r8unpivot()], [r8join()], [r8join_asof()], [r8join_overlap()].
 #' - Expressions over columns: [calc()], [calcs()], [each()], [val()],

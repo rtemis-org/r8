@@ -71,6 +71,7 @@ use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::table::join::{DefaultKeys, JoinMessages, MissingEndpoints, SortMemory};
 use rtemis_r8::table::levels::LevelsRemoved;
 use rtemis_r8::table::nan_to_missing::NanMadeMissing;
+use rtemis_r8::table::omit_missing::RowsOmitted;
 use rtemis_r8::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use rtemis_r8::table::reshape::unpivot::{UniqueNotKept, UnpivotTypes};
 use rtemis_r8::table::summaries;
@@ -269,7 +270,7 @@ impl DefaultNote {
 /// (`names_cleaned`, of the kind `conversion`), the
 /// columns that a join or a pivot takes by default (`join_by_default`,
 /// `pivot_by_default`, of the kind `default`), the missing aggregates of a rule
-/// that chooses rows (`rule_aggregate_na`, of the kind `cost`), the intervals of an overlap join of a missing endpoint (`join_endpoints_missing`, of the kind `cost`),
+/// that chooses rows (`rule_aggregate_na`, of the kind `cost`), the rows left out for a missing value (`rows_omitted`, of the kind `cost`), the intervals of an overlap join of a missing endpoint (`join_endpoints_missing`, of the kind `cost`),
 /// the sorts of an as-of or an overlap join that memory refused, with the
 /// search or the sort in place taken in their place (`join_sort_memory`, of
 /// the kind `cost`), the rules of its result (of the kind `rules`), the
@@ -291,6 +292,8 @@ struct Notes {
     rows_missing: Option<RowsNote>,
     /// Where the calculations of the call of this function give `NaN` (`note_nan()`).
     nan: Option<(String, Vec<CalculationNan>)>,
+    /// The rows left out for a missing value (`note_rows_omitted()`).
+    rows_omitted: Option<RowsOmitted>,
     /// The intervals of a missing endpoint (`note_join()`).
     endpoints: Option<MissingEndpoints>,
     /// The sort of `x` that did not fit in memory (`note_join()`).
@@ -326,6 +329,7 @@ impl Notes {
             && self.default_keys.is_none()
             && self.rows_missing.is_none()
             && self.nan.is_none()
+            && self.rows_omitted.is_none()
             && self.endpoints.is_none()
             && self.sort_memory.is_none()
             && self.rules.is_none()
@@ -357,6 +361,7 @@ impl Notes {
                 .and_then(|c| c.record("R8::clean_names", &RSyntax)),
             self.default_keys.take().map(|d| d.record()),
             self.rows_missing.take().map(|m| m.record(&RSyntax)),
+            self.rows_omitted.take().map(|r| r.record(&RSyntax)),
             self.endpoints.take().map(|m| m.record(&RSyntax)),
             self.sort_memory.take().map(|m| m.record(&RSyntax)),
             self.rules.take().and_then(|r| r.record()),
@@ -575,6 +580,15 @@ pub(crate) fn note_nan_made_missing(n: NanMadeMissing) {
         return;
     }
     OWN.with(|p| p.borrow_mut().notes.remarked = Some(TypesNote::Nan(n)));
+}
+
+/// Notes the rows that `r8omit_missing()` leaves out, for the call's message of the kind
+/// `cost` (`rows_omitted`), which the C routine that ends the call raises as it raises the
+/// changes; `verbosity = 0` adds none.
+pub(crate) fn note_rows_omitted(r: RowsOmitted) {
+    if !is_silent() {
+        OWN.with(|p| p.borrow_mut().notes.rows_omitted = Some(r));
+    }
 }
 
 /// Notes an argument given as the bare name of a column, whose variable names other
