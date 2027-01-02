@@ -919,6 +919,14 @@ pub fn table_verb<'py>(
             let columns = a.names_given("columns")?;
             run(&|| x.nan_to_missing(columns.as_deref().map(texts).as_deref(), settings))
         }
+        "omit_missing" => {
+            let columns = a.names_given("columns")?;
+            run(&|| x.omit_missing(columns.as_deref().map(texts).as_deref(), settings))
+        }
+        "require_nonmissing" => {
+            let columns = a.names_given("columns")?;
+            run(&|| x.require_nonmissing(columns.as_deref().map(texts).as_deref(), settings))
+        }
         "rename_levels" => {
             let (column, from, to) = (
                 a.checked("column")?.extract::<String>()?,

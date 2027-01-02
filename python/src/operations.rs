@@ -461,6 +461,33 @@ impl Table {
         })
     }
 
+    /// The rows without a missing value in the columns `columns`, by default in every one.
+    #[pyo3(signature = (columns = None))]
+    fn omit_missing<'py>(
+        &self,
+        py: Python<'py>,
+        columns: Option<Vec<String>>,
+    ) -> PyResult<Made<'py>> {
+        self.made(py, |x| {
+            let columns = columns.as_deref().map(texts);
+            x.omit_missing(columns.as_deref(), &Settings::default())
+        })
+    }
+
+    /// The table, whose columns `columns`, by default every one, must have a value in every
+    /// row.
+    #[pyo3(signature = (columns = None))]
+    fn require_nonmissing<'py>(
+        &self,
+        py: Python<'py>,
+        columns: Option<Vec<String>>,
+    ) -> PyResult<Made<'py>> {
+        self.made(py, |x| {
+            let columns = columns.as_deref().map(texts);
+            x.require_nonmissing(columns.as_deref(), &Settings::default())
+        })
+    }
+
     /// The table whose levels `old` of the column `column` are named `new`, pairwise.
     fn rename_levels<'py>(
         &self,

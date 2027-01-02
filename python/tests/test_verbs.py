@@ -333,6 +333,26 @@ def test_nan_to_missing_takes_columns_or_every_column_of_doubles(
     raised(r8.ColumnNotFoundError, x.nan_to_missing, "bmj")
 
 
+def test_omit_missing_and_require_nonmissing(messages: list[str]) -> None:
+    x = labs().set({"ratio": [0.5, np.nan, np.nan]})
+    messages.clear()
+    y = x.omit_missing("bmi")
+    assert list(y["id"]) == ["a", "c"]
+    # `NaN` is a number, and stays.
+    assert repr(list(y["ratio"])) == "[0.5, nan]"
+    assert messages[0].startswith("`omit_missing()` left out 1 of 3 rows: `bmi` is")
+    # The result is of the type of the table, whose declared columns keep their types.
+    assert isinstance(y, Labs)
+    messages.clear()
+    assert x.omit_missing(verbosity=0) == y.omit_missing()
+    assert y.require_nonmissing(["bmi", "ratio"]) == y.omit_missing()
+    assert messages == []
+    assert "in row 2" in raised(r8.ValidationError, x.require_nonmissing, "bmi")
+    assert "`bmi`" in raised(r8.ValidationError, x.require_nonmissing)
+    raised(r8.ColumnNotFoundError, x.omit_missing, "bmj")
+    raised(r8.ColumnNotFoundError, x.require_nonmissing, "bmj")
+
+
 def test_rename_levels_takes_one_name_or_lists() -> None:
     x = labs().set({"site": ["n", None, "s"]}).set_levels("site", ["n", "s"])
     y = x.rename_levels("site", "n", "north")

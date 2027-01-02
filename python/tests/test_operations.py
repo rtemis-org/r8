@@ -105,13 +105,16 @@ def test_index(case: Case) -> None:
     "set_levels",
     "rename_levels",
     "nan_to_missing",
+    "omit_missing",
+    "require_nonmissing",
     "convert",
     "deduplicate",
 )
 def test_one_table(case: Case) -> None:
     d, op, o = Declarations(case.documents), case.body["op"], case.body["options"]
     t = table(case, d, case.body["type"], case.body["input"])
-    listed = {} if op == "nan_to_missing" else o.get("columns", {})
+    of_names = {"nan_to_missing", "omit_missing", "require_nonmissing"}
+    listed = {} if op in of_names else o.get("columns", {})
     columns = listed.get("names", [t.names[k] for k in listed.get("positions", [])])
     runs = {
         "take": lambda: t.index(o["rows"], columns) if listed else t.take(o["rows"]),
@@ -121,6 +124,8 @@ def test_one_table(case: Case) -> None:
         "rename": lambda: t.rename(o["from"], o["to"]),
         "set_levels": lambda: t.set_levels(o["column"], o.get("levels")),
         "nan_to_missing": lambda: t.nan_to_missing(o.get("columns")),
+        "omit_missing": lambda: t.omit_missing(o.get("columns")),
+        "require_nonmissing": lambda: t.require_nonmissing(o.get("columns")),
         "rename_levels": lambda: t.rename_levels(o["column"], o["from"], o["to"]),
         "deduplicate": lambda: t.deduplicate(o.get("by")),
         "convert": lambda: t.convert(

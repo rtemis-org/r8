@@ -798,6 +798,34 @@ class Table(_core.TableValue, metaclass=TableMeta):
             self, "nan_to_missing", columns=columns, verbosity=verbosity
         )
 
+    def omit_missing(
+        self, columns: str | Sequence[str] | None = None, *, verbosity: int = 1
+    ) -> Self:
+        """The rows that have a value in each of the columns `columns`, in their order;
+        without `columns`, in every column::
+
+            visits.omit_missing(["age", "crp"])
+
+        A message states the number of the rows left out. The type of each of these columns
+        then admits no missing value, but for a column that the class declares. A `nan` is a
+        number and stays. `verbosity=0` silences the message.
+        """
+        return _core.table_verb(
+            self, "omit_missing", columns=columns, verbosity=verbosity
+        )
+
+    def require_nonmissing(self, columns: str | Sequence[str] | None = None) -> Self:
+        """The table, whose columns `columns`, by default every one, must have a value in
+        every row::
+
+            visits.require_nonmissing("patient")
+
+        A missing value is refused with its column and its row. The type of each of these
+        columns then admits no missing value, but for a column that the class declares. A
+        `nan` is a number.
+        """
+        return _core.table_verb(self, "require_nonmissing", columns=columns)
+
     def rename_levels(
         self,
         column: str,
