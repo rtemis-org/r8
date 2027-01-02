@@ -3,11 +3,52 @@
 //! Python's `if`.
 
 use super::messages;
-use crate::rules::text::string;
+use crate::ir::{FieldPath, Logic};
+use crate::name::is_identifier;
+use crate::problem::PythonSyntax;
+use crate::rules::operation::HostFunction;
+use crate::rules::text::{call_text_in, string};
 
 /// A call with its comparisons in parentheses.
 const PARENTHESES: &str =
     "write each comparison in parentheses: `(col.age > 65) & (col.site == \"north\")`";
+
+/// The column of the names `names` as Python writes it: `col.visit["body mass"]`.
+fn column<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+    let names = names.into_iter().map(|n| match is_identifier(n) {
+        true => format!(".{n}"),
+        false => format!("[{}]", string(n)),
+    });
+    format!("col{}", names.collect::<String>())
+}
+
+/// The call of `f` with the first argument `x`, and `...` for the others that it needs.
+fn call_of(f: &HostFunction, x: &str) -> String {
+    let more = if f.operands.len() > 1 && x != "..." {
+        ", ..."
+    } else {
+        ""
+    };
+    format!("r8.{}({x}{more})", f.name)
+}
+
+/// The call to write for the method `name` of the column `x`, whose path in r8's text is
+/// `path`: that of r8's function of the same task, or one of r8's functions as an example.
+fn calls(name: &str, x: &str, path: &Option<FieldPath>) -> String {
+    if let Some(f) = HostFunction::for_task(name) {
+        return format!(
+            "write a function of r8 before the column: `{}`",
+            call_of(&f, x)
+        );
+    }
+    match path {
+        Some(path) if matches!(name, "is_missing" | "is_null" | "isna" | "isnull") => {
+            let text = call_text_in(&Logic::Path(path.clone()), &PythonSyntax);
+            format!("test for a missing value with `t\"is_missing({text})\"`")
+        }
+        _ => format!("write a function of r8 before the column, as in `r8.mean({x})`"),
+    }
+}
 
 messages! {
     /// An expression is taken as one truth value: by `and`, `or`, `not`, `in`, `if`, or a
@@ -23,7 +64,7 @@ messages! {
     suggests [
         PARENTHESES.to_string(),
         "for a range, write `(col.age > 18) & (col.age < 65)`".to_string(),
-        "for one of several values, write `t\"site in {sites}\"`".to_string(),
+        "for one of several values, write `r8.is_in(col.site, sites)`".to_string(),
     ];
 
     /// A comparison is given a condition that `&`, `|`, or `~` joins.
@@ -61,6 +102,10 @@ messages! {
         item: bool,
         /// Whether it is a missing or an absent value.
         missing: bool,
+        /// Whether it is an argument of a function.
+        call: bool,
+        /// Whether it is a value of `r8.if_else()`, which can be missing.
+        branch: bool,
     }
     |m, _s| {
         let given = match m.item {
@@ -71,7 +116,10 @@ messages! {
     },
     suggests match m.missing {
         true if m.item => vec!["leave the missing items out of the list".to_string()],
+        true if m.call && !m.branch => vec!["give a value that is not missing".to_string()],
+        true if m.call => vec!["write a missing value in r8's text: `t\"if age < 0 { missing } else { age }\"`".to_string()],
         true => vec!["test for a missing value with `t\"is_missing(age)\"`".to_string()],
+        false if m.call => vec!["write a column as `col.age`, and several values as a list: `[\"north\", \"south\"]`".to_string()],
         false => vec!["write a column as `col.age`, and a constant as Python does: `col.age > 65`".to_string()],
     };
 
@@ -81,7 +129,7 @@ messages! {
         side: String,
     }
     |m, _s| format!(
-        "An integer on {} must be from -2,147,483,647 to 2,147,483,647.",
+        "An integer in {} must be from -2,147,483,647 to 2,147,483,647.",
         m.side.replacen("The", "the", 1)
     ),
     suggests ["write a larger number as a `float`, such as `3e9`".to_string()];
@@ -100,7 +148,7 @@ messages! {
     }
     |m, _s| match &m.names[..] {
         [] => "`col` must be followed by the name of a column, not by a call.".to_string(),
-        names => format!("`col.{}` must name a column, not a function.", names.join(".")),
+names => format!("`{}` must name a column, not a function.", column(names.iter().map(|n| &**n))),
     },
     suggests match &m.names[..] {
         [] => {
@@ -108,8 +156,8 @@ messages! {
             vec![format!("write `col[{}]`", string(name))]
         }
         [of @ .., f] => {
-            let of = if of.is_empty() { "age".to_string() } else { of.join(".") };
-            vec![format!("write a function of r8 in its text: `t\"{f}({of})\"`")]
+            let of = if of.is_empty() { vec!["age"] } else { of.iter().map(|n| &**n).collect() };
+            vec![calls(f, &column(of.iter().copied()), &FieldPath::new(&of).ok())]
         }
     };
 
@@ -124,10 +172,12 @@ messages! {
         "`.{}` must follow the name of a column, whose field it reads, not the expression `{}`.",
         m.name, m.given
     ),
-    suggests [
-        "read a field of a column of structs as in `col.visit.age`".to_string(),
-        format!("write a function of r8 in its text: `t\"{}({})\"`", m.name, m.given),
-    ];
+    suggests {
+        let field = "read a field of a column of structs as in `col.visit.age`".to_string();
+        let call = HostFunction::for_task(&m.name)
+            .map(|f| format!("write a function of r8 around the expression: `{}`", call_of(&f, "...")));
+        [field].into_iter().chain(call).collect::<Vec<_>>()
+    };
 
     /// The items of an expression are asked for: by a loop, `len()`, `in`, or a position.
     ExpressionItems = "expression_items" {
@@ -138,7 +188,10 @@ messages! {
         "The items of `{}` must be read from a table: an expression names columns and holds no values.",
         m.given
     ),
-    suggests ["read a column of a table: `visits[\"age\"]`".to_string()];
+    suggests [
+        "read a column of a table: `visits[\"age\"]`".to_string(),
+        "for one value of all rows, write a function of r8: `r8.sum(col.age)`".to_string(),
+    ];
 
     /// `col` is given a name that no column takes.
     ExpressionName = "expression_name" {
@@ -161,7 +214,7 @@ messages! {
         if m.given { "True" } else { "False" }
     ),
     suggests [
-        "Python's `in`, `is`, and `==` between its own values give `True` or `False` at once: for one of several values, write `t\"site in {sites}\"`".to_string(),
+        "Python's `in`, `is`, and `==` between its own values give `True` or `False` at once: for one of several values, write `r8.is_in(col.site, sites)`".to_string(),
         "test for a missing value with `t\"is_missing(age)\"`".to_string(),
         "for the same value in each row, write `t\"true\"` or `t\"false\"`".to_string(),
     ];
@@ -192,4 +245,54 @@ messages! {
     }
     |m, _s| format!("A name that begins with `_` must stand in brackets, not as the attribute `.{}`.", m.name),
     suggests [format!("write `col[{}]` for a column of that name", string(&m.name))];
+
+    /// A function of r8 is given no expression.
+    FunctionOperands = "expression_function" {
+        /// The function, `r8.mean`.
+        function: String,
+        /// The first argument; `None` for a call without one.
+        given: Option<String>,
+        /// The first argument, where it is a string, as a column's name is given.
+        name: Option<String>,
+    }
+    |m, _s| format!(
+        "`{}()` must be given a column, such as `col.age`, or an expression of columns, not {}.",
+        m.function,
+        m.given.as_deref().unwrap_or("an empty call")
+    ),
+    suggests match &m.name {
+        Some(name) => vec![format!("write the column `{}` as `{}`", name, column([&**name]))],
+        None => vec!["compute with the column of a table: `visits.summarize({\"result\": r8.mean(col.age)})`".to_string()],
+    };
+
+    /// A condition of `r8.if_else()` is a constant.
+    BranchCondition = "expression_branch" {
+        /// The constant.
+        given: String,
+    }
+    |m, _s| format!("A condition of `r8.if_else()` must be a condition on columns, not {}.", m.given),
+    suggests ["write each condition before its value: `r8.if_else(col.age > 60, \"old\", \"young\")`".to_string()];
+
+    /// `r8.if_else()` ends with a condition and its value.
+    BranchCount = "expression_branches" {
+        /// The count of the arguments.
+        count: u64,
+    }
+    |m, _s| format!(
+        "`r8.if_else()` must end with the value of the rows where no condition is true: an odd number of arguments, not {}.",
+        m.count
+    ),
+    suggests ["write `r8.if_else(col.age > 60, \"old\", col.age > 18, \"adult\", \"young\")`".to_string()];
+
+    /// A function of Python that computes with a number is given an expression.
+    ExpressionBuiltin = "expression_builtin" {
+        /// The function as Python names it, `math.floor`.
+        function: String,
+        /// The function of r8.
+        name: String,
+        /// The expression.
+        given: String,
+    }
+    |m, _s| format!("Python's `{}()` must be given a number, not the expression `{}`.", m.function, m.given),
+    suggests [format!("write r8's function: `r8.{}(col.age)`", m.name)];
 }
