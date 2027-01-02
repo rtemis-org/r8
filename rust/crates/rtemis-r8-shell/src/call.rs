@@ -1417,10 +1417,11 @@ impl Session {
                     error.expected = Some(expected.to_string());
                     let example = match p.name() {
                         "file" | "path" => first_example(function).unwrap_or(example).to_string(),
-                        _ => (matches!(Takes::of(p), Takes::Column { .. }).then_some(*function))
-                            .and_then(crate::help::example)
-                            .or_else(|| chart_example(function))
-                            .unwrap_or_else(|| example.to_string()),
+                        _ => (matches!(Takes::of(p), Takes::Column { .. } | Takes::Table)
+                            .then_some(*function))
+                        .and_then(crate::help::example)
+                        .or_else(|| chart_example(function))
+                        .unwrap_or_else(|| example.to_string()),
                     };
                     let words = match heatmap_of_correlations(function, &columns) {
                         Some(call) => self.corrected(c, call, run),

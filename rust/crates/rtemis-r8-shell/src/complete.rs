@@ -328,7 +328,9 @@ impl Session {
             }
             found.extend(FUNCTIONS.iter().map(|f| function(f)));
             if !typed.is_empty() {
-                found.extend(functions(true));
+                let of_values = functions(true).into_iter();
+                let is_found = |name: &str| FUNCTIONS.contains(&name.trim_end_matches('('));
+                found.extend(of_values.filter(|(name, _)| !is_found(name)));
             }
             return (!in_string).then_some(found);
         };
@@ -1183,7 +1185,7 @@ mod tests {
                 "drop("
             ]
         );
-        assert_eq!(at("labs |> ‸").len(), 28);
+        assert_eq!(at("labs |> ‸").len(), 30);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);

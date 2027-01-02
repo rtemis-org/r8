@@ -573,7 +573,7 @@ r8> labs |> dropna()
 The shell has no function `dropna`. [function_unknown]
     labs |> dropna()
             ^^^^^^
-  Suggestion: write one of `Directory`, `File`, `calcs`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `nan_to_missing`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `rule`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `Directory`, `File`, `calcs`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `nan_to_missing`, `omit_missing`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `require_nonmissing`, `rule`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> labs |> fitler()
 The shell has no function `fitler`. [function_unknown]
     labs |> fitler()
@@ -1065,7 +1065,7 @@ r8> labs |> select(each(base_type = "string")) |> take(1)
 The shell has no function `take`. [function_unknown]
     labs |> select(each(base_type = "string")) |> take(1)
                                                   ^^^^
-  Suggestion: write one of `Directory`, `File`, `calcs`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `nan_to_missing`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `rule`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `Directory`, `File`, `calcs`, `deduplicate`, `distribution`, `draw_bar`, `draw_boxplot`, `draw_density`, `draw_heatmap`, `draw_histogram`, `draw_line`, `draw_scatter`, `draw_survival`, `draw_violin`, `drop`, `filter`, `format_shell`, `inspect`, `join`, `map`, `nan_to_missing`, `omit_missing`, `pairwise_cor`, `read`, `read_table`, `remove`, `rename`, `rename_levels`, `require_nonmissing`, `rule`, `select`, `set`, `set_levels`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> labs |> select(each(base_type = "character"))
 `base_type` of `each()` must be "string", not "character". [rule_each]
     labs |> select(each(base_type = "character"))

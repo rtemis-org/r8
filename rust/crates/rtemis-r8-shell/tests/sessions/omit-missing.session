@@ -25,9 +25,12 @@ r8> omit_missing(4)
     omit_missing(4)
     ^^^^^^^^^^^^^^^
 r8> omit_missing()
-`omit_missing()` must take one array, not 0 arguments. [rule_arity]
+`x` is not given, and `omit_missing()` takes no default for it. [call_argument_missing]
     omit_missing()
-    ^^^^^^^^^^^^^^
+    ^^^^^^^^^^^^
+    Expected: a table, which `|>` can give
+    Received: none
+  Suggestion: write it as in `labs |> omit_missing(crp)`
 r8> omit_missing(x, 2)
 `omit_missing()` must take one array, not 2 arguments. [rule_arity]
     omit_missing(x, 2)
@@ -192,10 +195,59 @@ r8> assert labs { n_nonmissing(crp) == n() }
                   ^^^^^^^^^^^^^^^^^^^^^^^^
     Received: `n_nonmissing(crp) == n()` is false: `n_nonmissing(crp)` is 7 and `n()` is 8
 r8> omit_missing(labs, crp) |> select([id, crp])
+`omit_missing()` left out 1 of 8 rows: `crp` is missing in it.
+<raven table> 7 rows × 2 columns
+┌───┬────────┬────────┐
+│   │ id     │    crp │
+│   │ string │ double │
+├───┼────────┼────────┤
+│ 1 │ p01    │    4.2 │
+│ 2 │ p02    │   18.5 │
+│ 3 │ p04    │   27.1 │
+│ 4 │ p05    │    9.8 │
+│ 5 │ p06    │   33.4 │
+│ 6 │ p07    │    6.0 │
+│ 7 │ p08    │   12.7 │
+└───┴────────┴────────┘
 r8> kept = labs |> omit_missing()
+`omit_missing()` left out 2 of 8 rows: `crp` is missing in 1 of them and `age` in 1.
+kept: 6 rows × 5 columns
 r8> kept |> inspect(head = 1)
+<raven table> 6 rows × 5 columns
+  id     string   "p01" ...
+  site   string   "north" ...
+  visit  date     2026-01-12 ...
+  crp    double   4.2 ...
+  age    integer  41 ...
 r8> labs |> omit_missing([crp, age], verbosity = 0) |> summarize({n: n()})
+<raven table> 1 row × 1 column
+┌───┬─────────┐
+│   │       n │
+│   │ integer │
+├───┼─────────┤
+│ 1 │       6 │
+└───┴─────────┘
 r8> omit_missing(labs, crpp)
+`crpp` is not a column of the table. [unknown_column]
+    omit_missing(labs, crpp)
+                       ^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the name `crpp`
+  Suggestion: use the column `crp`, whose name is nearest
 r8> require_nonmissing(labs, id) |> select(id) |> inspect(head = 1)
+<raven table> 8 rows × 1 column
+  id  string  "p01" ...
 r8> labs |> require_nonmissing()
+`crp` and `age` must have a value in every row, not missing ones. [cells_missing]
+    labs |> require_nonmissing()
+            ^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row of `crp` and `age`
+    Received: in 8 rows: 1 missing value of `crp`, in row 3; 1 missing value of `age`, in row 5
+  Suggestion: omit_missing(labs, columns = [crp, age]) leaves these rows out
 r8> labs |> require_nonmissing(crp)
+`crp` must have a value in every row, not a missing one in row 3. [cells_missing]
+    labs |> require_nonmissing(crp)
+            ^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row of `crp`
+    Received: 1 missing value in 8 rows, in row 3
+  Suggestion: omit_missing(labs, columns = crp) leaves this row out

@@ -236,12 +236,13 @@ const HELP: [About; 38] = [
     about(
         "omit_missing",
         "keeps the rows without a missing value",
-        ["omit_missing(labs, crp)", "labs |> omit_missing([crp, age])"],
+        ["omit_missing(labs, crp)", "labs |> omit_missing(crp)"],
         "A table of the rows that have a value in each of these columns, in their order. Such a column can then hold no missing value, unless the table's type says that it can. `NaN` is a number and stays. A message counts the rows that are left out.",
     )
     .more(
         "Without a column, it takes every column. In a calculation, it leaves out the missing values that the function around it reads, and of an array the missing items:",
         &[
+            "labs |> omit_missing([crp, age])",
             "labs |> omit_missing()",
             "labs |> summarize({mean_crp: mean(omit_missing(crp))}, by = site)",
             "omit_missing([4, missing])",
@@ -252,7 +253,7 @@ const HELP: [About; 38] = [
         "gives the table, which must have no missing value",
         [
             "require_nonmissing(labs, id)",
-            "labs |> require_nonmissing([id, visit])",
+            "labs |> require_nonmissing(id)",
         ],
         "The same table. These columns can then hold no missing value, unless the table's type says that they can. A missing value is an error that names its column and its row.",
     )
@@ -747,7 +748,6 @@ const SEE_ALSO: &[(&str, &str)] = &[
     ("n_nonmissing", "count"),
     ("omit_missing", "require_nonmissing"),
     ("omit_missing", "n_nonmissing"),
-    ("omit_missing", "filter"),
     ("nan_to_missing", "omit_missing"),
     ("require_nonmissing", "is_missing"),
     ("is_missing", "??"),
@@ -2125,7 +2125,7 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 69,
+                "" => 74,
                 "program" => 72,
                 "syntax" => 50,
                 "differences" => 72,

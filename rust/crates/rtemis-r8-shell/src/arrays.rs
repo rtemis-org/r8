@@ -259,14 +259,26 @@ impl Session {
         Some(read.and_then(|e| self.expression(&e, run)))
     }
 
-    /// The expression of `c`, a call of a function such as `omit_missing()` over an array or a single
-    /// value;
-    /// `None` for every other call, such as one over a table.
+    /// The expression of `c`, a call of a function such as `omit_missing()` over an array or
+    /// a single value; `None` for every other call, such as one over a table. A call with
+    /// more arguments is one over an array only where the first is known to be one, and the
+    /// calculation refuses their number: `omit_missing(lab, crp)`, whose first name has no
+    /// value, is a call over a table.
     pub(crate) fn of_a_value<'c>(&self, c: &'c Call) -> Option<&'c ParsedExpr> {
-        let [x] = c.arguments() else { return None };
-        let is_named = c.namespace().is_some() || x.name().is_some();
+        let [x, others @ ..] = c.arguments() else {
+            return None;
+        };
+        let is_named = c.namespace().is_some() || c.arguments().iter().any(|a| a.name().is_some());
         let e = c.expression().filter(|_| !is_named)?;
-        (is_expression_function(c.name().name()) && !self.is_table(x.value())).then_some(e)
+        let is_known = |v: &Written| match v.kind() {
+            ValueKind::Expression(e) => match e.kind() {
+                ParsedExprKind::Path(names) => self.get(&names[0].0).is_some(),
+                _ => true,
+            },
+            _ => true,
+        };
+        let is_of_value = !self.is_table(x.value()) && (others.is_empty() || is_known(x.value()));
+        (is_expression_function(c.name().name()) && is_of_value).then_some(e)
     }
 
     /// Whether `v` gives a table, or a value that only a run tells.

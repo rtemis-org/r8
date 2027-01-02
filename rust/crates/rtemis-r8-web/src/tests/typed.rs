@@ -307,8 +307,8 @@ fn equal_rows_are_kept_once_in_the_order_of_a_sort() {
 #[test]
 fn rows_without_a_missing_cell_are_kept_and_one_is_refused() {
     let (_labs, mut host, labs) = opened("omit-missing", 120);
-    let set =
-        json!({"values": {"half": {"if": [{">": [{"val": ["crp"]}, 1]}, {"val": ["crp"]}, null]}}});
+    let of_high = json!({"if": [{">": [{"val": ["crp"]}, 1]}, {"val": ["crp"]}, null]});
+    let set = json!({"columns": [["half", of_high]]});
     let halved = number(&read(
         &host.set(&set.to_string(), labs, &mut |_, _| panic!("no array")),
     ));
