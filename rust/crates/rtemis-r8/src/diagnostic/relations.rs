@@ -686,6 +686,8 @@ pub enum Relation {
     RuleWithWhen {
         /// The operator, such as `&`.
         operator: String,
+        /// Whether the rule stands after the operator.
+        is_after: bool,
         /// The rule, as the host describes it.
         received: Received,
     },
@@ -1347,14 +1349,22 @@ impl Refusal for Relation {
                 s.name(argument),
                 s.name(id)
             ),
-            Relation::RuleWithWhen { operator, .. } => {
-                format!("`{operator}` combines a rule that has `when`.")
+            Relation::RuleWithWhen {
+                operator, is_after, ..
+            } => format!(
+                "The rule {} `{operator}` must have no `when`.",
+                if *is_after { "after" } else { "before" }
+            ),
+            Relation::CoalesceOutsideRule {
+                is_replacement,
+                received,
+            } => {
+                let must = match is_replacement {
+                    true => "After a rule, `%??%` must be followed by TRUE, FALSE, or a rule",
+                    false => "Outside `rule()` and `calc()`, `%??%` must follow a rule",
+                };
+                format!("{must}, not {}.", received.words(s))
             }
-            Relation::CoalesceOutsideRule { is_replacement, .. } => match is_replacement {
-                true => "`%??%` after a rule must be followed by TRUE, FALSE, or a rule.",
-                false => "`%??%` must follow a rule, where it stands outside `calc()` and `rule()`.",
-            }
-            .to_string(),
             Relation::PackageNotInstalled { package, .. } => {
                 format!("The package {} is not installed.", s.name(package))
             }
@@ -1689,7 +1699,7 @@ impl Refusal for Relation {
             Relation::RuleNamedWithId { .. } => {
                 "the name in the list or the `id` of rule(), one of the two".to_string()
             }
-            Relation::RuleWithWhen { .. } => "rules without `when`, each one condition".to_string(),
+            Relation::RuleWithWhen { .. } => "a rule without `when`".to_string(),
             Relation::CoalesceOutsideRule { is_replacement, .. } => match is_replacement {
                 true => "TRUE, FALSE, or a rule",
                 false => "a rule, such as rule(age >= 18)",
@@ -2001,6 +2011,10 @@ impl Refusal for Relation {
                 argument.name(),
                 s.call(&argument.example())
             ))],
+            Relation::RuleWithWhen { .. } => vec![Suggestion::words(
+                "write the condition of `when` in the rule itself, as in \
+                 `rule(!(sex == \"f\") || age >= 18)` for `rule(age >= 18, when = sex == \"f\")`",
+            )],
             Relation::CoalesceOutsideRule {
                 is_replacement: false,
                 ..

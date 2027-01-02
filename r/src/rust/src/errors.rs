@@ -439,6 +439,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
         },
         "rule_with_when" => Relation::RuleWithWhen {
             operator: f.text("operator")?,
+            is_after: f.flag("is_after")?,
             received: received()?,
         },
         "coalesce_outside_rule" => Relation::CoalesceOutsideRule {

@@ -360,7 +360,8 @@ Ops.r8_rule <- function(e1, e2) {
       refuse_argument(arg, r, "rule")
     }
   }
-  parts <- lapply(unname(given), condition_of_rule, operator = fn)
+  is_after <- seq_along(given) == length(given)
+  parts <- unname(Map(condition_of_rule, given, fn, is_after))
   op <- c(`!` = "!", `&` = "and", `|` = "or")[[fn]]
   structure(
     list(invariant = stats::setNames(list(parts), op)),
@@ -374,13 +375,14 @@ Ops.r8_rule <- function(e1, e2) {
 #'
 #' @param r An `r8_rule`. One with `when` is refused.
 #' @param operator Character: The operator, as its user wrote it.
+#' @param is_after Logical: Whether `r` stands after the operator.
 #'
 #' @return List: The expression of the condition.
 #'
 #' @noRd
-condition_of_rule <- function(r, operator) {
+condition_of_rule <- function(r, operator, is_after) {
   if (!is.null(r[["when"]])) {
-    r8_fail("rule_with_when", operator = operator, received = r)
+    r8_fail("rule_with_when", operator = operator, is_after = is_after, received = r)
   }
   r[["invariant"]]
 } # /R8::condition_of_rule
@@ -430,8 +432,8 @@ condition_of_rule <- function(r, operator) {
     )
   }
   parts <- list(
-    condition_of_rule(x, "%??%"),
-    if (is.logical(y)) y else condition_of_rule(y, "%??%")
+    condition_of_rule(x, "%??%", is_after = FALSE),
+    if (is.logical(y)) y else condition_of_rule(y, "%??%", is_after = TRUE)
   )
   structure(list(invariant = list(`??` = parts)), class = "r8_rule")
 } # /R8::%??%

@@ -616,10 +616,20 @@ test_that("a rule is a value: it is saved, combined, and applied to other tables
   # A negated rule states another requirement, so that it has no message.
   named <- rule(age >= 18, description = "age is 18 or more.", id = "ADULT")
   expect_identical(unclass(!named), unclass(!adult))
-  expect_error(
-    !rule(age > 1, when = sex == "f"),
-    class = "r8_error_rule_with_when"
-  )
+  some <- rule(age > 1, when = sex == "f")
+  with_when <- function(expr, place) {
+    expect_error(
+      expr,
+      paste("The rule", place, "must have no `when`."),
+      fixed = TRUE,
+      class = "r8_error_rule_with_when"
+    )
+  }
+  with_when(!some, "after `!`")
+  with_when(some & adult, "before `&`")
+  with_when(adult | some, "after `|`")
+  with_when(some %??% FALSE, "before `%??%`")
+  with_when(adult %??% some, "after `%??%`")
   expect_error(adult & TRUE, class = "r8_error_not_rule")
   expect_error(
     adult == woman,
@@ -644,11 +654,18 @@ test_that("a saved rule takes `%??%`, in every call that takes a rule", {
   y <- r8read_table(f, filter = adult %??% FALSE, verbosity = 0L)
   expect_identical(y$row, 1L)
   expect_error(
-    rule(age > 1, when = ok) %??% FALSE,
-    class = "r8_error_rule_with_when"
+    c(1, NA) %??% 0,
+    "Outside `rule()` and `calc()`, `%??%` must follow a rule, not a numeric",
+    fixed = TRUE,
+    class = "r8_error_coalesce_outside_rule"
   )
-  for (e in expression(c(1, NA) %??% 0, adult %??% NA, adult %??% 0)) {
-    expect_error(eval(e), class = "r8_error_coalesce_outside_rule")
+  for (e in expression(adult %??% NA, adult %??% 0)) {
+    expect_error(
+      eval(e),
+      "After a rule, `%??%` must be followed by TRUE, FALSE, or a rule, not",
+      fixed = TRUE,
+      class = "r8_error_coalesce_outside_rule"
+    )
   }
 })
 
