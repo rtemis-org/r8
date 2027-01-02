@@ -103,7 +103,8 @@ fn interpolation(x: &Bound<'_, PyAny>) -> PyResult<Interpolation> {
 }
 
 /// The value `x` as an expression reads it: a rule, one constant, or a list of
-/// constants, such as a `tuple`, an array of one dimension, or an `r8.Vec`.
+/// constants, such as a `tuple`, an array of one dimension, or an `r8.Vec`. A whole number
+/// among doubles in a list is a double, as in r8's text.
 fn value(x: &Bound<'_, PyAny>) -> PyResult<SessionValue> {
     if let Ok(rule) = x.cast::<Rule>() {
         return Ok(SessionValue::Rule(Box::new(rule.get().0.clone())));
@@ -148,7 +149,7 @@ fn value(x: &Bound<'_, PyAny>) -> PyResult<SessionValue> {
     };
     let constants: Result<Box<[Logic]>, Unfit> = constants;
     Ok(match constants {
-        Ok(items) => SessionValue::Constant(Logic::Array(items)),
+        Ok(items) => SessionValue::Constant(Logic::array(items)),
         Err(Unfit::Integer) => SessionValue::IntegerOutOfRange,
         Err(Unfit::Kind) => other(),
     })

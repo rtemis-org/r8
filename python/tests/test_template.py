@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from rtemis import r8
+from rtemis.r8 import _core
 
 
 class Visits(r8.Table, namespace="template_test", open=True):
@@ -73,6 +74,22 @@ def test_the_items_of_a_vector_enter_as_a_list() -> None:
     x = visits()
     assert list(x.filter(t"site in {x['site'][1:]}")["age"]) == [60, 70]
     assert list(x.filter(t"age in {x['age'][:1]}")["age"]) == [40]
+
+
+@pytest.mark.parametrize("doses", [[1, 2.5], (2.5, 1), [1.0, 2.5]])
+def test_a_whole_number_among_doubles_is_a_double(doses: Any) -> None:
+    given, written = r8.rule(t"sbp in {doses}"), r8.rule(f"sbp in {list(doses)}")
+    assert given == written
+    assert hash(given) == hash(written)
+    assert repr(given) == repr(written)
+
+    def declared(rule: r8.Rule) -> str | None:
+        class Dose(r8.Struct, namespace="template_test", rules=rule):
+            sbp: float = r8.type_double()
+
+        return _core.declaration_hash(Dose)
+
+    assert declared(given) == declared(written)
 
 
 def test_every_text_takes_a_template_string() -> None:
