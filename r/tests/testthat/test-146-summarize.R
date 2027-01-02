@@ -530,7 +530,7 @@ test_that("omit_missing() leaves out NA and keeps NaN, and na.rm leaves out both
   expect_identical(of_y(calc(n_nonmissing(v))), 2L)
   refuses(r8set(x, calcs(w = omit_missing(v))), "expression_problems")
   refuses(r8summarize(x, calcs(w = max(omit_missing(v), v))), "expression_problems")
-  kept <- r8filter(x, rule(v >= mean(omit_missing(v)) ?? FALSE))
+  kept <- r8filter(x, rule((v >= mean(omit_missing(v))) %??% FALSE))
   expect_identical(kept$v, 3)
 })
 
@@ -543,6 +543,7 @@ test_that("require_nonmissing() is its value, and an error of a missing cell", {
     "`w` has no value in row 3, where `require_nonmissing()` was given a missing value.",
     fixed = TRUE
   )
+  expect_match(conditionMessage(e), "as in `x %??% 0`", fixed = TRUE)
 })
 
 test_that("a summary reads cells within aggregates, and is named apart from its keys", {

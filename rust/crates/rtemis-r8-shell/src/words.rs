@@ -298,7 +298,7 @@ const OMIT_MISSING: Word = word(
 .note("It also gives an array without its missing items: `omit_missing([4, missing])` is `[4]`.")
 .missing("It leaves out every missing value. `NaN` is a number and stays.")
 .arguments(&VALUES)
-.result("values of `x`");
+.result(AS_X);
 
 const OF_MANY_ROWS: [Word; 18] = [
     word(

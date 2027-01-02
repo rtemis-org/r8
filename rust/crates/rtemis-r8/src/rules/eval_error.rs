@@ -194,10 +194,15 @@ impl Undefined {
 
     /// What to do about this error, in the same words for every expression: about `NaN`
     /// given to `as_integer()`, and about a missing value given to `require_nonmissing()`.
-    pub fn remedy(self) -> Option<&'static str> {
+    pub fn remedy(self, s: &dyn Syntax) -> Option<String> {
         match self {
-            Undefined::IntegerOfNan => Some("make NaN missing first, with `nan_to_missing()`"),
-            Undefined::MissingValue => Some("replace each missing value first, as in `x ?? 0`"),
+            Undefined::IntegerOfNan => {
+                Some("make NaN missing first, with `nan_to_missing()`".to_string())
+            }
+            Undefined::MissingValue => Some(format!(
+                "replace each missing value first, as in `x {} 0`",
+                operator_in(Operator::Coalesce, s)
+            )),
             _ => None,
         }
     }

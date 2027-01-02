@@ -1233,19 +1233,21 @@ pub(crate) fn no_value(
 ) -> Refusal {
     let hint = match cause {
         Undefined::IntegerOverflow => {
-            Some("write a number with a point, such as `2.0`, to calculate in doubles")
+            Some("write a number with a point, such as `2.0`, to calculate in doubles".to_string())
         }
-        Undefined::NotWhole => Some("round the number first, as in `as_integer(round(3.5))`"),
-        _ => cause.remedy(),
+        Undefined::NotWhole => {
+            Some("round the number first, as in `as_integer(round(3.5))`".to_string())
+        }
+        _ => cause.remedy(&rtemis_r8::problem::R8Syntax),
     };
     if let Some(sentence) = sentence.or_else(|| cause.sentence(&rtemis_r8::problem::R8Syntax)) {
-        return without_value(sentence, None, hint, at);
+        return without_value(sentence, None, hint.as_deref(), at);
     }
     let (expected, found) = match cause.requirement() {
         Some(expected) => (expected, None),
         None => ("a value", Some(cause.text())),
     };
-    result(written, (expected, found), None, hint, at)
+    result(written, (expected, found), None, hint.as_deref(), at)
 }
 
 /// The condition `written` over values of the session, whose value `found` is not `true` or

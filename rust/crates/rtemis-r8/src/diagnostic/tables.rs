@@ -546,7 +546,7 @@ impl Refusal for ExpressionNoValue {
                 "round the number first, as in `as_integer(round(x))`",
             )),
             Undefined::IntegerOfNan | Undefined::MissingValue => {
-                out.extend(self.cause.remedy().map(Suggestion::words));
+                out.extend(self.cause.remedy(s).map(Suggestion::words));
             }
             Undefined::NotNumber
             | Undefined::NotDate
