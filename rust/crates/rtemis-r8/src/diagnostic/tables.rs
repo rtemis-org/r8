@@ -3941,7 +3941,7 @@ mod tests {
         assert_eq!(
             d.render(&RSyntax),
             "R8 failed while checking the stored form of the cells written to the column \
-             ``a b``. [internal]\n  \
+             `a b`. [internal]\n  \
              Suggestion: report the error to R8's maintainers, with its code and its cause"
         );
         let d = Internal::record_of(&Check::ValueErrors, &RSyntax);

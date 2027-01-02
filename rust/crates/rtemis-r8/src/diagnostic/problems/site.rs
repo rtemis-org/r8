@@ -570,7 +570,7 @@ mod tests {
                     at: vec![2, 3],
                     names: vec!["a".into(), "b c".into()],
                 },
-                "positions 2 and 3 are the columns `a` and ``b c``: columns = c(\"a\", \"b c\")",
+                "positions 2 and 3 are the columns `a` and `b c`: columns = c(\"a\", \"b c\")",
             ),
             (
                 SiteSuggestion::ColumnsByName {

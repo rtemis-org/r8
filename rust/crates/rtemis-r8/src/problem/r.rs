@@ -1155,8 +1155,9 @@ impl Syntax for RSyntax {
             _ => shown_value(x).unwrap_or_default(),
         }
     }
+    /// `age`, and `` `Sepal Length` ``, whose backticks are those of R's code.
     fn name(&self, n: &str) -> String {
-        format!("`{}`", r_name(n))
+        crate::message::in_backticks(&r_name(n))
     }
     fn base(&self) -> u64 {
         1
@@ -2114,7 +2115,8 @@ mod tests {
             }),
             "\"abc...\""
         );
-        assert_eq!(s.name("Sepal Length"), "``Sepal Length``");
+        assert_eq!(s.name("Sepal Length"), "`Sepal Length`");
+        assert_eq!(s.name("a`b"), r"`a\`b`");
         assert_eq!(s.name("age"), "`age`");
     }
 
