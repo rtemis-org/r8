@@ -214,7 +214,7 @@ impl RowsOmitted {
         let mut parts: Vec<String> = named.iter().enumerate().map(part).collect();
         if others > 0 {
             parts.push(format!(
-                "each of {} other columns in 1 or more",
+                "{} other columns have missing values too",
                 group_digits(others)
             ));
         }
@@ -273,8 +273,8 @@ impl ColumnMissing {
 /// ```text
 /// `crp` must have a value in every row, not 2 missing ones, the first in row 3. [cells_missing]
 ///     Expected: a value in every row of `crp`
-///     Received: 2 missing values in 344 rows, the first in row 3
-///   Suggestion: `r8omit_missing(x, columns = "crp")` leaves these rows out
+///     Received: 2 missing values in a table of 344 rows, the first in row 3
+///   Suggestion: leave these rows out with `r8omit_missing(x, columns = "crp")`
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CellsMissing {
@@ -321,7 +321,7 @@ impl Refusal for CellsMissing {
     }
 
     fn received(&self, s: &dyn Syntax) -> Received {
-        let rows = pluralize(self.rows, "row", "rows");
+        let table = format!("a table of {}", pluralize(self.rows, "row", "rows"));
         let (named, others) = shown(&self.columns);
         let values = |c: &ColumnMissing| match c.count {
             1 => (
@@ -336,7 +336,7 @@ impl Refusal for CellsMissing {
         let text = match named {
             [column] => {
                 let (values, row) = values(column);
-                format!("{values} in {rows}, {row}")
+                format!("{values} in {table}, {row}")
             }
             _ => {
                 let part = |c: &ColumnMissing| {
@@ -347,7 +347,7 @@ impl Refusal for CellsMissing {
                 if others > 0 {
                     parts.push(format!("those of {} other columns", group_digits(others)));
                 }
-                format!("in {rows}: {}", parts.join("; "))
+                format!("in {table}: {}", parts.join("; "))
             }
         };
         Received {
@@ -365,10 +365,10 @@ impl Refusal for CellsMissing {
             arguments.push(("columns", CallExpr::from(names)));
         }
         let rows = match &self.columns[..] {
-            [column] if column.count == 1 => "leaves this row out",
-            _ => "leaves these rows out",
+            [column] if column.count == 1 => "leave this row out with",
+            _ => "leave these rows out with",
         };
-        vec![Suggestion::call(call(OMIT, &arguments), rows)]
+        vec![Suggestion::with_call(rows, call(OMIT, &arguments))]
     }
 
     fn function(&self) -> Option<String> {

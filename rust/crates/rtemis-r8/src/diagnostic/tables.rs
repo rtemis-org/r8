@@ -310,7 +310,7 @@ impl Refusal for IndexRefusal {
 /// no rows that the cells of a pivot without a row take, whose fix is `fill`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpressionNoValue {
-    /// The expression: the column it computes, or `None` for the rule that
+    /// The expression: the column it computes, or `None` for the condition that
     /// chooses rows.
     pub name: Option<String>,
     /// Whether the places are groups of rows.
@@ -479,7 +479,7 @@ impl Refusal for ExpressionNoValue {
         let (one, many) = self.place();
         let subject = match &self.name {
             Some(n) => s.name(n),
-            None => "The rule".to_string(),
+            None => "The condition".to_string(),
         };
         if self.no_rows {
             return format!("{subject} has no value over no rows.");
@@ -3679,7 +3679,12 @@ mod tests {
                 "sex = \"f\"",
                 "`m` has no value in the group sex = \"f\", where",
             ),
-            (None, false, "2", "The rule has no value in row 2, where"),
+            (
+                None,
+                false,
+                "2",
+                "The condition has no value in row 2, where",
+            ),
         ] {
             let said = record(name, groups, first, 1);
             assert!(said.starts_with(expected), "{said}");

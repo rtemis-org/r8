@@ -643,7 +643,7 @@
         "messages": [
           {
             "code": "rows_omitted",
-            "headline": "`r8omit_missing()` left out 8 of 9 rows: `flag` is missing in 1 of them, `n` in 1, `x` in 1, `s` in 1, `day` in 1, and each of 3 other columns in 1 or more.",
+            "headline": "`r8omit_missing()` left out 8 of 9 rows: `flag` is missing in 1 of them, `n` in 1, `x` in 1, `s` in 1, `day` in 1, and 3 other columns have missing values too.",
             "suggestions": []
           }
         ]

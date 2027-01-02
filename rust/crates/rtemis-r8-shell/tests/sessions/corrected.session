@@ -514,7 +514,7 @@ r8> labs |> set({z: float(replace(id, "p", ""))})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `parse_double(replace(id, "p", ""))`
 r8> labs |> filter(parse_double(id) > 1)
-The rule has no value in 8 rows. [expression_no_value]
+The condition has no value in 8 rows. [expression_no_value]
     labs |> filter(parse_double(id) > 1)
                    ^^^^^^^^^^^^^^^^^^^^
     Expected: a value in every row

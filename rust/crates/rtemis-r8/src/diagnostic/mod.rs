@@ -757,6 +757,8 @@ pub struct Suggestion {
     /// The gloss after the call, or the whole action in words; empty for an
     /// action of a host.
     pub gloss: String,
+    /// Whether the gloss stands before the call, which closes the sentence in backticks.
+    pub gloss_leads: bool,
 }
 
 impl Suggestion {
@@ -767,6 +769,16 @@ impl Suggestion {
             call: Some(call),
             action: None,
             gloss: gloss.into(),
+            gloss_leads: false,
+        }
+    }
+
+    /// A suggestion of the call `call` after `lead`, which begins in lowercase with a verb:
+    /// "leave these rows out with", "`omit_missing(x)`".
+    pub fn with_call(lead: impl Into<String>, call: call::CallExpr) -> Suggestion {
+        Suggestion {
+            gloss_leads: true,
+            ..Suggestion::call(call, lead)
         }
     }
 
@@ -776,6 +788,7 @@ impl Suggestion {
             call: None,
             action: Some(action),
             gloss: String::new(),
+            gloss_leads: false,
         }
     }
 
@@ -786,10 +799,12 @@ impl Suggestion {
             call: None,
             action: None,
             gloss: text.into(),
+            gloss_leads: false,
         }
     }
 
-    /// The line of the suggestion in the syntax `s`: the call, then the gloss;
+    /// The line of the suggestion in the syntax `s`: the call, then the gloss, or the
+    /// gloss, then the call in backticks, where the gloss leads;
     /// or the action of a host, worded in `s` ([`HostAction::text`]).
     pub fn text(&self, s: &dyn Syntax) -> String {
         if let Some(a) = &self.action {
@@ -797,6 +812,13 @@ impl Suggestion {
         }
         match &self.call {
             Some(c) if self.gloss.is_empty() => s.call(c),
+            Some(c) if self.gloss_leads => {
+                format!(
+                    "{} {}",
+                    self.gloss,
+                    crate::message::in_backticks(&s.call(c))
+                )
+            }
             Some(c) => format!("{} {}", s.call(c), self.gloss),
             None => self.gloss.clone(),
         }

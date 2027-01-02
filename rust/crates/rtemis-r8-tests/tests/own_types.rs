@@ -164,8 +164,9 @@ fn the_types_of_a_record_have_the_members_of_the_core_s_structs() {
     holds("Diagnostic", &[diagnostic]);
     let received = members!(Received { object => "kind", class, length, rows, columns, text, at });
     holds("DiagnosticReceived", &[received]);
-    // `call` holds the host's line of a call and of a host's action.
-    let suggestion = members!(Suggestion { call, action => "", gloss });
+    // `call` holds the host's line of a call and of a host's action, and a gloss
+    // that leads holds the whole line.
+    let suggestion = members!(Suggestion { call, action => "", gloss, gloss_leads => "" });
     holds("DiagnosticSuggestion", &[suggestion]);
     holds("DiagnosticCause", &[members!(Cause { code, headline })]);
     let problem = members!(ProblemRow {

@@ -282,9 +282,9 @@
           "code": "cells_missing",
           "headline": "`crp` must have a value in every row, not a missing one in row 2.",
           "expected": "a value in every row of `crp`",
-          "received": "1 missing value in 4 rows, in row 2",
+          "received": "1 missing value in a table of 4 rows, in row 2",
           "suggestions": [
-            "r8omit_missing(x, columns = \"crp\") leaves this row out"
+            "leave this row out with `r8omit_missing(x, columns = \"crp\")`"
           ]
         }
       }
@@ -316,9 +316,9 @@
           "code": "cells_missing",
           "headline": "`crp` must have a value in every row, not 2 missing ones, the first in row 2.",
           "expected": "a value in every row of `crp`",
-          "received": "2 missing values in 3 rows, the first in row 2",
+          "received": "2 missing values in a table of 3 rows, the first in row 2",
           "suggestions": [
-            "r8omit_missing(x, columns = \"crp\") leaves these rows out"
+            "leave these rows out with `r8omit_missing(x, columns = \"crp\")`"
           ]
         }
       }
@@ -372,9 +372,9 @@
           "code": "cells_missing",
           "headline": "`crp` and `age` must have a value in every row, not missing ones.",
           "expected": "a value in every row of `crp` and `age`",
-          "received": "in 3 rows: 2 missing values of `crp`, the first in row 2; 1 missing value of `age`, in row 1",
+          "received": "in a table of 3 rows: 2 missing values of `crp`, the first in row 2; 1 missing value of `age`, in row 1",
           "suggestions": [
-            "r8omit_missing(x, columns = c(\"crp\", \"age\")) leaves these rows out"
+            "leave these rows out with `r8omit_missing(x, columns = c(\"crp\", \"age\"))`"
           ]
         }
       }

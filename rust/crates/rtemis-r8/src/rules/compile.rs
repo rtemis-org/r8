@@ -828,6 +828,9 @@ struct Compiler<'a> {
     /// Each aggregate that keeps its missing cells, by its place among the
     /// aggregates and calls, as the condition writes it.
     kept_missing: Vec<(usize, Logic)>,
+    /// The aggregate being compiled, whose operand calls `omit_missing()` within a
+    /// calculation, with that call around the whole operand.
+    omitting_whole: Option<Logic>,
     /// The expression may call typed functions.
     calls: bool,
     /// The operands of doubles that a comparison, `is_missing()`, or an aggregate that
@@ -1080,6 +1083,67 @@ fn omitted(e: &Logic) -> Option<&Logic> {
         },
         _ => None,
     }
+}
+
+/// The refusal of `omits`, a call of `omit_missing()` of a column where no aggregate takes
+/// its value.
+fn omission_fault(omits: &Logic) -> Fault {
+    Fault::required(
+        Shape::Place,
+        expr(omits),
+        "must be",
+        phrase![
+            "the argument of a function that gives one value, such as ",
+            Operator::Mean,
+            ", since it can have fewer values than the table has rows"
+        ],
+    )
+}
+
+/// Whether `op` reads every row of its operands in a rule of columns.
+fn is_of_all_rows(op: Operator) -> bool {
+    use Operator as O;
+    matches!(
+        op,
+        O::Mean
+            | O::Sum
+            | O::Min
+            | O::Max
+            | O::Median
+            | O::Sd
+            | O::Variance
+            | O::Quantile
+            | O::NDistinct
+            | O::NaCount
+            | O::NNonmissing
+            | O::First
+            | O::Last
+            | O::N
+            | O::Count
+            | O::Cor
+            | O::Rank
+            | O::RowNumber
+    )
+}
+
+/// `calculation -> (calculation, whether it has one)`: `e` with the operand of each `omit_missing()` in
+/// its place, outside the aggregates and the closures that it holds.
+fn omitting_around(e: &Logic) -> (Logic, bool) {
+    fn go(e: &Logic, has_one: &mut bool) -> Logic {
+        match e {
+            Logic::Closure(_) => e.clone(),
+            Logic::Call { op, .. } if is_of_all_rows(*op) => e.clone(),
+            _ => match omitted(e) {
+                Some(x) => {
+                    *has_one = true;
+                    x.clone()
+                }
+                None => e.map_operands(&mut |x| go(x, has_one)),
+            },
+        }
+    }
+    let mut has_one = false;
+    (go(e, &mut has_one), has_one)
 }
 
 /// The refusal of `args`, the two operands of `??`, of the types `first` and `second`.
@@ -2427,6 +2491,18 @@ impl Compiler<'_> {
         path: &str,
     ) -> (Expr, Ty) {
         let omits = |x: &Logic| omitted(x).is_some();
+        if let [x] = args
+            && !omits(x)
+            && let (within, true) = omitting_around(x)
+            && self.type_of(&within, path).is_some()
+        {
+            let whole = crate::ir::build::call(Operator::OmitMissing, vec![within]);
+            let whole = crate::ir::build::call(op, vec![whole]);
+            let around = self.omitting_whole.replace(whole);
+            let made = self.aggregate_over(code, op, args, (admitted, false), path);
+            self.omitting_whole = around;
+            return made;
+        }
         if !args.iter().any(|x| omits(x)) {
             return self.aggregate_over(code, op, args, (admitted, false), path);
         }
@@ -2503,15 +2579,14 @@ impl Compiler<'_> {
         }
         let call = crate::ir::build::call;
         let omits = call(op, vec![args[0].clone()]);
-        let fault = Fault::wrong(
-            Shape::Place,
-            expr(&omits),
-            "must stand",
-            phrase![
-                "directly in a function of a whole column, such as ",
-                Operator::Mean
-            ],
-        );
+        let fault = omission_fault(&omits);
+        if let Some(whole) = &self.omitting_whole {
+            let hint = phrase![
+                "leave out the missing values of the calculation with ",
+                expr(whole)
+            ];
+            return self.error("rule_aggregate", path, fault.hint(hint));
+        }
         let counted = expr(&call(Operator::NNonmissing, vec![args[0].clone()]));
         let mut hint = phrase![
             "for the number of the values that it keeps, write ",
@@ -5875,6 +5950,7 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) 
         cell_index: None,
         aggregates: 0,
         kept_missing: Vec::new(),
+        omitting_whole: None,
         calls: false,
         doubles: None,
         nan_is_missing,

@@ -278,7 +278,8 @@ pub(crate) fn condition_class(code: &str, kind: Kind, severity: Severity) -> Vec
 /// `headline`, `detail`, `expected`, `received`, `suggestions`, each element
 /// of which holds `text`, `gloss`, and, where it shows code, `call`, the line
 /// of the call in R's syntax, and `cause`. A suggestion of an action of a host
-/// is its words in R's syntax, as a suggestion in words. `problems` is the
+/// is its words in R's syntax, as a suggestion in words, and so is a call that closes a
+/// sentence. `problems` is the
 /// data frame of a value's problems, or `NULL`
 /// (`crate::value_errors::record_problems()`). A call of a
 /// suggestion writes the caller's expressions of the arguments of the call
@@ -289,8 +290,11 @@ pub(crate) fn record_r(d: &Diagnostic) -> List {
     let class = condition_class(&d.code, d.kind, d.severity);
     let suggestions = List::from_values(d.suggestions.iter().map(|x| {
         let text = Robj::from(x.text(&s));
-        let gloss = Robj::from(x.gloss_in(&s));
-        match &x.call {
+        let gloss = match x.gloss_leads {
+            true => text.clone(),
+            false => Robj::from(x.gloss_in(&s)),
+        };
+        match x.call.as_ref().filter(|_| !x.gloss_leads) {
             Some(c) => List::from_names_and_values(
                 ["text", "call", "gloss"],
                 [text, Robj::from(s.call(c)), gloss],

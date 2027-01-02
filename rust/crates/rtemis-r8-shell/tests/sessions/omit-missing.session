@@ -134,15 +134,15 @@ r8> labs |> set({a: rank(omit_missing(crp))})
                     ^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `rank(crp)`, which gives a missing value no rank
 r8> labs |> set({a: omit_missing(crp)})
-`a` cannot be computed: `omit_missing(crp)` must stand directly in a function of a whole column, such as `mean()`. [expression_problems]
+`a` cannot be computed: `omit_missing(crp)` must be the argument of a function that gives one value, such as `mean()`, since it can have fewer values than the table has rows. [expression_problems]
     labs |> set({a: omit_missing(crp)})
                     ^^^^^^^^^^^^^^^^^
   Suggestion: for the mean of the values that it keeps, write `mean(omit_missing(crp))`
 r8> labs |> set({a: mean(omit_missing(crp) + 1)})
-`a` cannot be computed: `omit_missing(crp)` must stand directly in a function of a whole column, such as `mean()`. [expression_problems]
+`a` cannot be computed: `omit_missing(crp)` must be the argument of a function that gives one value, such as `mean()`, since it can have fewer values than the table has rows. [expression_problems]
     labs |> set({a: mean(omit_missing(crp) + 1)})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: for the mean of the values that it keeps, write `mean(omit_missing(crp))`
+  Suggestion: leave out the missing values of the calculation with `mean(omit_missing(crp + 1))`
 r8> labs |> set({a: mean(omit_missing(crp + "a"))})
 `a` cannot be computed: `"a"` must be a number, not a string. [expression_problems]
     labs |> set({a: mean(omit_missing(crp + "a"))})
@@ -181,7 +181,7 @@ r8> labs |> filter(crp > mean(omit_missing(crp)) ?? false)
 │ 3 │ p06    │ north  │ 2026-01-19 │   33.4 │      66 │
 └───┴────────┴────────┴────────────┴────────┴─────────┘
 r8> labs |> filter(require_nonmissing(crp) > 10)
-The rule has no value in row 3, where `require_nonmissing()` was given a missing value. [expression_no_value]
+The condition has no value in row 3, where `require_nonmissing()` was given a missing value. [expression_no_value]
     labs |> filter(require_nonmissing(crp) > 10)
                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: replace each missing value first, as in `x ?? 0`
@@ -242,12 +242,12 @@ r8> labs |> require_nonmissing()
     labs |> require_nonmissing()
             ^^^^^^^^^^^^^^^^^^
     Expected: a value in every row of `crp` and `age`
-    Received: in 8 rows: 1 missing value of `crp`, in row 3; 1 missing value of `age`, in row 5
-  Suggestion: omit_missing(labs, columns = [crp, age]) leaves these rows out
+    Received: in a table of 8 rows: 1 missing value of `crp`, in row 3; 1 missing value of `age`, in row 5
+  Suggestion: leave these rows out with `omit_missing(labs, columns = [crp, age])`
 r8> labs |> require_nonmissing(crp)
 `crp` must have a value in every row, not a missing one in row 3. [cells_missing]
     labs |> require_nonmissing(crp)
             ^^^^^^^^^^^^^^^^^^
     Expected: a value in every row of `crp`
-    Received: 1 missing value in 8 rows, in row 3
-  Suggestion: omit_missing(labs, columns = crp) leaves this row out
+    Received: 1 missing value in a table of 8 rows, in row 3
+  Suggestion: leave this row out with `omit_missing(labs, columns = crp)`

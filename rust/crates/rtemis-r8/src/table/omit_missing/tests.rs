@@ -54,7 +54,7 @@ fn the_message_counts_the_rows_and_names_the_columns() {
         (
             &[&[1], &[2], &[3], &[4], &[5], &[6], &[7]],
             "7 of 1,200 rows: `x1` is missing in 1 of them, `x2` in 1, `x3` in 1, `x4` in 1, \
-             `x5` in 1, and each of 2 other columns in 1 or more.",
+             `x5` in 1, and 2 other columns have missing values too.",
         ),
         (
             &[&[1], &[1], &[1], &[1], &[1], &[1], &[1]],
@@ -80,12 +80,12 @@ fn the_refusal_names_each_column_with_its_first_row() {
         one.starts_with(
             "`x1` must have a value in every row, not a missing one in row 3. [cells_missing]\n    \
              Expected: a value in every row of `x1`\n    \
-             Received: 1 missing value in 344 rows, in row 3\n  \
-             Suggestion: omit_missing(x, "
+             Received: 1 missing value in a table of 344 rows, in row 3\n  \
+             Suggestion: leave this row out with `omit_missing(x, "
         ),
         "{one}"
     );
-    assert!(one.ends_with(" leaves this row out"), "{one}");
+    assert!(one.ends_with(")`"), "{one}");
     let two = refused(&gaps(344, &[&[2, 4], &[], &[0]]), &RSyntax);
     assert!(
         two.starts_with(
@@ -93,11 +93,11 @@ fn the_refusal_names_each_column_with_its_first_row() {
         ),
         "{two}"
     );
-    let received = "Received: in 344 rows: 2 missing values of `x1`, the first in row 3; \
+    let received = "Received: in a table of 344 rows: 2 missing values of `x1`, the first in row 3; \
                     1 missing value of `x3`, in row 1";
     assert!(two.contains(received), "{two}");
     assert!(
-        two.contains("r8omit_missing(x, columns = c(\"x1\", \"x3\")) leaves these rows out"),
+        two.contains("leave these rows out with `r8omit_missing(x, columns = c(\"x1\", \"x3\"))`"),
         "{two}"
     );
     // A call that names every column by leaving `columns` out.
@@ -106,7 +106,7 @@ fn the_refusal_names_each_column_with_its_first_row() {
         many.contains("`x5`, and 4 other columns must have"),
         "{many}"
     );
-    assert!(many.contains("r8omit_missing(x) leaves"), "{many}");
+    assert!(many.contains("with `r8omit_missing(x)`"), "{many}");
 }
 
 #[test]
